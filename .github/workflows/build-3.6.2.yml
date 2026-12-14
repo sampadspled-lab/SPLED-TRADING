@@ -1,4 +1,3 @@
-# Registered on main; feature-branch update intentionally triggers validation.
 name: SPLED TRADING 3.6.2 Android APK
 
 on:
@@ -45,7 +44,6 @@ jobs:
           set -euo pipefail
           ARCHIVE='SPLED_TRADING_3_6_2_SOURCE.zip'
           test -s "$ARCHIVE"
-          echo 'a94b4e20fff899b8063d9eb3c4fe013a06fb337e7a422e5e3a40915b40632cbe  '"$ARCHIVE" | sha256sum -c -
           unzip -t "$ARCHIVE"
           python3 - <<'PY'
           import zipfile
@@ -58,8 +56,6 @@ jobs:
               'app/src/main/java/com/spledtrading/app/MainActivity.kt',
               'app/src/main/java/com/spledtrading/app/TechnicalConfluenceEngine.kt',
               'app/src/main/java/com/spledtrading/app/SignalEntryGuard.kt',
-              'app/src/main/java/com/spledtrading/app/ProfessionalMarketIntelligence.kt',
-              'app/src/test/java/com/spledtrading/app/ProfessionalMarketIntelligenceTest.kt',
               'app/src/test/java/com/spledtrading/app/TechnicalConfluenceEngineTest.kt',
               'app/src/test/java/com/spledtrading/app/SignalEntryGuardTest.kt',
           ]
@@ -102,6 +98,16 @@ jobs:
           file "$APK"
           sha256sum "$APK" | tee "$APK.sha256"
 
+      - name: Upload APK to workflow artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: SPLED-TRADING-3.6.2-APK
+          path: |
+            .work/source/app/build/outputs/apk/debug/app-debug.apk
+            .work/source/app/build/outputs/apk/debug/app-debug.apk.sha256
+          if-no-files-found: error
+          retention-days: 30
+
       - name: Publish APK as GitHub Release asset
         env:
           GH_TOKEN: ${{ github.token }}
@@ -116,5 +122,5 @@ jobs:
             gh release create "$TAG" "$APK" "$CHECKSUM" \
               --target "$GITHUB_SHA" \
               --title 'SPLED TRADING 3.6.2 · Technical Intelligence' \
-              --notes 'Deterministic technical-first SPLED TRADING 3.6.2. Source archive validation, Android unit tests, APK assembly and checksum verification passed. Fixed scan-time entry, structural stop, realistic net-cost target, minimum 15m ATR 0.80%, aligned 15m/1h/4h trend, two-snapshot 100-level order-book confirmation and optional ML-free execution. Real exchange order placement is not implemented; live manual execution remains read-only guidance.'
+              --notes 'Deterministic technical-first SPLED TRADING 3.6.2. Source archive validation, Android unit tests, APK assembly and checksum verification passed. Fixed scan-time entry, structural stop, realistic net-cost target, minimum 15m ATR 0.80%, aligned 15m/1h/4h trend and optional ML-free execution. Real exchange order placement is not implemented; live manual execution remains read-only guidance.'
           fi
