@@ -1,0 +1,133 @@
+name: SPLED TRADING 3.6.6 Android APK
+
+on:
+  workflow_dispatch:
+  push:
+    branches:
+      - main
+    paths:
+      - 'SPLED_TRADING_3_6_6_SOURCE.zip'
+      - '.github/workflows/build-3.6.6.yml'
+
+permissions:
+  contents: write
+
+concurrency:
+  group: spled-3-6-6-build-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build:
+    name: Verify lean signal gates, run tests, build and publish APK
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - uses: android-actions/setup-android@v3
+        with:
+          packages: 'platform-tools platforms;android-35 build-tools;35.0.0'
+          accept-android-sdk-licenses: true
+          log-accepted-android-sdk-licenses: false
+
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.9'
+
+      - name: Verify source archive and cleanup regression tests
+        run: |
+          set -euo pipefail
+          ARCHIVE='SPLED_TRADING_3_6_6_SOURCE.zip'
+          test -s "$ARCHIVE"
+          unzip -t "$ARCHIVE"
+          python3 - <<'PY'
+          import zipfile
+          p = 'SPLED_TRADING_3_6_6_SOURCE.zip'
+          required = [
+              'settings.gradle.kts',
+              'build.gradle.kts',
+              'gradle.properties',
+              'app/build.gradle.kts',
+              'app/src/main/AndroidManifest.xml',
+              'app/src/main/java/com/spledtrading/app/MainActivity.kt',
+              'app/src/main/java/com/spledtrading/app/TechnicalConfluenceEngine.kt',
+              'app/src/main/java/com/spledtrading/app/ProfessionalMarketIntelligence.kt',
+              'app/src/main/java/com/spledtrading/app/SignalEntryGuard.kt',
+              'app/src/main/java/com/spledtrading/app/UsdMDepthBookSync.kt',
+              'app/src/test/java/com/spledtrading/app/TechnicalConfluenceEngineTest.kt',
+              'app/src/test/java/com/spledtrading/app/ProfessionalMarketIntelligenceTest.kt',
+              'app/src/test/java/com/spledtrading/app/SignalEntryGuardTest.kt',
+              'app/src/test/java/com/spledtrading/app/MarketFeedPolicyTest.kt',
+              'app/src/test/java/com/spledtrading/app/UsdMDepthBookSyncTest.kt',
+              'SIGNAL_FILTER_CLEANUP_3.6.6.md',
+          ]
+          with zipfile.ZipFile(p) as z:
+              names = {n.removeprefix('./') for n in z.namelist()}
+              missing = [x for x in required if x not in names]
+              if missing:
+                  raise SystemExit('Missing source files: ' + ', '.join(missing))
+              if z.testzip():
+                  raise SystemExit('ZIP integrity check failed')
+          print('SPLED 3.6.6 archive and cleanup regression files are valid.')
+          PY
+
+      - name: Extract Android project
+        run: |
+          mkdir -p .work/source
+          unzip -q SPLED_TRADING_3_6_6_SOURCE.zip -d .work/source
+
+      - name: Validate app identity and version
+        working-directory: .work/source
+        run: |
+          set -euo pipefail
+          grep -q 'applicationId = "com.spledtrading.app"' app/build.gradle.kts
+          grep -q 'versionCode = 33' app/build.gradle.kts
+          grep -q 'versionName = "3.6.6"' app/build.gradle.kts
+
+      - name: Run Android unit tests
+        working-directory: .work/source
+        run: gradle --no-daemon --stacktrace :app:testDebugUnitTest
+
+      - name: Assemble debug APK
+        working-directory: .work/source
+        run: gradle --no-daemon --stacktrace :app:assembleDebug
+
+      - name: Verify APK and SHA-256
+        run: |
+          set -euo pipefail
+          APK='.work/source/app/build/outputs/apk/debug/app-debug.apk'
+          test -s "$APK"
+          file "$APK"
+          sha256sum "$APK" | tee "$APK.sha256"
+
+      - name: Upload APK to workflow artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: SPLED-TRADING-3.6.6-APK
+          path: |
+            .work/source/app/build/outputs/apk/debug/app-debug.apk
+            .work/source/app/build/outputs/apk/debug/app-debug.apk.sha256
+          if-no-files-found: error
+          retention-days: 30
+
+      - name: Publish APK as GitHub Release asset
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          TAG='spled-v3.6.6'
+          APK='.work/source/app/build/outputs/apk/debug/app-debug.apk'
+          CHECKSUM="$APK.sha256"
+          if gh release view "$TAG" >/dev/null 2>&1; then
+            gh release upload "$TAG" "$APK" "$CHECKSUM" --clobber
+          else
+            gh release create "$TAG" "$APK" "$CHECKSUM" \
+              --target "$GITHUB_SHA" \
+              --title 'SPLED TRADING 3.6.6 · Lean Signal Pipeline' \
+              --notes 'Existing SPLED Android app upgrade. Removes the independent 15m ATR floor, ADX>=14 hard veto, VWAP displacement veto, mandatory higher-timeframe data for every pair, per-symbol CVD/funding/OI/liquidation calls and idle liquidation websocket path. 1h/4h candles are fetched only after a primary 15m+5m candidate exists; strong opposing higher-timeframe ADX>=28 remains a safety veto when valid data is available. Order-book sync is optional, top-five only and time-boxed; it affects ranking, never blocks a candidate when unavailable. Up to 20 ranked candidates receive final executable quote validation; at most 10 are published. 5m 0.50% directional impulse, 3.00% extreme ATR cap, valid closed data, 0.08% spread, 0.10% entry drift, structural stop, 0.40% net target and 1.30 net R:R protections remain. Unit tests, APK build and checksum verification passed. Debug-signed test build; live exchange order placement is not implemented.'
+          fi

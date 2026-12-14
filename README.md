@@ -1,45 +1,29 @@
-# SPLED TRADING 3.6.5 — Signal Availability & Gate Diagnostics
+# SPLED TRADING 3.6.6 — Lean USDⓈ-M Futures Signal Engine
 
-This is the existing SPLED TRADING Android app (`com.spledtrading.app`), upgraded in place from 3.6.4. Version code 32.
+This is the existing SPLED TRADING Android app (`com.spledtrading.app`), upgraded in place. Version code: 33.
 
-## Why the previous build often showed zero signals
+## What was removed
 
-The previous candidate pipeline stacked multiple hard filters:
+- Separate minimum 15m ATR floor: removed. A completed 5m 0.50% directional impulse and the fee-adjusted target/risk planner already test whether a setup has enough movement. The 3.00% extreme-volatility cap remains.
+- ADX 14 as a mandatory 15m gate: removed. Direction still requires EMA 9/21/50 ordering, price on the correct side of EMA21 and directional DI. ADX now changes ranking only.
+- Hard VWAP displacement veto: removed. VWAP is context/ranking only.
+- Requiring 55+ 1h and 4h candles for every symbol: removed. These frames are optional context. When present, a strongly opposing trend (ADX >= 28) remains a veto; missing/stale context does not reject a primary setup.
+- CVD one-minute candle requests, per-symbol funding requests, unused OI history, and liquidation websocket/pressure path: removed from the short-horizon decision path because they added extra requests/connection complexity without validated incremental 5-minute signal accuracy.
+- Final shortlist starvation: now up to 20 candidates receive final executable-quote validation; at most 10 are published.
+- Heavy depth bootstrap: limited to the top five candidates and a 3.5-second timeout. Order-book pressure/microprice/walls improve ranking only; a missing book does not erase the signal.
+- Legacy Spot-only ML code: excluded. No unvalidated model influences Futures decisions.
 
-- 15m ATR had to be at least 0.80%.
-- 15m, 1h **and** 4h trends had to agree perfectly.
-- BTC 15m/1h/4h regime had to be known and non-conflicting; `MIXED` and `UNKNOWN` blocked every candidate.
-- MACD histogram had to strengthen by at least 70% relative to the previous bar.
-- RSI bands, high relative-volume thresholds, full HH/HL or LL/LH structure, VWAP side, a breakout/reclaim candle and a tight anti-extension check all had to pass.
-- Balanced order books were rejected because weighted imbalance had to be positively biased by at least 2.5% in the trade direction.
-- Six-minute taker-volume delta also needed at least 8% directional bias.
-- Missing OI/funding context and mixed liquidation prints could remove otherwise technically valid setups.
+## What remains mandatory
 
-Several of these conditions are useful as ranking/context signals, but they should not all be mandatory vetoes. Their combined effect can make the scanner practically silent.
+- Valid, fresh closed 15m and 5m candles, primary 15m directional EMA/DMI and a completed 5m directional range impulse of at least 0.50%.
+- 15m ATR must be valid and not exceed the 3.00% extreme-volatility cap. No separate ATR minimum remains.
+- Extreme RSI exhaustion guard; 2.0 ATR EMA21 no-chase guard. RSI, MACD, volume, VWAP, structure and available higher-timeframe context affect ranking, not repeated direction vetoes.
+- Strong opposing 1h/4h trend when valid context data exists, and a confirmed opposing BTC regime remain protective vetoes.
+- Executable spread <=0.08%, final entry drift <=0.10%, immutable scan-time entry/target/stop, structural stop, minimum 0.40% net reward after costs and minimum 1.30 net reward/risk.
+- Paper/live sizing limits and maximum 15-minute holding policy are retained. Live exchange order placement is not implemented; live use remains manual.
 
-## 3.6.5 candidate pipeline
+## Data flow
 
-- The hard volatility floor is now 15m ATR 0.45% (maximum 3.00%). A completed 5m candle must still show at least 0.50% high-low range, directional close location and a minimum body/volume filter.
-- 15m and 1h trend alignment remains mandatory. A strongly opposing 4h trend (ADX >= 26) remains a veto; neutral or weakly opposing 4h context is retained with a score penalty.
-- A confirmed opposing BTC BULL/BEAR regime remains a veto. BTC `MIXED`, `SIDEWAYS` or `UNKNOWN` is context with a score penalty, not a blanket veto on every altcoin.
-- RSI windows widened modestly; MACD requires directional sign continuity rather than a mandatory 70% acceleration; volume thresholds were made less brittle.
-- Confirmed HH+HL / LL+LH remains strongest, while one-sided confirmed structure is retained as lower-quality evidence.
-- VWAP is a context band: a material move against VWAP rejects, but a small ATR-normalised offset does not.
-- Balanced order books are allowed. Only materially opposing weighted pressure, depth imbalance, microprice, stale/gapped sequence, excessive spread or unstable liquidity vetoes.
-- 6m taker CVD is a veto only when materially opposed; mildly neutral flow is common and is used as context.
-- Funding/OI are context when temporarily unavailable. Clearly crowded funding can still veto; OI expansion is positive context. Missing OI no longer blocks every candidate.
-- Mixed liquidation prints are displayed as context; only clearly opposing material liquidation pressure vetoes.
-- The 0.40% minimum net target, 1.30 minimum net reward/risk, fee/slippage accounting, immutable scan-time entry and final no-chase quote guard remain.
+The scanner discovers eligible USDⓈ-M perpetual contracts, ranks by liquidity/24h activity, deeply analyses up to 250 candidates, and validates up to 20 technical candidates with a fresh executable quote. It publishes at most 10. 1h/4h, order-book, funding/CVD/OI/liquidation are not permitted to block the primary scan if absent; the last four are excluded from the short-horizon path entirely.
 
-## Rejection diagnostics
-
-Every first-stage candidate now returns a precise rejection reason (e.g. `15m and 1h trend conflict`, `5m impulse below 0.50%`, `no confirmed resistance`, or `target/stop cannot satisfy net RR`). The Markets page groups these under **REJECTION DIAGNOSTICS**, so zero signals are explained by counts instead of a generic technical-gate label.
-
-The scanner final-validates up to twenty ranked technical candidates to publish up to ten fully validated signals. The score remains a confluence rank, not a win probability. The goal is to restore qualified opportunity flow without inventing signals or weakening data-integrity, spread, entry-drift, order-book sequence, stop-loss or net-expectancy protections.
-
-## Boundaries
-
-- USDⓈ-M public market data only; live exchange orders are not placed.
-- Paper trading and manual live-trade guidance only.
-- Device/network-specific Binance access cannot be guaranteed from CI.
-- APK is debug-signed for device testing, not Play Store production.
+The confluence score is a ranking score, not a calibrated win probability. Synthetic regression tests and Android CI do not prove live-market accuracy. Device/network testing and out-of-sample replay are still required before relying on signals.
