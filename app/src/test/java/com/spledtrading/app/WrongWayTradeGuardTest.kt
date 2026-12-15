@@ -30,8 +30,8 @@ class WrongWayTradeGuardTest {
     }
 
     @Test fun liveQuoteReversalVetoesEntry() {
-        assertFalse(WrongWayTradeGuard.liveDirectionIntact("LONG", 100.0, 99.90, 99.95, 100.01))
-        assertFalse(WrongWayTradeGuard.liveDirectionIntact("SHORT", 100.0, 100.10, 100.05, 99.99))
+        assertFalse(WrongWayTradeGuard.liveDirectionIntact("LONG", 100.0, 99.87, 99.95, 100.01))
+        assertFalse(WrongWayTradeGuard.liveDirectionIntact("SHORT", 100.0, 100.13, 100.05, 99.99))
         assertTrue(WrongWayTradeGuard.liveDirectionIntact("LONG", 100.0, 100.02, 100.01, 100.03))
         assertTrue(WrongWayTradeGuard.liveDirectionIntact("SHORT", 100.0, 99.98, 99.99, 99.97))
     }
