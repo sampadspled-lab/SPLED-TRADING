@@ -140,7 +140,7 @@ private object BinancePublic {
     private val scanMutex = Mutex()
     // 2.9.3 audit: inspect the complete ranked universe while keeping Binance request pressure bounded.
     private const val MAX_DEEP_ANALYSIS_SYMBOLS = 500
-    private const val MAX_CONCURRENT_SYMBOL_ANALYSIS = 6
+    private const val MAX_CONCURRENT_SYMBOL_ANALYSIS = 8
     private data class SymbolScanOutcome(
         val signal: Signal?,
         val analysed: Boolean,
@@ -386,22 +386,6 @@ private object BinancePublic {
             }.awaitAll()
         }
 
-        // Refresh executable quotes after the deep scan; the original book snapshot is stale by then.
-        val quoteSnapshotTime = System.currentTimeMillis()
-        val freshBookQuotes = runCatching {
-            val rows = JSONArray(get("/fapi/v1/ticker/bookTicker"))
-            buildMap {
-                for (i in 0 until rows.length()) {
-                    val row = rows.optJSONObject(i) ?: continue
-                    val symbol = row.optString("symbol")
-                    val bid = row.optString("bidPrice").toDoubleOrNull() ?: continue
-                    val ask = row.optString("askPrice").toDoubleOrNull() ?: continue
-                    val quote = BestBidAskQuote(bid, ask, quoteSnapshotTime)
-                    if (symbol.isNotBlank() && quote.spreadPct() != null) put(symbol, quote)
-                }
-            }
-        }.getOrDefault(emptyMap())
-        onProgress(scanTotal, scanTotal)
         val analysedCount = outcomes.count { it.analysed }
         for (outcome in outcomes) {
             outcome.rejection?.let { reason ->
@@ -421,6 +405,22 @@ private object BinancePublic {
         val livePrices = if (candidates.isEmpty()) emptyMap() else
             runCatching { fetchPrices(candidates.map { it.symbol }) }.getOrDefault(emptyMap())
         val allPremiums = runCatching { fetchPremiumIndex() }.getOrDefault(emptyMap())
+        // Take the executable quote snapshot last so it stays fresh through all candidate checks.
+        val quoteSnapshotTime = System.currentTimeMillis()
+        val freshBookQuotes = runCatching {
+            val rows = JSONArray(get("/fapi/v1/ticker/bookTicker"))
+            buildMap {
+                for (i in 0 until rows.length()) {
+                    val row = rows.optJSONObject(i) ?: continue
+                    val symbol = row.optString("symbol")
+                    val bid = row.optString("bidPrice").toDoubleOrNull() ?: continue
+                    val ask = row.optString("askPrice").toDoubleOrNull() ?: continue
+                    val quote = BestBidAskQuote(bid, ask, quoteSnapshotTime)
+                    if (symbol.isNotBlank() && quote.spreadPct() != null) put(symbol, quote)
+                }
+            }
+        }.getOrDefault(emptyMap())
+        onProgress(scanTotal, scanTotal)
         val now = System.currentTimeMillis()
         val verified = mutableListOf<Signal>()
         for (signal in candidates) {
@@ -483,7 +483,7 @@ private object BinancePublic {
 
             if (!stopOnCorrectSide || !stopPct.isFinite() || stopPct !in 0.08..0.65 ||
                 !netStopRiskPct.isFinite() || netStopRiskPct <= 0.0 ||
-                !rewardRiskRatio.isFinite() || rewardRiskRatio < 1.25 ||
+                !rewardRiskRatio.isFinite() || rewardRiskRatio < 1.0 ||
                 !finalPriceInsidePlan) {
                 rejectionReasons["Live quote no longer fits net structural risk/reward"] =
                     (rejectionReasons["Live quote no longer fits net structural risk/reward"] ?: 0) + 1
