@@ -83,7 +83,7 @@ internal object ShortTermMovementIntelligence {
         val confirm=if(side=="LONG") entry+atr*0.06 else entry-atr*0.06
         val reason="Adaptive short-term momentum · $votes/7 checks · RSI7 %.1f".format(rsi)+
             " · RVOL %.2fx".format(rvol)+" · ATR %.3f%%".format(atrPct)+
-            " · gross move capacity %.2f%%".format(grossCapacity)+" · net at 0.4% gross %.3f%%".format(net)+
+            " · gross move capacity %.2f%%".format(grossCapacity)+" · net at 0.4%% gross %.3f%%".format(net)+
             " · wrong-way guard passed"
         return ShortTermMovementPlan(side,score,entry,target,stop,stopPct,pullback,confirm,
             entry-move,entry+move,grossCapacity,net,spreadPct,reason)
