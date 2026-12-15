@@ -59,3 +59,11 @@ GitHub Actions runs Android unit tests, assembles the debug APK, checks the APK 
 - Rejects a candidate when its last three completed one-minute closes are not directionally aligned, short momentum is against the trade, EMA8 slope/price alignment has turned adverse, or the latest candle shows a strong rejection wick / micro-structure reversal.
 - Rechecks the live last price, mark price and executable bid/ask side before accepting a signal. If any confirms more than 0.06% adverse movement from the signal reference, the candidate is rejected.
 - These filters reduce common counter-momentum entries but cannot eliminate gaps, sudden news moves, liquidation spikes or slippage; they do not guarantee loss-free trading.
+
+
+## 2.9.4 deep-scan reliability corrections
+
+- The full ranked 500-symbol scan now reports live progress so the UI distinguishes a running deep scan from an idle scanner.
+- Executable bid/ask quotes are refreshed after historical analysis and as close as possible to final candidate verification. The earlier implementation used the pre-scan book snapshot, which aged out during a long full-universe scan and could reject every candidate as stale.
+- The closed-candle freshness window now accommodates the full scan duration, while latest price, mark price, bid/ask drift and direction checks still veto stale or adverse entries.
+- Momentum filters were calibrated to admit more valid short-term setups without disabling the wrong-way guard. The minimum 0.40% gross move, spread, structural stop and net risk checks remain.
