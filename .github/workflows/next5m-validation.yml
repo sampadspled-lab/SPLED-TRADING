@@ -1,0 +1,108 @@
+name: SPLED next-5-minute technical validation
+
+on:
+  workflow_dispatch:
+  push:
+    branches:
+      - upgrade/run-47839754978-next5m
+    paths:
+      - 'app/**'
+      - 'build.gradle.kts'
+      - 'settings.gradle.kts'
+      - 'gradle.properties'
+      - '.github/workflows/next5m-validation.yml'
+
+permissions:
+  contents: read
+
+concurrency:
+  group: spled-next5m-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  test-and-build:
+    name: Unit tests and verified Android APK
+    runs-on: ubuntu-latest
+    timeout-minutes: 50
+    steps:
+      - name: Checkout upgrade branch
+        uses: actions/checkout@v4
+        with:
+          ref: upgrade/run-47839754978-next5m
+
+      - name: Set up JDK 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - name: Set up Android SDK
+        uses: android-actions/setup-android@v4
+        with:
+          packages: 'platform-tools platforms;android-35 build-tools;35.0.0'
+          accept-android-sdk-licenses: true
+          log-accepted-android-sdk-licenses: false
+
+      - name: Set up Gradle 8.9
+        uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.9'
+
+      - name: Verify project and technical-only guardrails
+        shell: bash
+        run: |
+          set -euo pipefail
+          test -s app/src/main/java/com/spledtrading/app/MainActivity.kt
+          test -s app/src/main/java/com/spledtrading/app/NextFiveMinuteIntelligence.kt
+          test -s app/src/main/java/com/spledtrading/app/SignalFreshnessPolicy.kt
+          test -s app/src/test/java/com/spledtrading/app/NextFiveMinuteIntelligenceTest.kt
+          grep -q 'interval=1m' app/src/main/java/com/spledtrading/app/MainActivity.kt
+          grep -q 'interval=5m' app/src/main/java/com/spledtrading/app/MainActivity.kt
+          grep -q 'ROUND_TRIP_FEE_PCT = 0.075' app/src/main/java/com/spledtrading/app/NextFiveMinuteIntelligence.kt
+          grep -q 'MIN_NET_PROFIT_PCT = 0.40' app/src/main/java/com/spledtrading/app/NextFiveMinuteIntelligence.kt
+          grep -q 'STRETCH_NET_PROFIT_PCT = 0.70' app/src/main/java/com/spledtrading/app/NextFiveMinuteIntelligence.kt
+          echo 'Five-minute technical-only and net-cost guards found.'
+
+      - name: Run Android unit tests
+        shell: bash
+        run: |
+          set -o pipefail
+          gradle --no-daemon --stacktrace :app:testDebugUnitTest 2>&1 | tee unit-test.log
+
+      - name: Assemble debug APK
+        shell: bash
+        run: |
+          set -o pipefail
+          gradle --no-daemon --stacktrace :app:assembleDebug 2>&1 | tee assemble.log
+
+      - name: Verify APK and record SHA-256
+        shell: bash
+        run: |
+          set -euo pipefail
+          APK='app/build/outputs/apk/debug/app-debug.apk'
+          test -s "$APK"
+          file "$APK"
+          sha256sum "$APK" | tee apk-sha256.txt
+          ls -lh "$APK"
+
+      - name: Upload verified APK
+        uses: actions/upload-artifact@v4
+        with:
+          name: SPLED-TRADING-NEXT5M-DEBUG-APK
+          path: app/build/outputs/apk/debug/app-debug.apk
+          if-no-files-found: error
+          retention-days: 14
+
+      - name: Upload test and build reports
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: SPLED-NEXT5M-VALIDATION-REPORTS
+          path: |
+            unit-test.log
+            assemble.log
+            apk-sha256.txt
+            app/build/reports/tests/**
+            app/build/test-results/**
+          if-no-files-found: warn
+          retention-days: 14
