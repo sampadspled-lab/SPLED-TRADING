@@ -17,9 +17,9 @@ internal data class WrongWayAssessment(
  * This reduces common counter-momentum and exhaustion entries; it is not a loss guarantee.
  */
 internal object WrongWayTradeGuard {
-    private const val MIN_THREE_BAR_MOMENTUM_PCT = 0.025
-    private const val MIN_EMA_SLOPE_PCT = 0.002
-    const val MAX_ADVERSE_LIVE_MOVE_PCT = 0.06
+    private const val MIN_THREE_BAR_MOMENTUM_PCT = 0.010
+    private const val MIN_EMA_SLOPE_PCT = 0.0005
+    const val MAX_ADVERSE_LIVE_MOVE_PCT = 0.12
 
     fun assess(candles: List<OhlcCandle>, side: String): WrongWayAssessment {
         if (side != "LONG" && side != "SHORT") {
