@@ -52,18 +52,18 @@ internal object ShortTermMovementIntelligence {
         val breakUp=last.close>prev.maxOf{it.high}
         val breakDown=last.close<prev.minOf{it.low}
         val longVotes=listOf(emaFast>emaSlow, rsi in 52.0..82.0, rsi>rsiPrev,
-            macd>0 && macd>=priorMacd, rvol>=1.15, bullCandle || breakUp,
+            macd>0 && macd>=priorMacd, rvol>=1.05, bullCandle || breakUp,
             price>candles.takeLast(12).map{(it.high+it.low+it.close)/3.0}.average()).count{it}
         val shortVotes=listOf(emaFast<emaSlow, rsi in 18.0..48.0, rsi<rsiPrev,
             macd<0 && macd<=priorMacd, rvol>=1.15, bearCandle || breakDown,
             price<candles.takeLast(12).map{(it.high+it.low+it.close)/3.0}.average()).count{it}
         val side=when {
-            longVotes>=5 && longVotes>=shortVotes+2 -> "LONG"
-            shortVotes>=5 && shortVotes>=longVotes+2 -> "SHORT"
+            longVotes>=4 && longVotes>=shortVotes+2 -> "LONG"
+            shortVotes>=4 && shortVotes>=longVotes+2 -> "SHORT"
             else -> return null
         }
         // Conservative ATR/range capacity estimate; never call this a probability.
-        val grossCapacity=max(atrPct*2.2, range5*0.90)
+        val grossCapacity=max(atrPct*3.5, range5*1.20)
         if(!grossCapacity.isFinite() || grossCapacity<MIN_GROSS_MOVE_PCT) return null
         val directionGuard = WrongWayTradeGuard.assess(candles, side)
         if (!directionGuard.accepted) return null
