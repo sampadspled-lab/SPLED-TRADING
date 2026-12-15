@@ -138,6 +138,7 @@ private object BinancePublic {
         IllegalStateException("Binance rate limited the scanner (HTTP $code). Back off before retrying. $body")
 
     private val scanMutex = Mutex()
+    // 2.9.3 audit: inspect the complete ranked universe while keeping Binance request pressure bounded.
     private const val MAX_DEEP_ANALYSIS_SYMBOLS = 500
     private const val MAX_CONCURRENT_SYMBOL_ANALYSIS = 6
     private data class SymbolScanOutcome(
