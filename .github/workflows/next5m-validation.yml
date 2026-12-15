@@ -54,10 +54,14 @@ jobs:
           set -euo pipefail
           test -s app/src/main/java/com/spledtrading/app/MainActivity.kt
           test -s app/src/main/java/com/spledtrading/app/ShortTermMovementIntelligence.kt
+          test -s app/src/main/java/com/spledtrading/app/WrongWayTradeGuard.kt
           test -s app/src/main/java/com/spledtrading/app/SignalFreshnessPolicy.kt
           test -s app/src/test/java/com/spledtrading/app/ShortTermMovementIntelligenceTest.kt
+          test -s app/src/test/java/com/spledtrading/app/WrongWayTradeGuardTest.kt
           grep -q 'interval=1m' app/src/main/java/com/spledtrading/app/MainActivity.kt
           grep -q 'MIN_GROSS_MOVE_PCT = 0.40' app/src/main/java/com/spledtrading/app/ShortTermMovementIntelligence.kt
+          grep -q 'MAX_ADVERSE_LIVE_MOVE_PCT = 0.06' app/src/main/java/com/spledtrading/app/WrongWayTradeGuard.kt
+          grep -q 'WrongWayTradeGuard.assess' app/src/main/java/com/spledtrading/app/ShortTermMovementIntelligence.kt
           grep -q 'ROUND_TRIP_FEE_PCT = 0.075' app/src/main/java/com/spledtrading/app/NextFiveMinuteIntelligence.kt
           echo 'Adaptive short-term and gross-move guards found.'
 
