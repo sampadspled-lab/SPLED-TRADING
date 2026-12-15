@@ -98,7 +98,7 @@ data class Signal(
     val target: Double, val stop: Double, val stopPct: Double, val reason: String,
     val pullbackEntry: Double = entry, val confirmationPrice: Double = entry,
     val rangeLow: Double = entry, val rangeHigh: Double = entry,
-    val rangeHorizonMinutes: Int = 5,
+    val rangeHorizonMinutes: Int = 0,
     val executionPrice: Double = entry,
     val sourceCandleCloseTimeMs: Long = 0L,
     val markPrice: Double = entry,
@@ -329,8 +329,8 @@ private object BinancePublic {
         val signals = mutableListOf<Signal>()
         val rejectionReasons = mutableMapOf<String, Int>()
         val btcTrend = try {
-            val btc5 = closedCandles(JSONArray(get("/fapi/v1/klines?symbol=BTCUSDT&interval=5m&limit=80")))
-            val closes = (0 until btc5.length()).map { btc5.getJSONArray(it).getDouble(4) }
+            val btc1 = closedCandles(JSONArray(get("/fapi/v1/klines?symbol=BTCUSDT&interval=1m&limit=40")))
+            val closes = (0 until btc1.length()).map { btc1.getJSONArray(it).getDouble(4) }
             when {
                 ema(closes, 9) > ema(closes, 21) * 1.001 -> "BULL"
                 ema(closes, 9) < ema(closes, 21) * .999 -> "BEAR"
@@ -362,16 +362,13 @@ private object BinancePublic {
                             val k1 = closedCandles(JSONArray(
                                 get("/fapi/v1/klines?symbol=$symbol&interval=1m&limit=100")
                             ))
-                            val k5 = closedCandles(JSONArray(
-                                get("/fapi/v1/klines?symbol=$symbol&interval=5m&limit=60")
-                            ))
-                            val analysed = k1.length() >= 60 && k5.length() >= 30
+                            val analysed = k1.length() >= 35
                             val spread = bookQuotes[symbol]?.spreadPct() ?: Double.NaN
-                            val signal = buildFiveMinuteSignal(symbol, k1, k5, spread)
+                            val signal = buildShortTermSignal(symbol, k1, spread)
                             SymbolScanOutcome(
                                 signal,
                                 analysed,
-                                if (signal == null) "No 5m confluence / spread / net-move / risk gate" else null
+                                if (signal == null) "No short-term momentum / gross-move / spread / structural-risk setup" else null
                             )
                         } catch (e: BinanceRateLimitException) {
                             rateLimited.set(true)
@@ -429,9 +426,11 @@ private object BinancePublic {
             val entryFill = bookQuote!!.estimatedEntryFillPrice(
                 signal.side, NetProfitPolicy.BASE_SLIPPAGE_PER_SIDE_RATE
             ) ?: continue
-            val target = NetProfitPolicy.marketPriceForNetTarget(
-                signal.side, entryFill, signal.targetNetPct,
-                NetProfitPolicy.FEE_PER_SIDE_RATE, exitSlipRate
+            // The requested 0.40% is a gross market-price move; fees/slippage are shown separately.
+            val target = if (signal.side == "LONG") entryFill * (1.0 + ShortTermMovementIntelligence.MIN_GROSS_MOVE_PCT / 100.0)
+                else entryFill * (1.0 - ShortTermMovementIntelligence.MIN_GROSS_MOVE_PCT / 100.0)
+            val actualNetAtTarget = NetProfitPolicy.netReturnPct(
+                signal.side, entryFill, target, NetProfitPolicy.FEE_PER_SIDE_RATE, exitSlipRate
             ) ?: continue
             val stopPct = abs(entryFill - signal.stop) / entryFill * 100.0
             val stopOnCorrectSide = if (signal.side == "LONG")
@@ -470,6 +469,7 @@ private object BinancePublic {
                 entry = livePrice!!,
                 executionPrice = entryFill,
                 target = target,
+                targetNetPct = actualNetAtTarget,
                 stopPct = stopPct,
                 markPrice = premium!!.markPrice,
                 indexPrice = premium!!.indexPrice,
@@ -498,37 +498,22 @@ private object BinancePublic {
         return out
     }
 
-    private fun buildFiveMinuteSignal(symbol: String, k1: JSONArray, k5: JSONArray, spreadPct: Double): Signal? {
-        if (k1.length() < 60 || k5.length() < 30) return null
-        val oneMinute = (0 until k1.length()).map { i ->
+    private fun buildShortTermSignal(symbol: String, k1: JSONArray, spreadPct: Double): Signal? {
+        if (k1.length() < 35) return null
+        val candles = (0 until k1.length()).map { i ->
             val k = k1.getJSONArray(i)
             OhlcCandle(k.getDouble(1), k.getDouble(2), k.getDouble(3), k.getDouble(4), k.getDouble(5))
         }
-        val fiveMinute = (0 until k5.length()).map { i ->
-            val k = k5.getJSONArray(i)
-            OhlcCandle(k.getDouble(1), k.getDouble(2), k.getDouble(3), k.getDouble(4), k.getDouble(5))
-        }
-        val plan = NextFiveMinuteIntelligence.analyze(oneMinute, fiveMinute, spreadPct) ?: return null
+        val plan = ShortTermMovementIntelligence.analyze(candles, spreadPct) ?: return null
         val closeTime = k1.getJSONArray(k1.length() - 1).optLong(6, 0L)
         if (!SignalFreshnessPolicy.isCandleClosed(closeTime, System.currentTimeMillis())) return null
         return Signal(
-            symbol = symbol,
-            side = plan.side,
-            score = plan.score,
-            entry = plan.entry,
-            target = plan.target,
-            stop = plan.stop,
-            stopPct = plan.stopPct,
-            reason = plan.reason,
-            pullbackEntry = plan.pullbackEntry,
-            confirmationPrice = plan.confirmationPrice,
-            rangeLow = plan.rangeLow,
-            rangeHigh = plan.rangeHigh,
-            rangeHorizonMinutes = 5,
-            executionPrice = plan.entry,
-            sourceCandleCloseTimeMs = closeTime,
-            spreadPct = plan.spreadPct,
-            targetNetPct = plan.targetNetPct
+            symbol=symbol, side=plan.side, score=plan.score, entry=plan.entry,
+            target=plan.target, stop=plan.stop, stopPct=plan.stopPct, reason=plan.reason,
+            pullbackEntry=plan.pullback, confirmationPrice=plan.confirmation,
+            rangeLow=plan.rangeLow, rangeHigh=plan.rangeHigh, rangeHorizonMinutes=0,
+            executionPrice=plan.entry, sourceCandleCloseTimeMs=closeTime,
+            spreadPct=plan.spreadPct, targetNetPct=plan.expectedNetPct
         )
     }
 
@@ -1223,7 +1208,7 @@ private fun SignalPanel(signals: List<Signal>) {
                     Column(Modifier.weight(1f)) { Text(signal.symbol, color = Color.White, fontWeight = FontWeight.Bold); Text(signal.reason, color = Muted, fontSize = 9.sp, maxLines = 3) }
                     Column(horizontalAlignment = Alignment.End) { Text(signal.side, color = if (signal.side == "LONG") Green else Color(0xFFFF9C76), fontWeight = FontWeight.Bold); Text("CONFLUENCE ${signal.score.toInt()}/99", color = Gold, fontSize = 10.sp) }
                 }
-                Text("EXPECTED ${signal.rangeHorizonMinutes}m WORKING RANGE", color = Gold, fontSize = 10.sp, fontWeight = FontWeight.Bold)
+                Text("ADAPTIVE SHORT-TERM WORKING RANGE", color = Gold, fontSize = 10.sp, fontWeight = FontWeight.Bold)
                 Text("${price(signal.rangeLow)}  —  ${price(signal.rangeHigh)}", color = Color.White, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
                 Text("Signal reference ${price(signal.entry)} · contract fill ${price(signal.executionPrice)} · mark ${price(signal.markPrice)}", color = Muted, fontSize = 9.sp)
                 val oiText = signal.openInterestChange5mPct?.let { "OI 5m ${if (it >= 0) "+" else ""}${"%.2f".format(it)}%" } ?: "OI 5m n/a"
@@ -1234,10 +1219,10 @@ private fun SignalPanel(signals: List<Signal>) {
                     Column(Modifier.weight(1f)) { Text(if (signal.side == "LONG") "CONFIRM ABOVE" else "CONFIRM BELOW", color = Green, fontSize = 9.sp); Text(price(signal.confirmationPrice), color = Color.White, fontSize = 11.sp) }
                 }
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Column(Modifier.weight(1f)) { Text("NET TARGET ${"%.2f".format(signal.targetNetPct)}%", color = Green, fontSize = 9.sp); Text(price(signal.target), color = Color.White, fontSize = 11.sp) }
+                    Column(Modifier.weight(1f)) { Text("GROSS TARGET 0.40% · NET EST. ${"%.2f".format(signal.targetNetPct)}%", color = Green, fontSize = 9.sp); Text(price(signal.target), color = Color.White, fontSize = 11.sp) }
                     Column(Modifier.weight(1f)) { Text("INVALIDATION / STOP", color = Red, fontSize = 9.sp); Text(price(signal.stop), color = Color.White, fontSize = 11.sp) }
                 }
-                Text("5m ATR working range · net target after fee/slippage model · not a win probability", color = Muted, fontSize = 8.sp)
+                Text("Adaptive momentum range · 0.40% gross target · net estimate after fee/slippage · not a win probability", color = Muted, fontSize = 8.sp)
             }
             HorizontalDivider(color = Panel2)
         }
