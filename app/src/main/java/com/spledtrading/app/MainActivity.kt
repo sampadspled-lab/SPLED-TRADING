@@ -1200,12 +1200,12 @@ private fun SpledApp(engine: PaperEngine) {
                                 } }
                             }
                             3 -> {
-                                item { PageHeading("AI Lab", "Model health, predictions and research") }
-                                item { PremiumCard("TRAINED ML ENGINE", "Experimental supervised classifier") {
-                                    Text(MlModel.status, color = if (MlModel.status.startsWith("USDⓈ-M Futures ML")) Green else Red, fontSize = 12.sp)
-                                    Text("8 market features · 1-hour forward labels · LONG / SHORT / NO TRADE. Confidence is class probability, not probability of profit.", color = Muted, fontSize = 10.sp)
+                                item { PageHeading("Technical Lab", "Five-minute technical signal engine") }
+                                item { PremiumCard("TECHNICAL-ONLY MODE", "No ML dependency or model-generated direction") {
+                                    Text("Direction requires one-minute entry timing plus completed five-minute regime confirmation.", color = Green, fontSize = 12.sp)
+                                    Text("Wilder RSI 7/14 · RSI slope and divergence · EMA 9/21 · MACD histogram · VWAP · relative volume · spread and net-cost checks.", color = Muted, fontSize = 10.sp)
                                     Spacer(Modifier.height(8.dp))
-                                    Text(MlModel.validationSummary, color = Color(0xFFFFD58A), fontSize = 10.sp)
+                                    Text("Signals are filtered by estimated net move, live entry drift, structural stop and minimum reward/risk. No win-rate guarantee.", color = Color(0xFFFFD58A), fontSize = 10.sp)
                                 } }
                                 item { PremiumCard("HISTORICAL REPLAY · 15m", "Simplified exploratory strategy test") {
                                     Text("Up to 1,000 recent candles · EMA/RSI entries · estimated fees/slippage.", color = Muted, fontSize = 10.sp)
@@ -1286,7 +1286,7 @@ private fun ChartPanel(symbol: String, interval: String, candles: List<OhlcCandl
 
 @Composable
 private fun SignalPanel(signals: List<Signal>) {
-    PremiumCard("LIVE SIGNALS", "Run-461 technical ranking · closed candles · fresh-price validation · no win-probability claim") {
+    PremiumCard("LIVE SIGNALS", "Next-five-minute technical ranking · closed 1m/5m candles · live spread and net-cost validation") {
         if (signals.isEmpty()) Text("No setup passed the ranking threshold. Waiting is a valid decision.", color = Muted, fontSize = 11.sp)
         signals.take(20).forEach { signal ->
             Column(Modifier.fillMaxWidth().padding(vertical = 9.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
@@ -1297,7 +1297,7 @@ private fun SignalPanel(signals: List<Signal>) {
                 Text("EXPECTED ${signal.rangeHorizonMinutes}m WORKING RANGE", color = Gold, fontSize = 10.sp, fontWeight = FontWeight.Bold)
                 Text("${price(signal.rangeLow)}  —  ${price(signal.rangeHigh)}", color = Color.White, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
                 Text("Signal reference ${price(signal.entry)} · contract fill ${price(signal.executionPrice)} · mark ${price(signal.markPrice)}", color = Muted, fontSize = 9.sp)
-                val oiText = signal.openInterestChange15mPct?.let { "OI 15m ${if (it >= 0) "+" else ""}${"%.2f".format(it)}%" } ?: "OI 15m n/a"
+                val oiText = signal.openInterestChange5mPct?.let { "OI 5m ${if (it >= 0) "+" else ""}${"%.2f".format(it)}%" } ?: "OI 5m n/a"
                 val takerText = signal.takerBuySellRatio?.let { "Taker buy/sell ${"%.2f".format(it)}x" } ?: "Taker flow n/a"
                 Text("$oiText · $takerText · Funding ${"%.4f".format(signal.fundingRate * 100)}%", color = Muted, fontSize = 8.sp)
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -1305,10 +1305,10 @@ private fun SignalPanel(signals: List<Signal>) {
                     Column(Modifier.weight(1f)) { Text(if (signal.side == "LONG") "CONFIRM ABOVE" else "CONFIRM BELOW", color = Green, fontSize = 9.sp); Text(price(signal.confirmationPrice), color = Color.White, fontSize = 11.sp) }
                 }
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Column(Modifier.weight(1f)) { Text("TARGET EXIT", color = Green, fontSize = 9.sp); Text(price(signal.target), color = Color.White, fontSize = 11.sp) }
+                    Column(Modifier.weight(1f)) { Text("NET TARGET ${"%.2f".format(signal.targetNetPct)}%", color = Green, fontSize = 9.sp); Text(price(signal.target), color = Color.White, fontSize = 11.sp) }
                     Column(Modifier.weight(1f)) { Text("INVALIDATION / STOP", color = Red, fontSize = 9.sp); Text(price(signal.stop), color = Color.White, fontSize = 11.sp) }
                 }
-                Text("Range estimate only · not a stability guarantee or win probability", color = Muted, fontSize = 8.sp)
+                Text("5m ATR working range · net target after fee/slippage model · not a win probability", color = Muted, fontSize = 8.sp)
             }
             HorizontalDivider(color = Panel2)
         }
