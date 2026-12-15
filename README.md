@@ -1,29 +1,30 @@
-# SPLED TRADING 3.6.6 — Lean USDⓈ-M Futures Signal Engine
+# SPLED TRADING 3.6.7 — Next-5m USDⓈ-M Futures Signal Engine
 
-This is the existing SPLED TRADING Android app (`com.spledtrading.app`), upgraded in place. Version code: 33.
+The existing SPLED TRADING Android app (`com.spledtrading.app`) is upgraded in place. Version code: 34.
 
-## What was removed
+## Decision horizon and signal logic
 
-- Separate minimum 15m ATR floor: removed. A completed 5m 0.50% directional impulse and the fee-adjusted target/risk planner already test whether a setup has enough movement. The 3.00% extreme-volatility cap remains.
-- ADX 14 as a mandatory 15m gate: removed. Direction still requires EMA 9/21/50 ordering, price on the correct side of EMA21 and directional DI. ADX now changes ranking only.
-- Hard VWAP displacement veto: removed. VWAP is context/ranking only.
-- Requiring 55+ 1h and 4h candles for every symbol: removed. These frames are optional context. When present, a strongly opposing trend (ADX >= 28) remains a veto; missing/stale context does not reject a primary setup.
-- CVD one-minute candle requests, per-symbol funding requests, unused OI history, and liquidation websocket/pressure path: removed from the short-horizon decision path because they added extra requests/connection complexity without validated incremental 5-minute signal accuracy.
-- Final shortlist starvation: now up to 20 candidates receive final executable-quote validation; at most 10 are published.
-- Heavy depth bootstrap: limited to the top five candidates and a 3.5-second timeout. Order-book pressure/microprice/walls improve ranking only; a missing book does not erase the signal.
-- Legacy Spot-only ML code: excluded. No unvalidated model influences Futures decisions.
+- Primary decision timeframe: **5-minute closed candles**. The engine uses EMA 9/21/50 and Wilder DMI/ADX for the primary directional bias.
+- The completed 5m impulse trigger accepts a directional candle with at least **0.40% high-low range**, a directional body/close location, and a no-chase check.
+- RSI is redesigned for short-horizon timing: 5m RSI(7), 5m RSI(14), RSI(7) slope and optional 15m RSI(14) context. Fast RSI is never treated as a standalone buy/sell signal. Paired exhaustion and strong opposing momentum guards reduce late or counter-direction entries.
+- The optional 15m context, 1h/4h trend and BTC 5m/15m/1h regime are used as context/safety checks, not duplicate primary direction gates. Strong opposition remains a protective veto.
+- The next-5m target boundary is estimated from the recent 8-bar median and 30-bar 80th-percentile 5m true range. The actual target is capped by the nearer opposing 5m swing/liquidity level.
+- Structural stop-loss is derived from 5m swing structure and 5m ATR. The fee/slippage/spread-aware planner still requires at least **0.40% net reward** and **1.30 net reward/risk**.
 
-## What remains mandatory
+## Intelligence retained
 
-- Valid, fresh closed 15m and 5m candles, primary 15m directional EMA/DMI and a completed 5m directional range impulse of at least 0.50%.
-- 15m ATR must be valid and not exceed the 3.00% extreme-volatility cap. No separate ATR minimum remains.
-- Extreme RSI exhaustion guard; 2.0 ATR EMA21 no-chase guard. RSI, MACD, volume, VWAP, structure and available higher-timeframe context affect ranking, not repeated direction vetoes.
-- Strong opposing 1h/4h trend when valid context data exists, and a confirmed opposing BTC regime remain protective vetoes.
-- Executable spread <=0.08%, final entry drift <=0.10%, immutable scan-time entry/target/stop, structural stop, minimum 0.40% net reward after costs and minimum 1.30 net reward/risk.
-- Paper/live sizing limits and maximum 15-minute holding policy are retained. Live exchange order placement is not implemented; live use remains manual.
+- 5m MACD, relative volume, VWAP, confirmed swing structure, liquidity sweeps and sequence-verified order-book context.
+- Optional order-book data affects ranking only; missing book data does not erase a technically valid candidate.
+- Funding, OI, CVD and liquidation feeds are not allowed to slow or block the next-5m scanner without validated incremental accuracy evidence.
+- Scanner discovery still ranks eligible USDⓈ-M USDT perpetual contracts by 24h activity/liquidity, deeply analyses up to 250 candidates, validates up to 20 ranked candidates with fresh executable quotes and publishes at most 10.
 
-## Data flow
+## Execution and risk
 
-The scanner discovers eligible USDⓈ-M perpetual contracts, ranks by liquidity/24h activity, deeply analyses up to 250 candidates, and validates up to 20 technical candidates with a fresh executable quote. It publishes at most 10. 1h/4h, order-book, funding/CVD/OI/liquidation are not permitted to block the primary scan if absent; the last four are excluded from the short-horizon path entirely.
+- Manual live execution only; live exchange order placement is not implemented.
+- Paper trading and position sizing protections are retained. Maximum holding policy remains 15 minutes; the analytical target horizon is the next 5-minute bar.
+- Spread <=0.08%, final entry drift <=0.10%, signal age <=300 seconds, immutable scan-time entry/target/stop, structural stop and net reward/risk checks remain mandatory.
+- No ML/model training is used. Confluence scores are ranking scores, not calibrated probabilities or proven win rates.
 
-The confluence score is a ranking score, not a calibrated win probability. Synthetic regression tests and Android CI do not prove live-market accuracy. Device/network testing and out-of-sample replay are still required before relying on signals.
+## Validation
+
+Unit tests cover RSI fast/base behaviour, the 0.40% 5m trigger, optional context, strong-opposition protection, next-5m range estimation and fee-aware target planning. Android CI verifies tests and builds the APK. Synthetic regression tests do not establish live-market accuracy; out-of-sample replay and device/network testing are still required.
