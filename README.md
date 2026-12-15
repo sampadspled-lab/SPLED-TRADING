@@ -1,34 +1,42 @@
-# SPLED TRADING 2.9.1 — USDⓈ-M Futures
+# SPLED TRADING 2.9.2 — USDⓈ-M Futures
 
-Android paper-trading and market-intelligence app using Binance USDⓈ-M USDT-margined perpetual contract market data. REAL mode is read-only: no exchange credentials or live orders are implemented.
+Android technical market-analysis and paper-trading app for Binance USDⓈ-M USDT perpetual contracts.
 
-## Run-461 technical signal engine
-- Baseline: successful GitHub Actions run 46113030311.
-- The run-461 EMA, RSI/divergence, MACD, multi-timeframe votes, 1.50x volume gate, 0.80–4.50% ATR gate, score weights, BTC regime penalty, direction decision and target/pullback formulas are preserved.
-- Technical candle inputs now come from Binance USDⓈ-M perpetual contracts (15m, 1h, 4h), not Spot.
-- Contract eligibility requires status TRADING, contractType PERPETUAL, quoteAsset USDT and marginAsset USDT.
-- Signal reference entry remains fixed; live contract last price is stored separately and must pass the freshness/drift/plan checks before paper entry.
+## Source baseline
 
-## Futures-specific market context
-- Contract last-price ticker is distinct from Futures mark price.
-- Mark price is used for paper position valuation and protective-stop monitoring.
-- Mark/index premium, current funding rate and next funding time are shown.
-- 15m open-interest change and taker buy/sell ratio are displayed as context only. They do not change score or direction until validated against Futures historical outcomes.
+- Exact base: successful Actions run [47839754978](https://github.com/sampadpadhi777-cmd/SPLED-TRADING/actions/runs/47839754978).
+- Baseline commit: `b2790521815fc726276bd169061c760c942c8920`.
+- The 2.9.2 upgrade branch imports the baseline application source tree, then replaces the signal path with a technical-only five-minute engine.
+- The 3.6.x source tree is not used in this branch.
 
-## Futures ML policy
-- Spot-trained model files are rejected.
-- CI attempts to train a new 90-day USDⓈ-M Futures model from closed 15m Futures candles, with a chronological holdout.
-- Model class confidence is not a probability of profit.
-- If training fails or holdout balanced accuracy is below 40%, ML is disabled and the original technical ranking runs without ML contribution.
+## Next-five-minute technical engine
 
-## Paper simulation and known limits
-- Maximum five simultaneous virtual positions; USD 50,000 notional cap per position.
-- Existing paper risk ceilings: 0.5% per-position and 2% aggregate open risk against the simulated wallet.
-- Protective stop monitoring uses Futures mark price; hybrid profit-protection exits remain.
-- Funding is displayed but is not yet charged in paper P&L.
-- No leverage/margin-tier or liquidation engine is simulated. Paper fills, fees and slippage remain approximations.
-- No live order placement, API key storage or exchange account trading.
-- The app has not been device/network tested here. CI success does not establish higher directional accuracy or live execution quality.
+- One-minute closed candles time the entry; completed five-minute candles confirm the short-term regime.
+- Wilder RSI 7 and 14, RSI slopes, five-minute RSI context and confirmed pivot divergence.
+- EMA 9/21 trend alignment, MACD histogram momentum, rolling VWAP, relative volume and candle structure.
+- BTC five-minute regime is a context penalty, not a standalone direction trigger.
+- Current bid/ask spread is checked before a signal is eligible.
+- Signal freshness is limited to two minutes; live entry drift is limited to 0.15%.
+- Direction requires strong confluence. Otherwise the engine returns no trade.
 
-## Validation needed
-Before relying on the new market source, compare the same frozen run-461 logic over a cost-aware, out-of-sample USDⓈ-M Futures walk-forward test and forward paper trades. Do not interpret the 0–99 ranking score or ML confidence as a guaranteed win probability.
+## Entry, target, stop and costs
+
+- The target is selected as 0.40% or 0.70% **net** based on the filtered ATR move estimate.
+- Fee model: 0.0375% per side, 0.075% complete round trip.
+- Estimated execution includes 0.05% base slippage per side plus half the observed spread per side; spreads above 0.08% are rejected.
+- Stop is structural, with a 0.08–0.65% stop-distance gate and at least 1.25 reward/risk after recalculating from the live entry.
+- Paper P&L and paper exit calculations use the same fee and slippage rates as signal target planning.
+
+## Operating scope and limits
+
+- USDⓈ-M USDT perpetuals only.
+- Maximum five simultaneous paper positions; $50,000 notional cap per position.
+- Existing simulated-wallet risk ceilings are retained.
+- Mark price is used for paper position monitoring. Funding is displayed but not charged in paper P&L.
+- Live exchange order placement is not implemented; the app remains a paper-trading build.
+- No ML model is loaded or used. Signal direction is technical-only.
+- ATR-based move estimates are filters, not calibrated probabilities or guaranteed forecasts. Build/test success does not establish trading accuracy.
+
+## Validation
+
+GitHub Actions runs Android unit tests, assembles the debug APK, checks the APK file and records its SHA-256 digest. Directional quality still requires a cost-aware out-of-sample walk-forward test and forward paper trading before live reliance.
