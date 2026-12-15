@@ -34,8 +34,8 @@ class NextFiveMinuteIntelligenceTest {
                 NetProfitPolicy.netReturnPct("LONG", longEntryFill, longExit!!, fee, slippage)!!, 1e-8)
             assertEquals(target,
                 NetProfitPolicy.netReturnPct("SHORT", shortEntryFill, shortExit!!, fee, slippage)!!, 1e-8)
-            assertTrue(longExit > longEntryFill)
-            assertTrue(shortExit < shortEntryFill)
+            assertTrue(longExit!! > longEntryFill)
+            assertTrue(shortExit!! < shortEntryFill)
         }
     }
 
