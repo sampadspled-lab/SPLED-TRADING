@@ -285,7 +285,10 @@ private object BinancePublic {
         }
     }
 
-    suspend fun scan(onUniverseReady: (Map<String, Double>) -> Unit = {}): ScanResult = withContext(Dispatchers.IO) {
+    suspend fun scan(
+        onUniverseReady: (Map<String, Double>) -> Unit = {},
+        onProgress: (completed: Int, total: Int) -> Unit = { _, _ -> }
+    ): ScanResult = withContext(Dispatchers.IO) {
         scanMutex.withLock {
         val info = JSONObject(get("/fapi/v1/exchangeInfo")).getJSONArray("symbols")
         val tickers = JSONArray(get("/fapi/v1/ticker/24hr"))
@@ -343,19 +346,17 @@ private object BinancePublic {
             if (px.isFinite() && px > 0.0) prices[row.optString("symbol")] = px
         }
         onUniverseReady(prices.toMap())
-
-        // Analyze the full 500-contract ranked set without serial network round-trips.
-        // The semaphore caps in-flight symbol requests; the mutex prevents overlapping app scans.
+        val scanTotal = minOf(ranked.size, MAX_DEEP_ANALYSIS_SYMBOLS)
+        onProgress(0, scanTotal)
         val rateLimited = AtomicBoolean(false)
+        val completed = AtomicInteger(0)
         val outcomes = coroutineScope {
             val gate = Semaphore(permits = MAX_CONCURRENT_SYMBOL_ANALYSIS)
             ranked.take(MAX_DEEP_ANALYSIS_SYMBOLS).map { ticker ->
                 async {
-                    gate.withPermit {
+                    val outcome = gate.withPermit {
                         if (rateLimited.get()) {
-                            return@withPermit SymbolScanOutcome(
-                                null, false, "Binance rate limit · scan paused"
-                            )
+                            return@withPermit SymbolScanOutcome(null, false, "Binance rate limit · scan paused")
                         }
                         val symbol = ticker.optString("symbol")
                         try {
@@ -375,13 +376,32 @@ private object BinancePublic {
                             SymbolScanOutcome(null, false, "Binance rate limit · scan paused")
                         } catch (e: kotlinx.coroutines.CancellationException) {
                             throw e
-                        } catch (_: Exception) {
-                            SymbolScanOutcome(null, false, "Market data unavailable")
+                        } catch (e: Exception) {
+                            SymbolScanOutcome(null, false, "Market data unavailable · ${e.javaClass.simpleName}")
                         }
                     }
+                    onProgress(completed.incrementAndGet(), scanTotal)
+                    outcome
                 }
             }.awaitAll()
         }
+
+        // Refresh executable quotes after the deep scan; the original book snapshot is stale by then.
+        val quoteSnapshotTime = System.currentTimeMillis()
+        val freshBookQuotes = runCatching {
+            val rows = JSONArray(get("/fapi/v1/ticker/bookTicker"))
+            buildMap {
+                for (i in 0 until rows.length()) {
+                    val row = rows.optJSONObject(i) ?: continue
+                    val symbol = row.optString("symbol")
+                    val bid = row.optString("bidPrice").toDoubleOrNull() ?: continue
+                    val ask = row.optString("askPrice").toDoubleOrNull() ?: continue
+                    val quote = BestBidAskQuote(bid, ask, quoteSnapshotTime)
+                    if (symbol.isNotBlank() && quote.spreadPct() != null) put(symbol, quote)
+                }
+            }
+        }.getOrDefault(emptyMap())
+        onProgress(scanTotal, scanTotal)
         val analysedCount = outcomes.count { it.analysed }
         for (outcome in outcomes) {
             outcome.rejection?.let { reason ->
@@ -406,7 +426,7 @@ private object BinancePublic {
         for (signal in candidates) {
             val livePrice = livePrices[signal.symbol]
             val premium = allPremiums[signal.symbol]
-            val bookQuote = bookQuotes[signal.symbol]
+            val bookQuote = freshBookQuotes[signal.symbol] ?: bookQuotes[signal.symbol]
             val entryQuote = bookQuote?.entryQuotePrice(signal.side)
             val directionIntact = livePrice != null && premium != null && entryQuote != null &&
                 WrongWayTradeGuard.liveDirectionIntact(
@@ -723,11 +743,17 @@ class TradingForegroundService : Service() {
             worker = serviceScope.launch {
                 while (kotlinx.coroutines.currentCoroutineContext().isActive) {
                     try {
-                        val result = BinancePublic.scan { universe ->
-                            val chartSymbol = getSharedPreferences("spled_bg_status", MODE_PRIVATE)
-                                .getString("chart_symbol", "BTCUSDT") ?: "BTCUSDT"
-                            startTickerMonitor((paper.positions.map { it.symbol } + chartSymbol + universe.keys.toList()).distinct())
-                        }
+                        val result = BinancePublic.scan(
+                            onUniverseReady = { universe ->
+                                val chartSymbol = getSharedPreferences("spled_bg_status", MODE_PRIVATE)
+                                    .getString("chart_symbol", "BTCUSDT") ?: "BTCUSDT"
+                                startTickerMonitor((paper.positions.map { it.symbol } + chartSymbol + universe.keys.toList()).distinct())
+                            },
+                            onProgress = { completed, total ->
+                                getSharedPreferences("spled_bg_status", MODE_PRIVATE).edit()
+                                    .putInt("scan_progress", completed).putInt("scan_total", total).apply()
+                            }
+                        )
                         paper.updatePrices(result.futuresPremiums.mapValues { it.value.markPrice })
                         paper.enter(result.signals)
                         val chartSymbol = getSharedPreferences("spled_bg_status", MODE_PRIVATE)
@@ -875,6 +901,8 @@ private fun SpledApp(engine: PaperEngine) {
     var status by remember { mutableStateOf("Ready · Scan public Binance market data") }
     var discovered by remember { mutableIntStateOf(0) }
     var analysed by remember { mutableIntStateOf(0) }
+    var scanProgress by remember { mutableIntStateOf(0) }
+    var scanTotal by remember { mutableIntStateOf(0) }
     var trackedSymbols by remember { mutableStateOf(emptyList<String>()) }
     var livePrices by remember { mutableStateOf(emptyMap<String, Double>()) }
     var futuresPremiums by remember { mutableStateOf(emptyMap<String, FuturesPremium>()) }
@@ -886,7 +914,7 @@ private fun SpledApp(engine: PaperEngine) {
     var showHistory by remember { mutableStateOf(false) }
     var mode by remember { mutableStateOf("VIRTUAL") }
     var selectedSymbol by remember { mutableStateOf("BTCUSDT") }
-    var interval by remember { mutableStateOf("5m") }
+    var interval by remember { mutableStateOf("1m") }
     var candles by remember { mutableStateOf(emptyList<OhlcCandle>()) }
     var chartError by remember { mutableStateOf("") }
     var rejectionReasons by remember { mutableStateOf(emptyMap<String, Int>()) }
@@ -907,7 +935,10 @@ private fun SpledApp(engine: PaperEngine) {
         scanning = true
         status = "Fetching Binance USDⓈ-M Futures market data…"
         try {
-            val result = BinancePublic.scan()
+            val result = BinancePublic.scan(onProgress = { completed, total ->
+                context.getSharedPreferences("spled_bg_status", Context.MODE_PRIVATE).edit()
+                    .putInt("scan_progress", completed).putInt("scan_total", total).apply()
+            })
             signals = result.signals
             futuresPremiums = result.futuresPremiums
             discovered = result.discovered
@@ -933,6 +964,8 @@ private fun SpledApp(engine: PaperEngine) {
             engine.reloadFromDisk()
             val bgPrefs = context.getSharedPreferences("spled_bg_status", Context.MODE_PRIVATE)
             running = bgPrefs.getBoolean("running", false)
+            scanProgress = bgPrefs.getInt("scan_progress", scanProgress)
+            scanTotal = bgPrefs.getInt("scan_total", scanTotal)
             tickerState = bgPrefs.getString("ticker_state", tickerState) ?: tickerState
             val priceJson = runCatching { JSONObject(bgPrefs.getString("live_prices", "{}") ?: "{}") }.getOrNull()
             if (priceJson != null) {
@@ -1026,7 +1059,7 @@ private fun SpledApp(engine: PaperEngine) {
                     Spacer(Modifier.width(11.dp))
                     Column(Modifier.weight(1f)) {
                         Text("SPLED TRADING", fontSize = 19.sp, fontWeight = FontWeight.Black, color = Color.White)
-                        Text("USDⓈ-M FUTURES INTELLIGENCE · by Sampad · v2.9.1", fontSize = 9.sp, color = Gold)
+                        Text("USDⓈ-M FUTURES INTELLIGENCE · by Sampad · v2.9.4", fontSize = 9.sp, color = Gold)
                     }
                     Column(horizontalAlignment = Alignment.End) {
                         Text(if (running) "● LIVE" else "● PAUSED", color = if (running) Green else Muted, fontSize = 10.sp, fontWeight = FontWeight.Bold)
@@ -1082,9 +1115,10 @@ private fun SpledApp(engine: PaperEngine) {
                                 item { PageHeading("Markets", "Live prices, charts and opportunities") }
                                 item { ChartPanel(selectedSymbol, interval, candles, chartError, livePrices[selectedSymbol], futuresPremiums[selectedSymbol], tickerState, { interval = it }, { selectedSymbol = it }) }
                                 item {
-                                    PremiumCard("MARKET SCANNER", "Universe $discovered · Deep analysis $analysed · Ticker monitor ${trackedSymbols.size}") {
+                                    PremiumCard("MARKET SCANNER", "Universe $discovered · Deep analysis ${if (scanning || (scanTotal > 0 && scanProgress < scanTotal)) "$scanProgress/$scanTotal" else "$analysed"} · Ticker monitor ${trackedSymbols.size}") {
                                         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) { Text("API status", color = Muted); Text(apiStatus, color = Green, fontSize = 11.sp) }
-                                        Button(onClick = { scope.launch { doScan() } }, enabled = !scanning, modifier = Modifier.fillMaxWidth()) { Text(if (scanning) "Scanning market…" else "Run full market scan") }
+                                        Button(onClick = { scope.launch { doScan() } }, enabled = !scanning, modifier = Modifier.fillMaxWidth()) { Text(if (scanning) "Deep scanning…" else "Run full market scan") }
+                                        if (scanning && scanTotal > 0) Text("Deep scanning contracts: $scanProgress / $scanTotal", color = Gold, fontSize = 10.sp)
                                     }
                                 }
                                 item { SignalPanel(signals) }
@@ -1122,9 +1156,9 @@ private fun SpledApp(engine: PaperEngine) {
                                 } }
                             }
                             3 -> {
-                                item { PageHeading("Technical Lab", "Five-minute technical signal engine") }
+                                item { PageHeading("Technical Lab", "Adaptive short-term movement engine") }
                                 item { PremiumCard("TECHNICAL-ONLY MODE", "No ML dependency or model-generated direction") {
-                                    Text("Direction requires one-minute entry timing plus completed five-minute regime confirmation.", color = Green, fontSize = 12.sp)
+                                    Text("Direction uses completed one-minute momentum, EMA alignment, RSI slope, MACD, volume and breakout structure.", color = Green, fontSize = 12.sp)
                                     Text("Wilder RSI 7/14 · RSI slope and divergence · EMA 9/21 · MACD histogram · VWAP · relative volume · spread and net-cost checks.", color = Muted, fontSize = 10.sp)
                                     Spacer(Modifier.height(8.dp))
                                     Text("Signals are filtered by estimated net move, live entry drift, structural stop and minimum reward/risk. No win-rate guarantee.", color = Color(0xFFFFD58A), fontSize = 10.sp)
@@ -1202,7 +1236,7 @@ private fun ChartPanel(symbol: String, interval: String, candles: List<OhlcCandl
 
 @Composable
 private fun SignalPanel(signals: List<Signal>) {
-    PremiumCard("LIVE SIGNALS", "Next-five-minute technical ranking · closed 1m/5m candles · live spread and net-cost validation") {
+    PremiumCard("LIVE SIGNALS", "Adaptive short-term ranking · completed 1m candles · fresh bid/ask and live direction validation") {
         if (signals.isEmpty()) Text("No setup passed the ranking threshold. Waiting is a valid decision.", color = Muted, fontSize = 11.sp)
         signals.take(20).forEach { signal ->
             Column(Modifier.fillMaxWidth().padding(vertical = 9.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
