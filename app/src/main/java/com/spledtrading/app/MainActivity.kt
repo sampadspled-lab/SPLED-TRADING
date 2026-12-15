@@ -94,7 +94,7 @@ data class Signal(
     val mlSide: String, val mlConfidence: Double,
     val pullbackEntry: Double = entry, val confirmationPrice: Double = entry,
     val rangeLow: Double = entry, val rangeHigh: Double = entry,
-    val rangeHorizonMinutes: Int = 15,
+    val rangeHorizonMinutes: Int = 5,
     val executionPrice: Double = entry,
     val sourceCandleCloseTimeMs: Long = 0L,
     val markPrice: Double = entry,
@@ -675,17 +675,23 @@ private class PaperEngine(context: Context) {
             val signalKey = SignalFreshnessPolicy.signalKey(s.symbol, s.sourceCandleCloseTimeMs) ?: continue
             if (signalKey in processedSignalKeys || s.score < 60.0 || s.symbol in used) continue
             val slot = (1..MAX_OPEN_POSITIONS).firstOrNull { n -> current.none { it.slot == n } } ?: break
-            val fee = .001
-            val slip = .0005
+            val fee = NetProfitPolicy.FEE_PER_SIDE_RATE
+            val slip = NetProfitPolicy.effectiveSlippageRate(s.spreadPct) ?: continue
             val exposure = SLOT_CAP
             val collateral = exposure
             val entry = if (s.side == "LONG") s.executionPrice * (1.0 + slip) else s.executionPrice * (1.0 - slip)
+            val target = NetProfitPolicy.marketPriceForNetTarget(
+                s.side, entry, s.targetNetPct, fee, slip
+            ) ?: continue
             val qty = exposure / (entry * FX_USDT_INR_ESTIMATE)
-            val risk = SignalFreshnessPolicy.riskAmount(entry, s.stop, s.side, qty) ?: continue
-            if (risk > singleTradeRiskLimit) continue
+            val structuralRisk = SignalFreshnessPolicy.riskAmount(entry, s.stop, s.side, qty) ?: continue
+            val adverseStopFill = if (s.side == "LONG") s.stop * (1.0 - slip) else s.stop * (1.0 + slip)
+            val stopExitFee = adverseStopFill * qty * FX_USDT_INR_ESTIMATE * fee
+            val risk = structuralRisk + exposure * fee + stopExitFee + exposure * slip
+            if (!risk.isFinite() || risk > singleTradeRiskLimit) continue
             if (current.sumOf { it.riskInr } + risk > aggregateRiskLimit) continue
             current.add(PaperPosition(UUID.randomUUID().toString(),slot,s.symbol,s.side,entry,qty,exposure,
-                collateral,risk,s.stop,s.target,System.currentTimeMillis(),exposure*fee,fee,slip,
+                collateral,risk,s.stop,target,System.currentTimeMillis(),exposure*fee,fee,slip,
                 s.markPrice,s.markPrice,false))
             used.add(s.symbol)
             processedSignalKeys.add(signalKey)
@@ -709,26 +715,14 @@ private class PaperEngine(context: Context) {
         val survivors = mutableListOf<PaperPosition>()
         val closed = mutableListOf<ClosedTrade>()
         for (p in positions) {
-            val peak = if (p.side == "LONG") max(p.peakPrice,p.lastPrice) else min(p.peakPrice,p.lastPrice)
-            val favourablePct = if (p.side == "LONG") (p.lastPrice / p.entry - 1.0) * 100.0
-                else (p.entry / p.lastPrice - 1.0) * 100.0
-            val pullbackPct = if (p.side == "LONG") (peak - p.lastPrice) / peak * 100.0
-                else (p.lastPrice - peak) / peak * 100.0
-            val targetReached = p.targetReached || favourablePct + 1e-9 >= 0.70
-            val updated = p.copy(peakPrice = peak, targetReached = targetReached)
-
-            val stopHit = if (updated.side == "LONG") updated.lastPrice <= updated.stop
-                else updated.lastPrice >= updated.stop
+            val peak = if (p.side == "LONG") max(p.peakPrice, p.lastPrice) else min(p.peakPrice, p.lastPrice)
+            val targetHit = if (p.side == "LONG") p.lastPrice >= p.target else p.lastPrice <= p.target
+            val stopHit = if (p.side == "LONG") p.lastPrice <= p.stop else p.lastPrice >= p.stop
+            val updated = p.copy(peakPrice = peak, targetReached = p.targetReached || targetHit)
             val netNow = mark(updated)
-            // Hybrid mode: once +0.70% favourable movement is seen, trail the peak.
-            // Only take the trailing exit when estimated net P&L remains positive after costs.
-            val trailingExit = targetReached && pullbackPct + 1e-9 >= 0.25 && netNow > 0.0
-            val profitProtectionExit = targetReached && favourablePct <= 0.20 && netNow > 0.0
-
             val reason = when {
-                stopHit -> "Protective stop-loss · signal invalidation"
-                trailingExit -> "Hybrid trailing exit · momentum pullback"
-                profitProtectionExit -> "Hybrid exit · profit protection"
+                stopHit -> "Protective structural stop · invalidation"
+                targetHit && netNow > 0.0 -> "Net take-profit target reached"
                 else -> null
             }
             if (reason != null) {
@@ -803,9 +797,7 @@ class TradingForegroundService : Service() {
         startForeground(NOTIFICATION_ID, notification("Starting virtual market scan…"))
         if (worker?.isActive != true) {
             worker = serviceScope.launch {
-                try {
-                    MlModel.load(assets.open("ml_model.json").bufferedReader().use { it.readText() })
-                } catch (_: Exception) { MlModel.status = "ML model unavailable" }
+                MlModel.status = "ML disabled · technical-only engine"
                 while (kotlinx.coroutines.currentCoroutineContext().isActive) {
                     try {
                         val result = BinancePublic.scan { universe ->
@@ -946,8 +938,7 @@ class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         val engine = PaperEngine(this)
-        try { MlModel.load(assets.open("ml_model.json").bufferedReader().use { it.readText() }) }
-        catch (_: Exception) { MlModel.status = "ML model missing · run the ML training workflow first" }
+        MlModel.status = "ML disabled · technical-only engine"
         setContent { SpledApp(engine) }
     }
 }
@@ -971,7 +962,7 @@ private fun SpledApp(engine: PaperEngine) {
     var showHistory by remember { mutableStateOf(false) }
     var mode by remember { mutableStateOf("VIRTUAL") }
     var selectedSymbol by remember { mutableStateOf("BTCUSDT") }
-    var interval by remember { mutableStateOf("15m") }
+    var interval by remember { mutableStateOf("5m") }
     var candles by remember { mutableStateOf(emptyList<OhlcCandle>()) }
     var chartError by remember { mutableStateOf("") }
     var rejectionReasons by remember { mutableStateOf(emptyMap<String, Int>()) }
@@ -1362,6 +1353,6 @@ private fun inr(n:Double):String = "$"+DecimalFormat("#,##0.00").format(n)
 private fun usd(n:Double):String = "$"+DecimalFormat("#,##0.00").format(n)
 private fun price(n:Double):String = DecimalFormat("0.########").format(n)
 private fun markPosition(p:PaperPosition):Double {
-    val gross=(if(p.side=="LONG") p.lastPrice-p.entry else p.entry-p.lastPrice)*p.qty*FX_USDT_INR_ESTIMATE
-    return gross-p.entryCost-p.exposureInr*(p.feeRate+p.slipRate)
+    val netPct = NetProfitPolicy.netReturnPct(p.side, p.entry, p.lastPrice, p.feeRate, p.slipRate) ?: return 0.0
+    return p.exposureInr * netPct / 100.0
 }
