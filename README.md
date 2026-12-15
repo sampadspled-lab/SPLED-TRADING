@@ -1,4 +1,4 @@
-# SPLED TRADING 2.9.3 — USDⓈ-M Futures
+# SPLED TRADING 2.9.5 — USDⓈ-M Futures
 
 Android technical market-analysis and paper-trading app for Binance USDⓈ-M USDT perpetual contracts.
 
@@ -6,7 +6,7 @@ Android technical market-analysis and paper-trading app for Binance USDⓈ-M USD
 
 - Exact base: successful Actions run [47839754978](https://github.com/sampadpadhi777-cmd/SPLED-TRADING/actions/runs/47839754978).
 - Baseline commit: `b2790521815fc726276bd169061c760c942c8920`.
-- The 2.9.2 upgrade branch imports the baseline application source tree, then replaces the signal path with a technical-only five-minute engine.
+- The upgrade branch retains the supplied baseline application and now uses an adaptive short-term technical-only movement engine.
 - The 3.6.x source tree is not used in this branch.
 
 ## Next-five-minute technical engine
@@ -67,3 +67,13 @@ GitHub Actions runs Android unit tests, assembles the debug APK, checks the APK 
 - Executable bid/ask quotes are refreshed after historical analysis and as close as possible to final candidate verification. The earlier implementation used the pre-scan book snapshot, which aged out during a long full-universe scan and could reject every candidate as stale.
 - The closed-candle freshness window now accommodates the full scan duration, while latest price, mark price, bid/ask drift and direction checks still veto stale or adverse entries.
 - Momentum filters were calibrated to admit more valid short-term setups without disabling the wrong-way guard. The minimum 0.40% gross move, spread, structural stop and net risk checks remain.
+
+
+## 2.9.5 — deep-scan reliability
+
+- Displays deep-scan progress in the Markets page and Home status instead of showing no visible activity until the scan completes.
+- Scans up to 500 ranked USDT-M perpetual contracts using bounded parallel one-minute candle requests.
+- Refreshes executable book quotes after historical deep analysis, immediately before final candidate verification. This fixes the stale 10-second book-snapshot problem in long scans.
+- Allows a bounded five-minute signal-age window for the full-universe scan, but still requires fresh post-scan bid/ask, mark price, entry drift and live wrong-way checks.
+- Calibrates the short-term momentum gates and reward/risk floor to reduce false zero-signal outcomes without removing spread, structural stop, gross-move or direction protections.
+- Keeps the requested 0.40% minimum gross movement target and 0.075% complete round-trip fee model.
