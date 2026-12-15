@@ -55,7 +55,7 @@ internal object ShortTermMovementIntelligence {
             macd>0 && macd>=priorMacd, rvol>=1.05, bullCandle || breakUp,
             price>candles.takeLast(12).map{(it.high+it.low+it.close)/3.0}.average()).count{it}
         val shortVotes=listOf(emaFast<emaSlow, rsi in 18.0..48.0, rsi<rsiPrev,
-            macd<0 && macd<=priorMacd, rvol>=1.15, bearCandle || breakDown,
+            macd<0 && macd<=priorMacd, rvol>=1.05, bearCandle || breakDown,
             price<candles.takeLast(12).map{(it.high+it.low+it.close)/3.0}.average()).count{it}
         val side=when {
             longVotes>=4 && longVotes>=shortVotes+2 -> "LONG"
