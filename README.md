@@ -1,4 +1,4 @@
-# SPLED TRADING 2.9.5 — USDⓈ-M Futures
+# SPLED TRADING 2.9.6 — USDⓈ-M Futures
 
 Android technical market-analysis and paper-trading app for Binance USDⓈ-M USDT perpetual contracts.
 
@@ -77,3 +77,14 @@ GitHub Actions runs Android unit tests, assembles the debug APK, checks the APK 
 - Allows a bounded five-minute signal-age window for the full-universe scan, but still requires fresh post-scan bid/ask, mark price, entry drift and live wrong-way checks.
 - Calibrates the short-term momentum gates and reward/risk floor to reduce false zero-signal outcomes without removing spread, structural stop, gross-move or direction protections.
 - Keeps the requested 0.40% minimum gross movement target and 0.075% complete round-trip fee model.
+
+
+## 2.9.6 — adaptive movement and signal-flow simplification
+
+- Removed the one-minute scanner dependency and retired the unused fixed five-minute engine. The scanner uses completed 3-minute source bars only; this is not a three-minute forecast horizon or time-based exit.
+- Simplified confluence across EMA, RSI movement, MACD, short-range momentum, volume, candle structure and VWAP. Relative volume is a vote/bonus rather than a mandatory condition.
+- Simplified the wrong-way veto: materially adverse momentum, confirmed EMA reversal or an extreme opposite rejection wick still blocks an entry, without demanding every recent bar to align.
+- Verifies every preliminary candidate instead of only the top 20.
+- Futures mark/index data is optional when fresh last price and executable bid/ask are available. Live quote freshness and direction checks remain.
+- Removed the strict 1:1 net reward/risk veto that suppressed many 0.40% gross-target candidates. Structural stops and paper position-risk ceilings remain active.
+- Preserved the requested 0.40% gross move target and 0.075% complete round-trip fee model; spread is bounded at 0.12%.
