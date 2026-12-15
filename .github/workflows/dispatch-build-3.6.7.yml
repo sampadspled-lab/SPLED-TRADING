@@ -1,0 +1,29 @@
+name: Dispatch SPLED 3.6.7 Android validation
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - 'DISPATCH_3.6.7_BUILD.txt'
+
+permissions:
+  actions: write
+  contents: write
+
+jobs:
+  dispatch:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Trigger Android unit tests and APK build
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh workflow run build-3.6.7.yml --ref main
+      - name: Remove one-time dispatcher
+        run: |
+          set -euo pipefail
+          git rm DISPATCH_3.6.7_BUILD.txt .github/workflows/dispatch-build-3.6.7.yml
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git commit -m "chore: remove one-time build dispatcher"
+          git push
