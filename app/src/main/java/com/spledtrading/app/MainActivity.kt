@@ -463,8 +463,6 @@ private object BinancePublic {
                     (rejectionReasons["Live quote no longer fits net structural risk/reward"] ?: 0) + 1
                 continue
             }
-            val oiChange = runCatching { fetchOpenInterestChange5m(signal.symbol) }.getOrNull()
-            val takerRatio = runCatching { fetchTakerBuySellRatio(signal.symbol) }.getOrNull()
             verified.add(signal.copy(
                 entry = livePrice!!,
                 executionPrice = entryFill,
@@ -475,8 +473,6 @@ private object BinancePublic {
                 indexPrice = premium!!.indexPrice,
                 fundingRate = premium.fundingRate,
                 nextFundingTimeMs = premium.nextFundingTimeMs,
-                openInterestChange5mPct = oiChange,
-                takerBuySellRatio = takerRatio
             ))
             if (verified.size >= 7) break
         }
@@ -1211,9 +1207,7 @@ private fun SignalPanel(signals: List<Signal>) {
                 Text("ADAPTIVE SHORT-TERM WORKING RANGE", color = Gold, fontSize = 10.sp, fontWeight = FontWeight.Bold)
                 Text("${price(signal.rangeLow)}  —  ${price(signal.rangeHigh)}", color = Color.White, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
                 Text("Signal reference ${price(signal.entry)} · contract fill ${price(signal.executionPrice)} · mark ${price(signal.markPrice)}", color = Muted, fontSize = 9.sp)
-                val oiText = signal.openInterestChange5mPct?.let { "OI 5m ${if (it >= 0) "+" else ""}${"%.2f".format(it)}%" } ?: "OI 5m n/a"
-                val takerText = signal.takerBuySellRatio?.let { "Taker buy/sell ${"%.2f".format(it)}x" } ?: "Taker flow n/a"
-                Text("$oiText · $takerText · Funding ${"%.4f".format(signal.fundingRate * 100)}%", color = Muted, fontSize = 8.sp)
+                Text("Funding ${"%.4f".format(signal.fundingRate * 100)}% · Mark ${price(signal.markPrice)}", color = Muted, fontSize = 8.sp)
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     Column(Modifier.weight(1f)) { Text(if (signal.side == "LONG") "WAIT FOR DIP" else "WAIT FOR RISE", color = Gold, fontSize = 9.sp); Text(price(signal.pullbackEntry), color = Color.White, fontSize = 11.sp) }
                     Column(Modifier.weight(1f)) { Text(if (signal.side == "LONG") "CONFIRM ABOVE" else "CONFIRM BELOW", color = Green, fontSize = 9.sp); Text(price(signal.confirmationPrice), color = Color.White, fontSize = 11.sp) }
