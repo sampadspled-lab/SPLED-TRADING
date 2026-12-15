@@ -43,3 +43,12 @@ Android technical market-analysis and paper-trading app for Binance USDⓈ-M USD
 ## Validation
 
 GitHub Actions runs Android unit tests, assembles the debug APK, checks the APK file and records its SHA-256 digest. Directional quality still requires a cost-aware out-of-sample walk-forward test and forward paper trading before live reliance.
+
+
+## 2.9.4 adaptive short-term movement
+
+- Removed the fixed five-minute signal horizon and five-minute confirmation gate.
+- Scans up to 500 ranked USDT-M perpetual contracts using one-minute technical bars as input only; the signal horizon is adaptive, not a fixed timer.
+- Looks for directional momentum, EMA alignment, RSI slope, MACD momentum, relative volume, candle strength and short-range breakout structure.
+- Requires technical capacity for at least 0.40% gross price movement; the displayed net estimate deducts the 0.075% round-trip fee and estimated slippage.
+- Signals are still rejected when executable spread, quote freshness, structural stop, or net reward/risk checks fail. No win-rate promise is made.
