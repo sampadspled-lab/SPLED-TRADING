@@ -11,10 +11,11 @@ class SignalFreshnessPolicyTest {
         assertTrue(SignalFreshnessPolicy.isCandleClosed(now - 1_000L, now))
     }
 
-    @Test fun oneMinuteSignalMustBeNoOlderThanTwoMinutes() {
+    @Test fun oneMinuteSignalMayAgeDuringDeepScanButRemainsBounded() {
         val now = 2_000_000L
         assertTrue(SignalFreshnessPolicy.isFresh(now - 1_000L, now))
-        assertTrue(SignalFreshnessPolicy.isFresh(now - SignalFreshnessPolicy.MAX_SIGNAL_AGE_MS, now))
+        assertEquals(5L * 60L * 1000L, SignalFreshnessPolicy.MAX_SIGNAL_AGE_MS)
+        assertTrue(SignalFreshnessPolicy.isFresh(now - 4L * 60L * 1000L, now))
         assertFalse(SignalFreshnessPolicy.isFresh(now - SignalFreshnessPolicy.MAX_SIGNAL_AGE_MS - 1L, now))
         assertFalse(SignalFreshnessPolicy.isFresh(now + 1L, now))
         assertFalse(SignalFreshnessPolicy.isFresh(0L, now))
