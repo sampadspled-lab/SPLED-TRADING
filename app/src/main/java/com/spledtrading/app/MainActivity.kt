@@ -91,7 +91,6 @@ data class OhlcCandle(val open: Double, val high: Double, val low: Double, val c
 data class Signal(
     val symbol: String, val side: String, val score: Double, val entry: Double,
     val target: Double, val stop: Double, val stopPct: Double, val reason: String,
-    val mlSide: String, val mlConfidence: Double,
     val pullbackEntry: Double = entry, val confirmationPrice: Double = entry,
     val rangeLow: Double = entry, val rangeHigh: Double = entry,
     val rangeHorizonMinutes: Int = 5,
@@ -133,62 +132,6 @@ data class BacktestSummary(
     val symbol: String, val trades: Int, val wins: Int, val losses: Int,
     val netPct: Double, val maxDrawdownPct: Double, val profitFactor: Double
 )
-
-data class MlPrediction(val side: String, val confidence: Double, val probabilities: Map<String, Double>)
-
-private object MlModel {
-    @Volatile private var model: JSONObject? = null
-    @Volatile var status: String = "USDⓈ-M Futures model not loaded"
-    @Volatile var validationSummary: String = "No validated USDⓈ-M Futures model · technical engine only"
-
-    fun load(json: String) {
-        try {
-            val parsed = JSONObject(json)
-            require(parsed.optString("model_type") == "standardized_multinomial_logistic_regression")
-            require(parsed.optString("market_type") == "BINANCE_USD_M_FUTURES_USDT_PERPETUAL") { "Spot or non-USD-M model rejected" }
-            require(parsed.getJSONArray("features").length() == 8)
-            val accuracy = parsed.optDouble("validation_accuracy", Double.NaN)
-            val balanced = parsed.optDouble("validation_balanced_accuracy", Double.NaN)
-            require(accuracy.isFinite() && balanced.isFinite()) { "Missing chronological holdout metrics" }
-            validationSummary = "USDⓈ-M Futures chronological holdout · accuracy ${"%.2f".format(accuracy * 100)}% · balanced ${"%.2f".format(balanced * 100)}%"
-            if (balanced < 0.40) {
-                model = null
-                status = "Futures ML disabled · holdout balanced accuracy below 40%"
-                return
-            }
-            model = parsed
-            status = "USDⓈ-M Futures ML ${parsed.optString("version")} loaded · advisory only"
-        } catch (e: Exception) {
-            model = null
-            status = "Futures ML unavailable · ${e.message?.take(60) ?: "invalid model"}"
-            validationSummary = "No validated USDⓈ-M Futures model · technical engine only"
-        }
-    }
-
-    fun predict(features: DoubleArray): MlPrediction? {
-        val m = model ?: return null
-        if (features.size != 8 || features.any { !it.isFinite() }) return null
-        val means=m.getJSONArray("mean"); val scales=m.getJSONArray("scale"); val medians=m.getJSONArray("impute_median")
-        val classes=m.getJSONArray("classes"); val coef=m.getJSONArray("coef"); val intercept=m.getJSONArray("intercept")
-        val logits=DoubleArray(classes.length())
-        for (c in 0 until classes.length()) {
-            var z=intercept.getDouble(c)
-            for (j in features.indices) {
-                val raw=if(features[j].isFinite()) features[j] else medians.getDouble(j)
-                val scaled=(raw-means.getDouble(j))/scales.getDouble(j).coerceAtLeast(1e-12)
-                z += coef.getJSONArray(c).getDouble(j)*scaled
-            }
-            logits[c]=z
-        }
-        val maxLogit=logits.maxOrNull() ?: return null
-        val exps=logits.map { kotlin.math.exp((it-maxLogit).coerceIn(-60.0,60.0)) }
-        val total=exps.sum().coerceAtLeast(1e-12)
-        val probs=(0 until classes.length()).associate { i -> classes.getString(i) to (exps[i]/total) }
-        val best=probs.maxByOrNull { it.value } ?: return null
-        if(best.value < m.optDouble("minimum_class_confidence",0.40)) return MlPrediction("NO_TRADE",best.value,probs)
-        return MlPrediction(best.key,best.value,probs)
-    }
-}
 
 private object BinancePublic {
     private class BinanceRateLimitException(code: Int, body: String) :
@@ -558,8 +501,6 @@ private object BinancePublic {
             stop = plan.stop,
             stopPct = plan.stopPct,
             reason = plan.reason,
-            mlSide = "DISABLED · TECHNICAL ONLY",
-            mlConfidence = 0.0,
             pullbackEntry = plan.pullbackEntry,
             confirmationPrice = plan.confirmationPrice,
             rangeLow = plan.rangeLow,
@@ -799,7 +740,6 @@ class TradingForegroundService : Service() {
         startForeground(NOTIFICATION_ID, notification("Starting virtual market scan…"))
         if (worker?.isActive != true) {
             worker = serviceScope.launch {
-                MlModel.status = "ML disabled · technical-only engine"
                 while (kotlinx.coroutines.currentCoroutineContext().isActive) {
                     try {
                         val result = BinancePublic.scan { universe ->
@@ -942,7 +882,6 @@ class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         val engine = PaperEngine(this)
-        MlModel.status = "ML disabled · technical-only engine"
         setContent { SpledApp(engine) }
     }
 }
