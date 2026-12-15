@@ -85,7 +85,6 @@ private const val FX_USDT_INR_ESTIMATE = 1.0
 private const val MAX_OPEN_POSITIONS = 5
 private const val MAX_SINGLE_TRADE_RISK_FRACTION = 0.005
 private const val MAX_AGGREGATE_RISK_FRACTION = 0.02
-private const val MAX_HOLD_MS = Long.MAX_VALUE
 
 data class OhlcCandle(val open: Double, val high: Double, val low: Double, val close: Double, val volume: Double)
 data class Signal(
@@ -128,11 +127,6 @@ data class ScanResult(
     val discovered: Int, val analysed: Int, val rejectionReasons: Map<String, Int>,
     val futuresPremiums: Map<String, FuturesPremium> = emptyMap()
 )
-data class BacktestSummary(
-    val symbol: String, val trades: Int, val wins: Int, val losses: Int,
-    val netPct: Double, val maxDrawdownPct: Double, val profitFactor: Double
-)
-
 private object BinancePublic {
     private class BinanceRateLimitException(code: Int, body: String) :
         IllegalStateException("Binance rate limited the scanner (HTTP $code). Back off before retrying. $body")
@@ -274,56 +268,6 @@ private object BinancePublic {
             OhlcCandle(k.getString(1).toDouble(), k.getString(2).toDouble(),
                 k.getString(3).toDouble(), k.getString(4).toDouble(), k.getString(5).toDouble())
         }
-    }
-
-    suspend fun backtest(symbol: String): BacktestSummary = withContext(Dispatchers.IO) {
-        val raw = closedCandles(JSONArray(get("/fapi/v1/klines?symbol=$symbol&interval=15m&limit=1000")))
-        val candles = (0 until raw.length()).map { i ->
-            val k = raw.getJSONArray(i)
-            OhlcCandle(k.getString(1).toDouble(), k.getString(2).toDouble(),
-                k.getString(3).toDouble(), k.getString(4).toDouble(), k.getString(5).toDouble())
-        }
-        var side = ""
-        var entry = 0.0
-        var equity = 1.0
-        var peak = 1.0
-        var maxDd = 0.0
-        var wins = 0
-        var losses = 0
-        var grossWin = 0.0
-        var grossLoss = 0.0
-        var trades = 0
-        for (i in 60 until candles.size) {
-            val closes = candles.take(i).map { it.close }
-            val fast = ema(closes.takeLast(60), 9)
-            val slow = ema(closes.takeLast(60), 21)
-            val r = rsi(closes)
-            val signalSide = when {
-                fast > slow && r in 52.0..68.0 -> "LONG"
-                fast < slow && r in 32.0..48.0 -> "SHORT"
-                else -> ""
-            }
-            val px = candles[i].close
-            if (side.isNotEmpty()) {
-                val move = if (side == "LONG") (px / entry - 1.0) else (entry / px - 1.0)
-                val reverse = signalSide.isNotEmpty() && signalSide != side
-                if (move >= 0.007 || reverse) {
-                    val net = move - 0.0025
-                    equity *= (1.0 + net)
-                    trades++
-                    if (net > 0) { wins++; grossWin += net } else { losses++; grossLoss += -net }
-                    side = ""
-                    peak = max(peak, equity)
-                    maxDd = max(maxDd, (peak - equity) / peak * 100.0)
-                }
-            }
-            if (side.isEmpty() && signalSide.isNotEmpty()) {
-                side = signalSide
-                entry = px
-            }
-        }
-        val pf = if (grossLoss > 0) grossWin / grossLoss else if (grossWin > 0) 99.0 else 0.0
-        BacktestSummary(symbol, trades, wins, losses, (equity - 1.0) * 100.0, maxDd, pf)
     }
 
     suspend fun scan(onUniverseReady: (Map<String, Double>) -> Unit = {}): ScanResult = withContext(Dispatchers.IO) {
@@ -519,32 +463,6 @@ private object BinancePublic {
         var e = v.take(period).average()
         for (i in period until v.size) e = v[i] * k + e * (1.0 - k)
         return e
-    }
-    private fun rsiSeries(v: List<Double>, period: Int = 14): List<Double> {
-        if (v.size <= period) return emptyList()
-        return (period until v.size).map { end ->
-            var gain = 0.0; var loss = 0.0
-            for (i in end - period + 1..end) {
-                val d = v[i] - v[i - 1]
-                if (d > 0) gain += d else loss -= d
-            }
-            if (loss == 0.0) 100.0 else {
-                val rs = (gain / period) / (loss / period)
-                100.0 - 100.0 / (1.0 + rs)
-            }
-        }
-    }
-    private fun rsi(v: List<Double>, period: Int = 14): Double =
-        rsiSeries(v, period).lastOrNull() ?: 50.0
-    private fun atr(k: JSONArray, period: Int = 14): Double {
-        var sum = 0.0
-        for (i in k.length() - period until k.length()) {
-            val now = k.getJSONArray(i)
-            val prev = k.getJSONArray(i - 1)
-            val high = now.getDouble(2); val low = now.getDouble(3); val pc = prev.getDouble(4)
-            sum += max(high - low, max(abs(high - pc), abs(low - pc)))
-        }
-        return sum / period
     }
 }
 
@@ -909,8 +827,6 @@ private fun SpledApp(engine: PaperEngine) {
     var candles by remember { mutableStateOf(emptyList<OhlcCandle>()) }
     var chartError by remember { mutableStateOf("") }
     var rejectionReasons by remember { mutableStateOf(emptyMap<String, Int>()) }
-    var backtestSummary by remember { mutableStateOf<BacktestSummary?>(null) }
-    var backtestBusy by remember { mutableStateOf(false) }
     val scope = rememberCoroutineScope()
     var selectedPage by remember { mutableIntStateOf(0) }
 
@@ -1149,12 +1065,6 @@ private fun SpledApp(engine: PaperEngine) {
                                     Text("Wilder RSI 7/14 · RSI slope and divergence · EMA 9/21 · MACD histogram · VWAP · relative volume · spread and net-cost checks.", color = Muted, fontSize = 10.sp)
                                     Spacer(Modifier.height(8.dp))
                                     Text("Signals are filtered by estimated net move, live entry drift, structural stop and minimum reward/risk. No win-rate guarantee.", color = Color(0xFFFFD58A), fontSize = 10.sp)
-                                } }
-                                item { PremiumCard("HISTORICAL REPLAY · 15m", "Simplified exploratory strategy test") {
-                                    Text("Up to 1,000 recent candles · EMA/RSI entries · estimated fees/slippage.", color = Muted, fontSize = 10.sp)
-                                    Button(onClick = { scope.launch { backtestBusy = true; try { backtestSummary = BinancePublic.backtest(selectedSymbol) } catch (e: Exception) { chartError = e.message?.take(100) ?: "Backtest failed" } finally { backtestBusy = false } } }, enabled = !backtestBusy, modifier = Modifier.fillMaxWidth()) { Text(if (backtestBusy) "Running replay…" else "Run replay for $selectedSymbol") }
-                                    backtestSummary?.let { b -> Text("${b.trades} trades · ${b.wins} wins / ${b.losses} losses", color = Color.White, fontSize = 11.sp); Text("Net ${"%.2f".format(b.netPct)}% · DD ${"%.2f".format(b.maxDrawdownPct)}% · PF ${"%.2f".format(b.profitFactor)}", color = if (b.netPct >= 0) Green else Red, fontSize = 11.sp) }
-                                    Text("Historical replay is not walk-forward validated and does not predict future returns.", color = Muted, fontSize = 9.sp)
                                 } }
                                 item { SignalPanel(signals) }
                             }
