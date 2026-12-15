@@ -1,4 +1,4 @@
-name: SPLED next-5-minute technical validation
+name: SPLED adaptive short-term technical validation
 
 on:
   workflow_dispatch:
@@ -16,7 +16,7 @@ permissions:
   contents: read
 
 concurrency:
-  group: spled-next5m-${{ github.ref }}
+  group: spled-adaptive-shortterm-${{ github.ref }}
   cancel-in-progress: false
 
 jobs:
@@ -53,15 +53,13 @@ jobs:
         run: |
           set -euo pipefail
           test -s app/src/main/java/com/spledtrading/app/MainActivity.kt
-          test -s app/src/main/java/com/spledtrading/app/NextFiveMinuteIntelligence.kt
+          test -s app/src/main/java/com/spledtrading/app/ShortTermMovementIntelligence.kt
           test -s app/src/main/java/com/spledtrading/app/SignalFreshnessPolicy.kt
-          test -s app/src/test/java/com/spledtrading/app/NextFiveMinuteIntelligenceTest.kt
+          test -s app/src/test/java/com/spledtrading/app/ShortTermMovementIntelligenceTest.kt
           grep -q 'interval=1m' app/src/main/java/com/spledtrading/app/MainActivity.kt
-          grep -q 'interval=5m' app/src/main/java/com/spledtrading/app/MainActivity.kt
+          grep -q 'MIN_GROSS_MOVE_PCT = 0.40' app/src/main/java/com/spledtrading/app/ShortTermMovementIntelligence.kt
           grep -q 'ROUND_TRIP_FEE_PCT = 0.075' app/src/main/java/com/spledtrading/app/NextFiveMinuteIntelligence.kt
-          grep -q 'MIN_NET_PROFIT_PCT = 0.40' app/src/main/java/com/spledtrading/app/NextFiveMinuteIntelligence.kt
-          grep -q 'STRETCH_NET_PROFIT_PCT = 0.70' app/src/main/java/com/spledtrading/app/NextFiveMinuteIntelligence.kt
-          echo 'Five-minute technical-only and net-cost guards found.'
+          echo 'Adaptive short-term and gross-move guards found.'
 
       - name: Run Android unit tests
         shell: bash
@@ -88,7 +86,7 @@ jobs:
       - name: Upload verified APK
         uses: actions/upload-artifact@v4
         with:
-          name: SPLED-TRADING-NEXT5M-DEBUG-APK
+          name: SPLED-TRADING-2.9.4-SHORTTERM-DEBUG-APK
           path: app/build/outputs/apk/debug/app-debug.apk
           if-no-files-found: error
           retention-days: 14
