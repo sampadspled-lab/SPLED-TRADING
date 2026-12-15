@@ -2,7 +2,7 @@ package com.spledtrading.app
 
 import kotlin.math.abs
 
-/** Execution-safety gates for fresh one-minute entries and five-minute trading plans. */
+/** Execution-safety gates for fresh one-minute short-term entries with live revalidation. */
 internal object SignalFreshnessPolicy {
     const val MAX_SIGNAL_AGE_MS = 5L * 60L * 1000L
     const val MAX_ENTRY_DRIFT_PCT = 0.15
