@@ -1060,7 +1060,7 @@ private fun SpledApp(engine: PaperEngine) {
                     Spacer(Modifier.width(11.dp))
                     Column(Modifier.weight(1f)) {
                         Text("SPLED TRADING", fontSize = 19.sp, fontWeight = FontWeight.Black, color = Color.White)
-                        Text("USDⓈ-M FUTURES INTELLIGENCE · by Sampad · v2.9.4", fontSize = 9.sp, color = Gold)
+                        Text("USDⓈ-M FUTURES INTELLIGENCE · by Sampad · v2.9.5", fontSize = 9.sp, color = Gold)
                     }
                     Column(horizontalAlignment = Alignment.End) {
                         Text(if (running) "● LIVE" else "● PAUSED", color = if (running) Green else Muted, fontSize = 10.sp, fontWeight = FontWeight.Bold)
@@ -1110,7 +1110,7 @@ private fun SpledApp(engine: PaperEngine) {
                                 } }
                                 item { ChartPanel(selectedSymbol, interval, candles, chartError, livePrices[selectedSymbol], futuresPremiums[selectedSymbol], tickerState, { interval = it }, { selectedSymbol = it }) }
                                 item { SignalPanel(signals) }
-                                item { Text("$status · Live price tick $updated", color = Muted, fontSize = 10.sp) }
+                                item { Text("$status · Deep scan ${if (scanTotal > 0) "$scanProgress/$scanTotal contracts" else "not started"} · Live price tick $updated", color = Muted, fontSize = 10.sp) }
                             }
                             1 -> {
                                 item { PageHeading("Markets", "Live prices, charts and opportunities") }
