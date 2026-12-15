@@ -52,10 +52,15 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.Semaphore
+import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.sync.withPermit
 import org.json.JSONArray
 import org.json.JSONObject
-import java.net.HttpURLConnection
-import java.net.URL
 import okhttp3.OkHttpClient
 import okhttp3.Request
 import okhttp3.Response
@@ -63,6 +68,7 @@ import okhttp3.WebSocket
 import okhttp3.WebSocketListener
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.ConcurrentHashMap
+import java.util.concurrent.atomic.AtomicBoolean
 import java.text.DecimalFormat
 import java.text.SimpleDateFormat
 import java.util.Date
@@ -131,31 +137,39 @@ private object BinancePublic {
     private class BinanceRateLimitException(code: Int, body: String) :
         IllegalStateException("Binance rate limited the scanner (HTTP $code). Back off before retrying. $body")
 
-    private val HOSTS = listOf("https://fapi.binance.com")
+    private val scanMutex = Mutex()
+    private const val MAX_DEEP_ANALYSIS_SYMBOLS = 500
+    private const val MAX_CONCURRENT_SYMBOL_ANALYSIS = 6
+    private data class SymbolScanOutcome(
+        val signal: Signal?,
+        val analysed: Boolean,
+        val rejection: String? = null
+    )
+
+    // Reuse HTTP connections instead of negotiating a new connection for each candle request.
+    private val restClient = OkHttpClient.Builder()
+        .connectTimeout(5, TimeUnit.SECONDS)
+        .readTimeout(8, TimeUnit.SECONDS)
+        .callTimeout(10, TimeUnit.SECONDS)
+        .retryOnConnectionFailure(true)
+        .build()
+
     private fun get(path: String): String {
-        var lastError: Exception? = null
-        for (host in HOSTS) {
-            val c = try { URL(host + path).openConnection() as HttpURLConnection }
-                catch (e: Exception) { lastError = e; continue }
-            try {
-                c.requestMethod = "GET"
-                c.connectTimeout = 5_000
-                c.readTimeout = 8_000
-                c.setRequestProperty("User-Agent", "SPLED-TRADING-Paper/2.0")
-                val code = c.responseCode
-                val stream = if (code in 200..299) c.inputStream else c.errorStream
-                val body = stream?.bufferedReader()?.use { it.readText() }.orEmpty()
-                if (code == 418 || code == 429) {
-                    throw BinanceRateLimitException(code, body.take(120))
-                }
-                if (code !in 200..299) throw IllegalStateException("Binance HTTP $code: ${body.take(120)}")
-                return body
-            } catch (e: BinanceRateLimitException) {
-                throw e
-            } catch (e: Exception) { lastError = e }
-            finally { c.disconnect() }
+        val request = Request.Builder()
+            .url("https://fapi.binance.com$path")
+            .header("User-Agent", "SPLED-TRADING-Paper/2.0")
+            .get()
+            .build()
+        restClient.newCall(request).execute().use { response ->
+            val body = response.body?.string().orEmpty()
+            if (response.code == 418 || response.code == 429) {
+                throw BinanceRateLimitException(response.code, body.take(120))
+            }
+            if (!response.isSuccessful) {
+                throw IllegalStateException("Binance HTTP ${response.code}: ${body.take(120)}")
+            }
+            return body
         }
-        throw IllegalStateException("Binance connection failed on all public endpoints: ${lastError?.message ?: "network unavailable"}")
     }
 
     suspend fun fetchPrices(symbols: List<String>): Map<String, Double> = withContext(Dispatchers.IO) {
@@ -271,6 +285,7 @@ private object BinancePublic {
     }
 
     suspend fun scan(onUniverseReady: (Map<String, Double>) -> Unit = {}): ScanResult = withContext(Dispatchers.IO) {
+        scanMutex.withLock {
         val info = JSONObject(get("/fapi/v1/exchangeInfo")).getJSONArray("symbols")
         val tickers = JSONArray(get("/fapi/v1/ticker/24hr"))
         val books = JSONArray(get("/fapi/v1/ticker/bookTicker"))
@@ -285,16 +300,19 @@ private object BinancePublic {
             ) allowed.add(symbol)
         }
 
-        val spreads = mutableMapOf<String, Double>()
+        val bookQuotes = mutableMapOf<String, BestBidAskQuote>()
         for (i in 0 until books.length()) {
             val row = books.optJSONObject(i) ?: continue
             val symbol = row.optString("symbol")
             val bid = row.optString("bidPrice").toDoubleOrNull() ?: continue
             val ask = row.optString("askPrice").toDoubleOrNull() ?: continue
-            val mid = (bid + ask) / 2.0
-            if (symbol.isNotBlank() && bid > 0.0 && ask >= bid && mid > 0.0) {
-                val spread = (ask - bid) / mid * 100.0
-                if (spread.isFinite() && spread >= 0.0) spreads[symbol] = spread
+            val quote = BestBidAskQuote(
+                bidPrice = bid,
+                askPrice = ask,
+                updatedAtMs = row.optLong("time", System.currentTimeMillis())
+            )
+            if (symbol.isNotBlank() && quote.spreadPct() != null) {
+                bookQuotes[symbol] = quote
             }
         }
 
@@ -309,7 +327,6 @@ private object BinancePublic {
 
         val signals = mutableListOf<Signal>()
         val rejectionReasons = mutableMapOf<String, Int>()
-        var analysedCount = 0
         val btcTrend = try {
             val btc5 = closedCandles(JSONArray(get("/fapi/v1/klines?symbol=BTCUSDT&interval=5m&limit=80")))
             val closes = (0 until btc5.length()).map { btc5.getJSONArray(it).getDouble(4) }
@@ -326,31 +343,60 @@ private object BinancePublic {
         }
         onUniverseReady(prices.toMap())
 
-        for (t in ranked.take(250)) {
-            val symbol = t.optString("symbol")
-            try {
-                val k1 = closedCandles(JSONArray(get("/fapi/v1/klines?symbol=$symbol&interval=1m&limit=100")))
-                val k5 = closedCandles(JSONArray(get("/fapi/v1/klines?symbol=$symbol&interval=5m&limit=60")))
-                if (k1.length() >= 60 && k5.length() >= 30) analysedCount++
-                val spread = spreads[symbol] ?: Double.NaN
-                val sig = buildFiveMinuteSignal(symbol, k1, k5, spread)
-                if (sig == null) {
-                    rejectionReasons["No 5m confluence / spread / net-move / risk gate"] =
-                        (rejectionReasons["No 5m confluence / spread / net-move / risk gate"] ?: 0) + 1
-                } else {
-                    val regimePenalty = if ((btcTrend == "BULL" && sig.side == "SHORT") ||
-                        (btcTrend == "BEAR" && sig.side == "LONG")) 5.0 else 0.0
-                    signals.add(sig.copy(score = (sig.score - regimePenalty).coerceIn(0.0, 99.0),
-                        reason = sig.reason + if (regimePenalty > 0) " · BTC counter-trend (-5)" else " · BTC $btcTrend"))
+        // Analyze the full 500-contract ranked set without serial network round-trips.
+        // The semaphore caps in-flight symbol requests; the mutex prevents overlapping app scans.
+        val rateLimited = AtomicBoolean(false)
+        val outcomes = coroutineScope {
+            val gate = Semaphore(permits = MAX_CONCURRENT_SYMBOL_ANALYSIS)
+            ranked.take(MAX_DEEP_ANALYSIS_SYMBOLS).map { ticker ->
+                async {
+                    gate.withPermit {
+                        if (rateLimited.get()) {
+                            return@withPermit SymbolScanOutcome(
+                                null, false, "Binance rate limit · scan paused"
+                            )
+                        }
+                        val symbol = ticker.optString("symbol")
+                        try {
+                            val k1 = closedCandles(JSONArray(
+                                get("/fapi/v1/klines?symbol=$symbol&interval=1m&limit=100")
+                            ))
+                            val k5 = closedCandles(JSONArray(
+                                get("/fapi/v1/klines?symbol=$symbol&interval=5m&limit=60")
+                            ))
+                            val analysed = k1.length() >= 60 && k5.length() >= 30
+                            val spread = bookQuotes[symbol]?.spreadPct() ?: Double.NaN
+                            val signal = buildFiveMinuteSignal(symbol, k1, k5, spread)
+                            SymbolScanOutcome(
+                                signal,
+                                analysed,
+                                if (signal == null) "No 5m confluence / spread / net-move / risk gate" else null
+                            )
+                        } catch (e: BinanceRateLimitException) {
+                            rateLimited.set(true)
+                            SymbolScanOutcome(null, false, "Binance rate limit · scan paused")
+                        } catch (e: kotlinx.coroutines.CancellationException) {
+                            throw e
+                        } catch (_: Exception) {
+                            SymbolScanOutcome(null, false, "Market data unavailable")
+                        }
+                    }
                 }
-            } catch (e: BinanceRateLimitException) {
-                rejectionReasons["Binance rate limit · scan paused"] =
-                    (rejectionReasons["Binance rate limit · scan paused"] ?: 0) + 1
-                break
-            } catch (_: Exception) {
-                rejectionReasons["Market data unavailable"] =
-                    (rejectionReasons["Market data unavailable"] ?: 0) + 1
+            }.awaitAll()
+        }
+        val analysedCount = outcomes.count { it.analysed }
+        for (outcome in outcomes) {
+            outcome.rejection?.let { reason ->
+                rejectionReasons[reason] = (rejectionReasons[reason] ?: 0) + 1
             }
+            val signal = outcome.signal ?: continue
+            val regimePenalty = if ((btcTrend == "BULL" && signal.side == "SHORT") ||
+                (btcTrend == "BEAR" && signal.side == "LONG")) 5.0 else 0.0
+            signals.add(signal.copy(
+                score = (signal.score - regimePenalty).coerceIn(0.0, 99.0),
+                reason = signal.reason + if (regimePenalty > 0)
+                    " · BTC counter-trend (-5)" else " · BTC $btcTrend"
+            ))
         }
 
         val candidates = signals.sortedByDescending { it.score }.take(20)
@@ -362,10 +408,14 @@ private object BinancePublic {
         for (signal in candidates) {
             val livePrice = livePrices[signal.symbol]
             val premium = allPremiums[signal.symbol]
+            val bookQuote = bookQuotes[signal.symbol]
+            val entryQuote = bookQuote?.entryQuotePrice(signal.side)
             val basicAccepted = livePrice != null && premium != null &&
+                bookQuote != null && bookQuote.isFresh(now) && entryQuote != null &&
                 premium.updatedAt > 0L && now - premium.updatedAt in 0L..30_000L &&
                 SignalFreshnessPolicy.isFresh(signal.sourceCandleCloseTimeMs, now) &&
                 SignalFreshnessPolicy.isEntryDriftAcceptable(signal.entry, livePrice) &&
+                SignalFreshnessPolicy.isEntryDriftAcceptable(signal.entry, entryQuote) &&
                 SignalFreshnessPolicy.isPriceInsidePlan(signal.side, livePrice, signal.stop, signal.target) &&
                 SignalFreshnessPolicy.isPriceInsidePlan(signal.side, premium.markPrice, signal.stop, signal.target)
             if (!basicAccepted) {
@@ -374,27 +424,48 @@ private object BinancePublic {
                 continue
             }
 
-            val slipRate = NetProfitPolicy.effectiveSlippageRate(signal.spreadPct) ?: continue
-            val entryFill = if (signal.side == "LONG") livePrice!! * (1.0 + slipRate)
-                else livePrice!! * (1.0 - slipRate)
+            val exitSlipRate = NetProfitPolicy.effectiveSlippageRate(signal.spreadPct) ?: continue
+            val entryFill = bookQuote!!.estimatedEntryFillPrice(
+                signal.side, NetProfitPolicy.BASE_SLIPPAGE_PER_SIDE_RATE
+            ) ?: continue
             val target = NetProfitPolicy.marketPriceForNetTarget(
-                signal.side, entryFill, signal.targetNetPct, NetProfitPolicy.FEE_PER_SIDE_RATE, slipRate
+                signal.side, entryFill, signal.targetNetPct,
+                NetProfitPolicy.FEE_PER_SIDE_RATE, exitSlipRate
             ) ?: continue
             val stopPct = abs(entryFill - signal.stop) / entryFill * 100.0
-            val rewardPct = abs(target - entryFill) / entryFill * 100.0
-            val stopOnCorrectSide = if (signal.side == "LONG") signal.stop < entryFill else signal.stop > entryFill
+            val stopOnCorrectSide = if (signal.side == "LONG")
+                signal.stop < entryFill else signal.stop > entryFill
+            val stopExitFill = if (signal.side == "LONG")
+                signal.stop * (1.0 - exitSlipRate) else signal.stop * (1.0 + exitSlipRate)
+            val grossStopLossPct = if (signal.side == "LONG")
+                (entryFill - stopExitFill) / entryFill * 100.0
+            else (stopExitFill - entryFill) / entryFill * 100.0
+            val stopFeePct = (
+                NetProfitPolicy.FEE_PER_SIDE_RATE +
+                    (stopExitFill / entryFill) * NetProfitPolicy.FEE_PER_SIDE_RATE
+                ) * 100.0
+            val netStopRiskPct = grossStopLossPct + stopFeePct
+            val rewardNetPct = NetProfitPolicy.netReturnPct(
+                signal.side, entryFill, target,
+                NetProfitPolicy.FEE_PER_SIDE_RATE, exitSlipRate
+            ) ?: continue
+            val rewardRiskRatio = if (netStopRiskPct > 0.0)
+                rewardNetPct / netStopRiskPct else Double.NaN
+            val finalPriceInsidePlan =
+                SignalFreshnessPolicy.isPriceInsidePlan(signal.side, livePrice!!, signal.stop, target) &&
+                    SignalFreshnessPolicy.isPriceInsidePlan(signal.side, premium!!.markPrice, signal.stop, target)
+
             if (!stopOnCorrectSide || !stopPct.isFinite() || stopPct !in 0.08..0.65 ||
-                !rewardPct.isFinite() || rewardPct / stopPct < 1.25) {
-                rejectionReasons["Live entry no longer fits structural risk/reward"] =
-                    (rejectionReasons["Live entry no longer fits structural risk/reward"] ?: 0) + 1
+                !netStopRiskPct.isFinite() || netStopRiskPct <= 0.0 ||
+                !rewardRiskRatio.isFinite() || rewardRiskRatio < 1.25 ||
+                !finalPriceInsidePlan) {
+                rejectionReasons["Live quote no longer fits net structural risk/reward"] =
+                    (rejectionReasons["Live quote no longer fits net structural risk/reward"] ?: 0) + 1
                 continue
             }
-
-            val oiChange = runCatching { fetchOpenInterestChange5m(signal.symbol) }.getOrNull()
-            val takerRatio = runCatching { fetchTakerBuySellRatio(signal.symbol) }.getOrNull()
             verified.add(signal.copy(
                 entry = livePrice!!,
-                executionPrice = livePrice!!,
+                executionPrice = entryFill,
                 target = target,
                 stopPct = stopPct,
                 markPrice = premium!!.markPrice,
@@ -410,6 +481,7 @@ private object BinancePublic {
         val trackedSymbols = ranked.take(250).map { it.optString("symbol") }.toSet()
         val trackedPremiums = allPremiums.filterKeys { it in trackedSymbols }
         ScanResult(verified, prices, allowed.size, analysedCount, rejectionReasons, trackedPremiums)
+        }
     }
 
     private fun closedCandles(raw: JSONArray): JSONArray {
@@ -538,7 +610,8 @@ private class PaperEngine(context: Context) {
             val slip = NetProfitPolicy.effectiveSlippageRate(s.spreadPct) ?: continue
             val exposure = SLOT_CAP
             val collateral = exposure
-            val entry = if (s.side == "LONG") s.executionPrice * (1.0 + slip) else s.executionPrice * (1.0 - slip)
+            // executionPrice already includes the current best ask/bid plus entry-side residual slippage.
+            val entry = s.executionPrice
             val target = NetProfitPolicy.marketPriceForNetTarget(
                 s.side, entry, s.targetNetPct, fee, slip
             ) ?: continue
@@ -1145,7 +1218,7 @@ private fun SignalPanel(signals: List<Signal>) {
             Column(Modifier.fillMaxWidth().padding(vertical = 9.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                 Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                     Column(Modifier.weight(1f)) { Text(signal.symbol, color = Color.White, fontWeight = FontWeight.Bold); Text(signal.reason, color = Muted, fontSize = 9.sp, maxLines = 3) }
-                    Column(horizontalAlignment = Alignment.End) { Text(signal.side, color = if (signal.side == "LONG") Green else Color(0xFFFF9C76), fontWeight = FontWeight.Bold); Text("${signal.score.toInt()}/99", color = Gold, fontSize = 10.sp) }
+                    Column(horizontalAlignment = Alignment.End) { Text(signal.side, color = if (signal.side == "LONG") Green else Color(0xFFFF9C76), fontWeight = FontWeight.Bold); Text("CONFLUENCE ${signal.score.toInt()}/99", color = Gold, fontSize = 10.sp) }
                 }
                 Text("EXPECTED ${signal.rangeHorizonMinutes}m WORKING RANGE", color = Gold, fontSize = 10.sp, fontWeight = FontWeight.Bold)
                 Text("${price(signal.rangeLow)}  —  ${price(signal.rangeHigh)}", color = Color.White, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
