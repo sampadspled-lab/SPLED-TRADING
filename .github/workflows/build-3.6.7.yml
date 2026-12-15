@@ -6,6 +6,7 @@ on:
     branches: [main]
     paths:
       - 'SPLED_TRADING_3_6_7_SOURCE.zip'
+      - '.github/workflows/build-3.6.7.yml'
 
 permissions:
   contents: write
@@ -107,20 +108,3 @@ jobs:
             .work/source/app/build/outputs/apk/debug/app-debug.apk.sha256
           if-no-files-found: error
           retention-days: 30
-
-      - name: Publish APK as GitHub Release asset
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: |
-          set -euo pipefail
-          TAG='spled-v3.6.7'
-          APK='.work/source/app/build/outputs/apk/debug/app-debug.apk'
-          CHECKSUM="$APK.sha256"
-          if gh release view "$TAG" >/dev/null 2>&1; then
-            gh release upload "$TAG" "$APK" "$CHECKSUM" --clobber
-          else
-            gh release create "$TAG" "$APK" "$CHECKSUM" \
-              --target "$GITHUB_SHA" \
-              --title 'SPLED TRADING 3.6.7 · Next-5m RSI Intelligence' \
-              --notes 'SPLED existing app upgrade. Primary direction uses closed 5m EMA9/21/50 and DMI/ADX. RSI(7), RSI(14), and fast-RSI slope improve short-horizon momentum timing; optional 15m RSI is context only. A completed 5m directional impulse threshold of 0.40% is used. The forecast is for the next single 5m candle, capped by nearby 5m structure. Existing structural stop, 0.40% minimum net reward and 1.30 net reward/risk after fees/slippage/spread are retained. 15-minute maximum holding policy is unchanged. Manual live use only; no exchange order placement. Confluence scores are not calibrated win probabilities and no live accuracy claim is made.'
-          fi
