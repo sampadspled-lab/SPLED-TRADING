@@ -8,12 +8,12 @@ class ShortTermMovementIntelligenceTest {
         var p=100.0
         return (0 until 50).map { i ->
             val d=if(up) {
-                when { i < 40 -> if(i%2==0) 0.07 else -0.05; i==47 -> -0.07; i>43 -> 0.11; else -> 0.04 }
+                when { i < 40 -> if(i%2==0) 0.065 else -0.055; i==47 -> -0.06; i>43 -> 0.08; else -> 0.02 }
             } else {
-                when { i < 40 -> if(i%2==0) -0.07 else 0.05; i==47 -> 0.07; i>43 -> -0.11; else -> -0.04 }
+                when { i < 40 -> if(i%2==0) -0.065 else 0.055; i==47 -> 0.06; i>43 -> -0.08; else -> -0.02 }
             }
             val o=p; p+=d
-            OhlcCandle(o,p+0.025,p-0.008,p,if(i>43) 2200.0 else 1000.0)
+            OhlcCandle(o,maxOf(o,p)+0.12,minOf(o,p)-0.12,p,if(i>43) 2200.0 else 1000.0)
         }
     }
     @Test fun planTargetsAtLeastFourTenthsGrossAndHasNoFiveMinuteHorizon() {
