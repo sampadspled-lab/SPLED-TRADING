@@ -543,7 +543,7 @@ private class PaperEngine(context: Context) {
                 s.side, entry, s.targetNetPct, fee, slip
             ) ?: continue
             val qty = exposure / (entry * FX_USDT_INR_ESTIMATE)
-            val structuralRisk = SignalFreshnessPolicy.riskAmount(entry, s.stop, s.side, qty) ?: continue
+            if (SignalFreshnessPolicy.riskAmount(entry, s.stop, s.side, qty) == null) continue
             val adverseStopFill = if (s.side == "LONG") s.stop * (1.0 - slip) else s.stop * (1.0 + slip)
             val lossDistance = if (s.side == "LONG") entry - adverseStopFill else adverseStopFill - entry
             if (!lossDistance.isFinite() || lossDistance <= 0.0) continue
