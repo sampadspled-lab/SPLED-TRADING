@@ -3,17 +3,17 @@ package com.spledtrading.app
 import kotlin.math.abs
 
 /**
- * Execution-safety checks around the run-461 signal engine.
+ * Execution-safety checks for fresh one-minute signals targeting a five-minute horizon.
  * These checks do not change indicator values, vote counts, score weights or signal direction.
  */
 internal object SignalFreshnessPolicy {
-    const val FIFTEEN_MINUTES_MS = 15L * 60L * 1000L
+    const val MAX_SIGNAL_AGE_MS = 2L * 60L * 1000L
     const val MAX_ENTRY_DRIFT_PCT = 0.15
 
     fun isCandleClosed(closeTimeMs: Long, nowMs: Long, safetyLagMs: Long = 500L): Boolean =
         closeTimeMs > 0L && closeTimeMs < nowMs - safetyLagMs
 
-    fun isFresh(closeTimeMs: Long, nowMs: Long, maxAgeMs: Long = FIFTEEN_MINUTES_MS): Boolean =
+    fun isFresh(closeTimeMs: Long, nowMs: Long, maxAgeMs: Long = MAX_SIGNAL_AGE_MS): Boolean =
         closeTimeMs > 0L && closeTimeMs <= nowMs &&
             nowMs - closeTimeMs <= maxAgeMs
 
