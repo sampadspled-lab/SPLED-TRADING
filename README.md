@@ -57,7 +57,7 @@ GitHub Actions runs Android unit tests, assembles the debug APK, checks the APK 
 ## Wrong-way trade guard (2.9.4)
 
 - Rejects a candidate when its last three completed one-minute closes are not directionally aligned, short momentum is against the trade, EMA8 slope/price alignment has turned adverse, or the latest candle shows a strong rejection wick / micro-structure reversal.
-- Rechecks the live last price, mark price and executable bid/ask side before accepting a signal. If any confirms more than 0.06% adverse movement from the signal reference, the candidate is rejected.
+- Rechecks the live last price, mark price and executable bid/ask side before accepting a signal. If any confirms more than 0.12% adverse movement from the signal reference, the candidate is rejected.
 - These filters reduce common counter-momentum entries but cannot eliminate gaps, sudden news moves, liquidation spikes or slippage; they do not guarantee loss-free trading.
 
 
