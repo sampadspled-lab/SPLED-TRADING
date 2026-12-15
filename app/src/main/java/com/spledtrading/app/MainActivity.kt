@@ -258,25 +258,6 @@ private object BinancePublic {
         }
     }
 
-    suspend fun fetchOpenInterestChange5m(symbol: String): Double? = withContext(Dispatchers.IO) {
-        val rows = JSONArray(get("/futures/data/openInterestHist?symbol=$symbol&period=5m&limit=2"))
-        if (rows.length() < 2) return@withContext null
-        val oldRow = rows.getJSONObject(rows.length() - 2)
-        val newRow = rows.getJSONObject(rows.length() - 1)
-        val previous = oldRow.optString("sumOpenInterestValue").toDoubleOrNull()
-            ?: oldRow.optString("sumOpenInterest").toDoubleOrNull() ?: return@withContext null
-        val latest = newRow.optString("sumOpenInterestValue").toDoubleOrNull()
-            ?: newRow.optString("sumOpenInterest").toDoubleOrNull() ?: return@withContext null
-        FuturesContractPolicy.openInterestChangePct(previous, latest)
-    }
-
-    suspend fun fetchTakerBuySellRatio(symbol: String): Double? = withContext(Dispatchers.IO) {
-        val rows = JSONArray(get("/futures/data/takerlongshortRatio?symbol=$symbol&period=5m&limit=1"))
-        if (rows.length() == 0) return@withContext null
-        rows.getJSONObject(rows.length() - 1).optString("buySellRatio")
-            .toDoubleOrNull()?.takeIf { it.isFinite() && it > 0.0 }
-    }
-
     suspend fun fetchCandles(symbol: String, interval: String): List<OhlcCandle> = withContext(Dispatchers.IO) {
         val raw = JSONArray(get("/fapi/v1/klines?symbol=$symbol&interval=$interval&limit=72"))
         (0 until raw.length()).map { i ->
@@ -332,15 +313,6 @@ private object BinancePublic {
 
         val signals = mutableListOf<Signal>()
         val rejectionReasons = mutableMapOf<String, Int>()
-        val btcTrend = try {
-            val btc1 = closedCandles(JSONArray(get("/fapi/v1/klines?symbol=BTCUSDT&interval=1m&limit=40")))
-            val closes = (0 until btc1.length()).map { btc1.getJSONArray(it).getDouble(4) }
-            when {
-                ema(closes, 9) > ema(closes, 21) * 1.001 -> "BULL"
-                ema(closes, 9) < ema(closes, 21) * .999 -> "BEAR"
-                else -> "SIDEWAYS"
-            }
-        } catch (_: Exception) { "UNKNOWN" }
         val prices = mutableMapOf<String, Double>()
         ranked.forEach { row ->
             val px = row.optDouble("lastPrice", Double.NaN)
@@ -361,12 +333,12 @@ private object BinancePublic {
                         }
                         val symbol = ticker.optString("symbol")
                         try {
-                            val k1 = closedCandles(JSONArray(
-                                get("/fapi/v1/klines?symbol=$symbol&interval=1m&limit=100")
+                            val bars = closedCandles(JSONArray(
+                                get("/fapi/v1/klines?symbol=$symbol&interval=${ShortTermMovementIntelligence.INPUT_INTERVAL}&limit=100")
                             ))
-                            val analysed = k1.length() >= 35
+                            val analysed = bars.length() >= 30
                             val spread = bookQuotes[symbol]?.spreadPct() ?: Double.NaN
-                            val signal = buildShortTermSignal(symbol, k1, spread)
+                            val signal = buildShortTermSignal(symbol, bars, spread)
                             SymbolScanOutcome(
                                 signal,
                                 analysed,
@@ -393,16 +365,11 @@ private object BinancePublic {
                 rejectionReasons[reason] = (rejectionReasons[reason] ?: 0) + 1
             }
             val signal = outcome.signal ?: continue
-            val regimePenalty = if ((btcTrend == "BULL" && signal.side == "SHORT") ||
-                (btcTrend == "BEAR" && signal.side == "LONG")) 5.0 else 0.0
-            signals.add(signal.copy(
-                score = (signal.score - regimePenalty).coerceIn(0.0, 99.0),
-                reason = signal.reason + if (regimePenalty > 0)
-                    " · BTC counter-trend (-5)" else " · BTC $btcTrend"
-            ))
+            signals.add(signal)
         }
 
-        val candidates = signals.sortedByDescending { it.score }.take(20)
+        // Verify every preliminary candidate; the old top-20 cap hid lower-ranked valid setups.
+        val candidates = signals.sortedByDescending { it.score }
         val livePrices = if (candidates.isEmpty()) emptyMap() else
             runCatching { fetchPrices(candidates.map { it.symbol }) }.getOrDefault(emptyMap())
         val allPremiums = runCatching { fetchPremiumIndex() }.getOrDefault(emptyMap())
@@ -427,81 +394,75 @@ private object BinancePublic {
         for (signal in candidates) {
             val livePrice = livePrices[signal.symbol]
             val premium = allPremiums[signal.symbol]
+            val markPrice = premium?.markPrice ?: livePrice
             val bookQuote = freshBookQuotes[signal.symbol] ?: bookQuotes[signal.symbol]
             val entryQuote = bookQuote?.entryQuotePrice(signal.side)
-            val directionIntact = livePrice != null && premium != null && entryQuote != null &&
-                WrongWayTradeGuard.liveDirectionIntact(
-                    signal.side, signal.entry, livePrice, premium.markPrice, entryQuote
-                )
-            val basicAccepted = livePrice != null && premium != null &&
-                bookQuote != null && bookQuote.isFresh(now) && entryQuote != null &&
-                premium.updatedAt > 0L && now - premium.updatedAt in 0L..30_000L &&
+            val premiumFresh = premium == null ||
+                (premium.updatedAt > 0L && now - premium.updatedAt in 0L..30_000L)
+            val directionIntact = livePrice != null && markPrice != null && entryQuote != null &&
+                WrongWayTradeGuard.liveDirectionIntact(signal.side, signal.entry, livePrice, markPrice, entryQuote)
+            val basicAccepted = livePrice != null && markPrice != null &&
+                bookQuote != null && bookQuote.isFresh(now) && entryQuote != null && premiumFresh &&
                 SignalFreshnessPolicy.isFresh(signal.sourceCandleCloseTimeMs, now) &&
                 SignalFreshnessPolicy.isEntryDriftAcceptable(signal.entry, livePrice) &&
                 SignalFreshnessPolicy.isEntryDriftAcceptable(signal.entry, entryQuote) &&
                 SignalFreshnessPolicy.isPriceInsidePlan(signal.side, livePrice, signal.stop, signal.target) &&
-                SignalFreshnessPolicy.isPriceInsidePlan(signal.side, premium.markPrice, signal.stop, signal.target) &&
+                SignalFreshnessPolicy.isPriceInsidePlan(signal.side, markPrice, signal.stop, signal.target) &&
                 directionIntact
             if (!basicAccepted) {
-                val rejection = if (!directionIntact) "Wrong-way live quote reversal" else
-                    "Stale 1m candle / moved entry / missing Futures mark"
+                val rejection = when {
+                    !directionIntact -> "Wrong-way live quote reversal"
+                    premium != null && !premiumFresh -> "Stale Futures mark data"
+                    bookQuote == null || !bookQuote.isFresh(now) -> "Missing or stale executable bid/ask"
+                    else -> "Signal aged, price drifted, or target already passed"
+                }
                 rejectionReasons[rejection] = (rejectionReasons[rejection] ?: 0) + 1
                 continue
             }
-
-            val exitSlipRate = NetProfitPolicy.effectiveSlippageRate(signal.spreadPct) ?: continue
-            val entryFill = bookQuote!!.estimatedEntryFillPrice(
-                signal.side, NetProfitPolicy.BASE_SLIPPAGE_PER_SIDE_RATE
-            ) ?: continue
-            // The requested 0.40% is a gross market-price move; fees/slippage are shown separately.
-            val target = if (signal.side == "LONG") entryFill * (1.0 + ShortTermMovementIntelligence.MIN_GROSS_MOVE_PCT / 100.0)
-                else entryFill * (1.0 - ShortTermMovementIntelligence.MIN_GROSS_MOVE_PCT / 100.0)
+            val live = livePrice ?: continue
+            val mark = markPrice ?: continue
+            val quote = bookQuote ?: continue
+            val verifiedSpread = quote.spreadPct() ?: continue
+            val exitSlipRate = NetProfitPolicy.effectiveSlippageRate(verifiedSpread) ?: continue
+            val entryFill = quote.estimatedEntryFillPrice(signal.side, NetProfitPolicy.BASE_SLIPPAGE_PER_SIDE_RATE) ?: continue
+            val target = if (signal.side == "LONG")
+                entryFill * (1.0 + ShortTermMovementIntelligence.MIN_GROSS_MOVE_PCT / 100.0)
+            else entryFill * (1.0 - ShortTermMovementIntelligence.MIN_GROSS_MOVE_PCT / 100.0)
             val actualNetAtTarget = NetProfitPolicy.netReturnPct(
                 signal.side, entryFill, target, NetProfitPolicy.FEE_PER_SIDE_RATE, exitSlipRate
             ) ?: continue
+            if (actualNetAtTarget <= 0.0) {
+                rejectionReasons["Gross target does not cover estimated costs"] =
+                    (rejectionReasons["Gross target does not cover estimated costs"] ?: 0) + 1
+                continue
+            }
             val stopPct = abs(entryFill - signal.stop) / entryFill * 100.0
-            val stopOnCorrectSide = if (signal.side == "LONG")
-                signal.stop < entryFill else signal.stop > entryFill
-            val stopExitFill = if (signal.side == "LONG")
-                signal.stop * (1.0 - exitSlipRate) else signal.stop * (1.0 + exitSlipRate)
-            val grossStopLossPct = if (signal.side == "LONG")
-                (entryFill - stopExitFill) / entryFill * 100.0
-            else (stopExitFill - entryFill) / entryFill * 100.0
-            val stopFeePct = (
-                NetProfitPolicy.FEE_PER_SIDE_RATE +
-                    (stopExitFill / entryFill) * NetProfitPolicy.FEE_PER_SIDE_RATE
-                ) * 100.0
+            val stopOnCorrectSide = if (signal.side == "LONG") signal.stop < entryFill else signal.stop > entryFill
+            val stopExitFill = if (signal.side == "LONG") signal.stop * (1.0 - exitSlipRate)
+                else signal.stop * (1.0 + exitSlipRate)
+            val grossStopLossPct = if (signal.side == "LONG") (entryFill - stopExitFill) / entryFill * 100.0
+                else (stopExitFill - entryFill) / entryFill * 100.0
+            val stopFeePct = (NetProfitPolicy.FEE_PER_SIDE_RATE +
+                (stopExitFill / entryFill) * NetProfitPolicy.FEE_PER_SIDE_RATE) * 100.0
             val netStopRiskPct = grossStopLossPct + stopFeePct
-            val rewardNetPct = NetProfitPolicy.netReturnPct(
-                signal.side, entryFill, target,
-                NetProfitPolicy.FEE_PER_SIDE_RATE, exitSlipRate
-            ) ?: continue
-            val rewardRiskRatio = if (netStopRiskPct > 0.0)
-                rewardNetPct / netStopRiskPct else Double.NaN
             val finalPriceInsidePlan =
-                SignalFreshnessPolicy.isPriceInsidePlan(signal.side, livePrice!!, signal.stop, target) &&
-                    SignalFreshnessPolicy.isPriceInsidePlan(signal.side, premium!!.markPrice, signal.stop, target)
-
-            if (!stopOnCorrectSide || !stopPct.isFinite() || stopPct !in 0.08..0.65 ||
-                !netStopRiskPct.isFinite() || netStopRiskPct <= 0.0 ||
-                !rewardRiskRatio.isFinite() || rewardRiskRatio < 1.0 ||
+                SignalFreshnessPolicy.isPriceInsidePlan(signal.side, live, signal.stop, target) &&
+                    SignalFreshnessPolicy.isPriceInsidePlan(signal.side, mark, signal.stop, target)
+            // Drop the strict 1:1 net R/R veto; structural stops and paper risk ceilings remain.
+            if (!stopOnCorrectSide || !stopPct.isFinite() || stopPct !in 0.05..0.80 ||
+                !netStopRiskPct.isFinite() || netStopRiskPct <= 0.0 || netStopRiskPct > 1.00 ||
                 !finalPriceInsidePlan) {
-                rejectionReasons["Live quote no longer fits net structural risk/reward"] =
-                    (rejectionReasons["Live quote no longer fits net structural risk/reward"] ?: 0) + 1
+                rejectionReasons["Live structural stop or target invalid"] =
+                    (rejectionReasons["Live structural stop or target invalid"] ?: 0) + 1
                 continue
             }
             verified.add(signal.copy(
-                entry = livePrice!!,
-                executionPrice = entryFill,
-                target = target,
-                targetNetPct = actualNetAtTarget,
-                stopPct = stopPct,
-                markPrice = premium!!.markPrice,
-                indexPrice = premium!!.indexPrice,
-                fundingRate = premium.fundingRate,
-                nextFundingTimeMs = premium.nextFundingTimeMs,
+                entry = live, executionPrice = entryFill, target = target, targetNetPct = actualNetAtTarget,
+                stopPct = stopPct, markPrice = mark, indexPrice = premium?.indexPrice ?: live,
+                fundingRate = premium?.fundingRate ?: 0.0, nextFundingTimeMs = premium?.nextFundingTimeMs ?: 0L,
+                spreadPct = verifiedSpread
             ))
-            if (verified.size >= 7) break
+            if (verified.size >= 10) break
         }
         prices.putAll(livePrices)
         val trackedSymbols = ranked.take(250).map { it.optString("symbol") }.toSet()
@@ -521,14 +482,14 @@ private object BinancePublic {
         return out
     }
 
-    private fun buildShortTermSignal(symbol: String, k1: JSONArray, spreadPct: Double): Signal? {
-        if (k1.length() < 35) return null
-        val candles = (0 until k1.length()).map { i ->
-            val k = k1.getJSONArray(i)
+    private fun buildShortTermSignal(symbol: String, bars: JSONArray, spreadPct: Double): Signal? {
+        if (bars.length() < 30) return null
+        val candles = (0 until bars.length()).map { i ->
+            val k = bars.getJSONArray(i)
             OhlcCandle(k.getDouble(1), k.getDouble(2), k.getDouble(3), k.getDouble(4), k.getDouble(5))
         }
         val plan = ShortTermMovementIntelligence.analyze(candles, spreadPct) ?: return null
-        val closeTime = k1.getJSONArray(k1.length() - 1).optLong(6, 0L)
+        val closeTime = bars.getJSONArray(bars.length() - 1).optLong(6, 0L)
         if (!SignalFreshnessPolicy.isCandleClosed(closeTime, System.currentTimeMillis())) return null
         return Signal(
             symbol=symbol, side=plan.side, score=plan.score, entry=plan.entry,
@@ -920,7 +881,7 @@ private fun SpledApp(engine: PaperEngine) {
     var showHistory by remember { mutableStateOf(false) }
     var mode by remember { mutableStateOf("VIRTUAL") }
     var selectedSymbol by remember { mutableStateOf("BTCUSDT") }
-    var interval by remember { mutableStateOf("1m") }
+    var interval by remember { mutableStateOf("3m") }
     var candles by remember { mutableStateOf(emptyList<OhlcCandle>()) }
     var chartError by remember { mutableStateOf("") }
     var rejectionReasons by remember { mutableStateOf(emptyMap<String, Int>()) }
@@ -1065,7 +1026,7 @@ private fun SpledApp(engine: PaperEngine) {
                     Spacer(Modifier.width(11.dp))
                     Column(Modifier.weight(1f)) {
                         Text("SPLED TRADING", fontSize = 19.sp, fontWeight = FontWeight.Black, color = Color.White)
-                        Text("USDⓈ-M FUTURES INTELLIGENCE · by Sampad · v2.9.5", fontSize = 9.sp, color = Gold)
+                        Text("USDⓈ-M FUTURES INTELLIGENCE · by Sampad · v2.9.6", fontSize = 9.sp, color = Gold)
                     }
                     Column(horizontalAlignment = Alignment.End) {
                         Text(if (running) "● LIVE" else "● PAUSED", color = if (running) Green else Muted, fontSize = 10.sp, fontWeight = FontWeight.Bold)
@@ -1165,9 +1126,9 @@ private fun SpledApp(engine: PaperEngine) {
                                 item { PageHeading("Technical Lab", "Adaptive short-term movement engine") }
                                 item { PremiumCard("TECHNICAL-ONLY MODE", "No ML dependency or model-generated direction") {
                                     Text("Direction uses completed one-minute momentum, EMA alignment, RSI slope, MACD, volume and breakout structure.", color = Green, fontSize = 12.sp)
-                                    Text("Wilder RSI 7/14 · RSI slope and divergence · EMA 9/21 · MACD histogram · VWAP · relative volume · spread and net-cost checks.", color = Muted, fontSize = 10.sp)
+                                    Text("EMA 8/21 · RSI momentum · MACD direction · volume expansion · VWAP · candle structure · live bid/ask and wrong-way checks.", color = Muted, fontSize = 10.sp)
                                     Spacer(Modifier.height(8.dp))
-                                    Text("Signals are filtered by estimated net move, live entry drift, structural stop and minimum reward/risk. No win-rate guarantee.", color = Color(0xFFFFD58A), fontSize = 10.sp)
+                                    Text("Minimum 0.40% gross target; fees/slippage shown separately. Structural stops and paper risk caps remain active. No win-rate guarantee.", color = Color(0xFFFFD58A), fontSize = 10.sp)
                                 } }
                                 item { SignalPanel(signals) }
                             }
@@ -1233,7 +1194,7 @@ private fun ChartPanel(symbol: String, interval: String, candles: List<OhlcCandl
                 color = Muted, fontSize = 8.sp
             )
         }
-        Row(horizontalArrangement = Arrangement.spacedBy(2.dp)) { listOf("1m", "5m", "15m", "1h", "4h", "1d").forEach { tf -> TextButton(onClick = { onInterval(tf) }, contentPadding = PaddingValues(horizontal = 5.dp, vertical = 0.dp)) { Text(tf, color = if (interval == tf) Gold else Muted, fontSize = 10.sp) } } }
+        Row(horizontalArrangement = Arrangement.spacedBy(2.dp)) { listOf("3m", "5m", "15m", "1h", "4h", "1d").forEach { tf -> TextButton(onClick = { onInterval(tf) }, contentPadding = PaddingValues(horizontal = 5.dp, vertical = 0.dp)) { Text(tf, color = if (interval == tf) Gold else Muted, fontSize = 10.sp) } } }
         CandleChart(candles)
         if (error.isNotBlank()) Text(error, color = Red, fontSize = 9.sp)
         Row(horizontalArrangement = Arrangement.spacedBy(5.dp)) { listOf("BTCUSDT", "ETHUSDT", "BNBUSDT", "SOLUSDT").forEach { sym -> OutlinedButton(onClick = { onSymbol(sym) }, contentPadding = PaddingValues(horizontal = 7.dp, vertical = 0.dp)) { Text(sym.removeSuffix("USDT"), fontSize = 9.sp) } } }
@@ -1242,7 +1203,7 @@ private fun ChartPanel(symbol: String, interval: String, candles: List<OhlcCandl
 
 @Composable
 private fun SignalPanel(signals: List<Signal>) {
-    PremiumCard("LIVE SIGNALS", "Adaptive short-term ranking · completed 1m candles · fresh bid/ask and live direction validation") {
+    PremiumCard("LIVE SIGNALS", "Adaptive short-term ranking · completed 3m source bars · fresh bid/ask and live direction validation") {
         if (signals.isEmpty()) Text("No setup passed the ranking threshold. Waiting is a valid decision.", color = Muted, fontSize = 11.sp)
         signals.take(20).forEach { signal ->
             Column(Modifier.fillMaxWidth().padding(vertical = 9.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
@@ -1262,7 +1223,7 @@ private fun SignalPanel(signals: List<Signal>) {
                     Column(Modifier.weight(1f)) { Text("GROSS TARGET 0.40% · NET EST. ${"%.2f".format(signal.targetNetPct)}%", color = Green, fontSize = 9.sp); Text(price(signal.target), color = Color.White, fontSize = 11.sp) }
                     Column(Modifier.weight(1f)) { Text("INVALIDATION / STOP", color = Red, fontSize = 9.sp); Text(price(signal.stop), color = Color.White, fontSize = 11.sp) }
                 }
-                Text("Adaptive momentum range · 0.40% gross target · net estimate after fee/slippage · not a win probability", color = Muted, fontSize = 8.sp)
+                Text("3m source bars are not a 3m forecast · 0.40% gross target · net estimate after fee/slippage", color = Muted, fontSize = 8.sp)
             }
             HorizontalDivider(color = Panel2)
         }
