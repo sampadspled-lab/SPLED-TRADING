@@ -52,3 +52,10 @@ GitHub Actions runs Android unit tests, assembles the debug APK, checks the APK 
 - Looks for directional momentum, EMA alignment, RSI slope, MACD momentum, relative volume, candle strength and short-range breakout structure.
 - Requires technical capacity for at least 0.40% gross price movement; the displayed net estimate deducts the 0.075% round-trip fee and estimated slippage.
 - Signals are still rejected when executable spread, quote freshness, structural stop, or net reward/risk checks fail. No win-rate promise is made.
+
+
+## Wrong-way trade guard (2.9.4)
+
+- Rejects a candidate when its last three completed one-minute closes are not directionally aligned, short momentum is against the trade, EMA8 slope/price alignment has turned adverse, or the latest candle shows a strong rejection wick / micro-structure reversal.
+- Rechecks the live last price, mark price and executable bid/ask side before accepting a signal. If any confirms more than 0.06% adverse movement from the signal reference, the candidate is rejected.
+- These filters reduce common counter-momentum entries but cannot eliminate gaps, sudden news moves, liquidation spikes or slippage; they do not guarantee loss-free trading.
