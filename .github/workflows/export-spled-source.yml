@@ -5,6 +5,7 @@ on:
     branches: [main]
     paths:
       - '.github/workflows/export-spled-source.yml'
+      - 'SOURCE_EXPORT_TRIGGER.txt'
 
 permissions:
   contents: read
