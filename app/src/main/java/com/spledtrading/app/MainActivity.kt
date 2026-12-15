@@ -686,8 +686,10 @@ private class PaperEngine(context: Context) {
             val qty = exposure / (entry * FX_USDT_INR_ESTIMATE)
             val structuralRisk = SignalFreshnessPolicy.riskAmount(entry, s.stop, s.side, qty) ?: continue
             val adverseStopFill = if (s.side == "LONG") s.stop * (1.0 - slip) else s.stop * (1.0 + slip)
+            val lossDistance = if (s.side == "LONG") entry - adverseStopFill else adverseStopFill - entry
+            if (!lossDistance.isFinite() || lossDistance <= 0.0) continue
             val stopExitFee = adverseStopFill * qty * FX_USDT_INR_ESTIMATE * fee
-            val risk = structuralRisk + exposure * fee + stopExitFee + exposure * slip
+            val risk = lossDistance * qty * FX_USDT_INR_ESTIMATE + exposure * fee + stopExitFee
             if (!risk.isFinite() || risk > singleTradeRiskLimit) continue
             if (current.sumOf { it.riskInr } + risk > aggregateRiskLimit) continue
             current.add(PaperPosition(UUID.randomUUID().toString(),slot,s.symbol,s.side,entry,qty,exposure,
@@ -822,7 +824,7 @@ class TradingForegroundService : Service() {
                         getSharedPreferences("spled_bg_status", MODE_PRIVATE).edit().putString("status", note).putLong("updated", System.currentTimeMillis()).putBoolean("running", true).apply()
                         getSystemService(NotificationManager::class.java).notify(NOTIFICATION_ID, notification(note))
                     }
-                    kotlinx.coroutines.delay(180_000L)
+                    kotlinx.coroutines.delay(60_000L)
                 }
             }
         }
@@ -832,7 +834,9 @@ class TradingForegroundService : Service() {
     /** Maintains the ticker stream with a bounded reconnect backoff; avoids cancelling a healthy
      * socket repeatedly while its first market tick is still arriving. */
     private fun startTickerMonitor(symbols: List<String>) {
-        tickerSymbols = symbols.distinct().take(250)
+        val nextSymbols = symbols.distinct().take(250)
+        if (nextSymbols == tickerSymbols && tickerReconnectJob?.isActive == true) return
+        tickerSymbols = nextSymbols
         tickerReconnectJob?.cancel()
         tickerSocket?.cancel()
         lastTickerAt = 0L
