@@ -408,6 +408,10 @@ private object BinancePublic {
             val premium = allPremiums[signal.symbol]
             val bookQuote = bookQuotes[signal.symbol]
             val entryQuote = bookQuote?.entryQuotePrice(signal.side)
+            val directionIntact = livePrice != null && premium != null && entryQuote != null &&
+                WrongWayTradeGuard.liveDirectionIntact(
+                    signal.side, signal.entry, livePrice, premium.markPrice, entryQuote
+                )
             val basicAccepted = livePrice != null && premium != null &&
                 bookQuote != null && bookQuote.isFresh(now) && entryQuote != null &&
                 premium.updatedAt > 0L && now - premium.updatedAt in 0L..30_000L &&
@@ -415,10 +419,12 @@ private object BinancePublic {
                 SignalFreshnessPolicy.isEntryDriftAcceptable(signal.entry, livePrice) &&
                 SignalFreshnessPolicy.isEntryDriftAcceptable(signal.entry, entryQuote) &&
                 SignalFreshnessPolicy.isPriceInsidePlan(signal.side, livePrice, signal.stop, signal.target) &&
-                SignalFreshnessPolicy.isPriceInsidePlan(signal.side, premium.markPrice, signal.stop, signal.target)
+                SignalFreshnessPolicy.isPriceInsidePlan(signal.side, premium.markPrice, signal.stop, signal.target) &&
+                directionIntact
             if (!basicAccepted) {
-                rejectionReasons["Stale 1m candle / moved entry / missing Futures mark"] =
-                    (rejectionReasons["Stale 1m candle / moved entry / missing Futures mark"] ?: 0) + 1
+                val rejection = if (!directionIntact) "Wrong-way live quote reversal" else
+                    "Stale 1m candle / moved entry / missing Futures mark"
+                rejectionReasons[rejection] = (rejectionReasons[rejection] ?: 0) + 1
                 continue
             }
 
