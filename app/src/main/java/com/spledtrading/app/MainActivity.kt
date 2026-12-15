@@ -753,6 +753,11 @@ class TradingForegroundService : Service() {
                             onProgress = { completed, total ->
                                 getSharedPreferences("spled_bg_status", MODE_PRIVATE).edit()
                                     .putInt("scan_progress", completed).putInt("scan_total", total).apply()
+                                if (completed % 25 == 0 || completed == total) {
+                                    val progressNote = "Deep scan $completed/$total contracts"
+                                    getSystemService(NotificationManager::class.java)
+                                        .notify(NOTIFICATION_ID, notification(progressNote))
+                                }
                             }
                         )
                         paper.updatePrices(result.futuresPremiums.mapValues { it.value.markPrice })
