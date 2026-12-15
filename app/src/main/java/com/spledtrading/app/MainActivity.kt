@@ -506,12 +506,12 @@ private object BinancePublic {
             val oiChange = runCatching { fetchOpenInterestChange5m(signal.symbol) }.getOrNull()
             val takerRatio = runCatching { fetchTakerBuySellRatio(signal.symbol) }.getOrNull()
             verified.add(signal.copy(
-                entry = livePrice,
-                executionPrice = livePrice,
+                entry = livePrice!!,
+                executionPrice = livePrice!!,
                 target = target,
                 stopPct = stopPct,
                 markPrice = premium!!.markPrice,
-                indexPrice = premium.indexPrice,
+                indexPrice = premium!!.indexPrice,
                 fundingRate = premium.fundingRate,
                 nextFundingTimeMs = premium.nextFundingTimeMs,
                 openInterestChange5mPct = oiChange,
