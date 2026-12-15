@@ -101,8 +101,10 @@ data class Signal(
     val indexPrice: Double = entry,
     val fundingRate: Double = 0.0,
     val nextFundingTimeMs: Long = 0L,
-    val openInterestChange15mPct: Double? = null,
-    val takerBuySellRatio: Double? = null
+    val openInterestChange5mPct: Double? = null,
+    val takerBuySellRatio: Double? = null,
+    val spreadPct: Double = 0.0,
+    val targetNetPct: Double = NetProfitPolicy.MIN_NET_PROFIT_PCT
 )
 data class PaperPosition(
     val id: String, val slot: Int, val symbol: String, val side: String,
@@ -303,8 +305,8 @@ private object BinancePublic {
         }
     }
 
-    suspend fun fetchOpenInterestChange15m(symbol: String): Double? = withContext(Dispatchers.IO) {
-        val rows = JSONArray(get("/futures/data/openInterestHist?symbol=$symbol&period=15m&limit=2"))
+    suspend fun fetchOpenInterestChange5m(symbol: String): Double? = withContext(Dispatchers.IO) {
+        val rows = JSONArray(get("/futures/data/openInterestHist?symbol=$symbol&period=5m&limit=2"))
         if (rows.length() < 2) return@withContext null
         val oldRow = rows.getJSONObject(rows.length() - 2)
         val newRow = rows.getJSONObject(rows.length() - 1)
@@ -316,7 +318,7 @@ private object BinancePublic {
     }
 
     suspend fun fetchTakerBuySellRatio(symbol: String): Double? = withContext(Dispatchers.IO) {
-        val rows = JSONArray(get("/futures/data/takerlongshortRatio?symbol=$symbol&period=15m&limit=1"))
+        val rows = JSONArray(get("/futures/data/takerlongshortRatio?symbol=$symbol&period=5m&limit=1"))
         if (rows.length() == 0) return@withContext null
         rows.getJSONObject(rows.length() - 1).optString("buySellRatio")
             .toDoubleOrNull()?.takeIf { it.isFinite() && it > 0.0 }
@@ -384,6 +386,7 @@ private object BinancePublic {
     suspend fun scan(onUniverseReady: (Map<String, Double>) -> Unit = {}): ScanResult = withContext(Dispatchers.IO) {
         val info = JSONObject(get("/fapi/v1/exchangeInfo")).getJSONArray("symbols")
         val tickers = JSONArray(get("/fapi/v1/ticker/24hr"))
+        val books = JSONArray(get("/fapi/v1/ticker/bookTicker"))
         val allowed = HashSet<String>()
         for (i in 0 until info.length()) {
             val s = info.getJSONObject(i)
@@ -394,7 +397,20 @@ private object BinancePublic {
                 )
             ) allowed.add(symbol)
         }
-        // Discovery ranking is unchanged; technical direction still comes only from closed 15m/1h/4h candles.
+
+        val spreads = mutableMapOf<String, Double>()
+        for (i in 0 until books.length()) {
+            val row = books.optJSONObject(i) ?: continue
+            val symbol = row.optString("symbol")
+            val bid = row.optString("bidPrice").toDoubleOrNull() ?: continue
+            val ask = row.optString("askPrice").toDoubleOrNull() ?: continue
+            val mid = (bid + ask) / 2.0
+            if (symbol.isNotBlank() && bid > 0.0 && ask >= bid && mid > 0.0) {
+                val spread = (ask - bid) / mid * 100.0
+                if (spread.isFinite() && spread >= 0.0) spreads[symbol] = spread
+            }
+        }
+
         val ranked = (0 until tickers.length()).map { tickers.getJSONObject(it) }
             .filter { it.optString("symbol") in allowed && it.optDouble("quoteVolume") >= 1_000_000.0 }
             .sortedByDescending {
@@ -408,8 +424,8 @@ private object BinancePublic {
         val rejectionReasons = mutableMapOf<String, Int>()
         var analysedCount = 0
         val btcTrend = try {
-            val btc15 = closedCandles(JSONArray(get("/fapi/v1/klines?symbol=BTCUSDT&interval=1h&limit=80")))
-            val closes = (0 until btc15.length()).map { btc15.getJSONArray(it).getDouble(4) }
+            val btc5 = closedCandles(JSONArray(get("/fapi/v1/klines?symbol=BTCUSDT&interval=5m&limit=80")))
+            val closes = (0 until btc5.length()).map { btc5.getJSONArray(it).getDouble(4) }
             when {
                 ema(closes, 9) > ema(closes, 21) * 1.001 -> "BULL"
                 ema(closes, 9) < ema(closes, 21) * .999 -> "BEAR"
@@ -426,30 +442,30 @@ private object BinancePublic {
         for (t in ranked.take(250)) {
             val symbol = t.optString("symbol")
             try {
-                val k15 = closedCandles(JSONArray(get("/fapi/v1/klines?symbol=$symbol&interval=15m&limit=120")))
-                val k1h = closedCandles(JSONArray(get("/fapi/v1/klines?symbol=$symbol&interval=1h&limit=70")))
-                val k4h = closedCandles(JSONArray(get("/fapi/v1/klines?symbol=$symbol&interval=4h&limit=70")))
-                if (k15.length() >= 100 && k1h.length() >= 30 && k4h.length() >= 30) analysedCount++
-                val sig = buildSignal(symbol, k15, k1h, k4h, t.optDouble("priceChangePercent"))
+                val k1 = closedCandles(JSONArray(get("/fapi/v1/klines?symbol=$symbol&interval=1m&limit=100")))
+                val k5 = closedCandles(JSONArray(get("/fapi/v1/klines?symbol=$symbol&interval=5m&limit=60")))
+                if (k1.length() >= 60 && k5.length() >= 30) analysedCount++
+                val spread = spreads[symbol] ?: Double.NaN
+                val sig = buildFiveMinuteSignal(symbol, k1, k5, spread)
                 if (sig == null) {
-                    rejectionReasons["Insufficient directional evidence / liquidity / volatility"] =
-                        (rejectionReasons["Insufficient directional evidence / liquidity / volatility"] ?: 0) + 1
+                    rejectionReasons["No 5m confluence / spread / net-move / risk gate"] =
+                        (rejectionReasons["No 5m confluence / spread / net-move / risk gate"] ?: 0) + 1
                 } else {
                     val regimePenalty = if ((btcTrend == "BULL" && sig.side == "SHORT") ||
-                        (btcTrend == "BEAR" && sig.side == "LONG")) 7.0 else 0.0
+                        (btcTrend == "BEAR" && sig.side == "LONG")) 5.0 else 0.0
                     signals.add(sig.copy(score = (sig.score - regimePenalty).coerceIn(0.0, 99.0),
-                        reason = sig.reason + if (regimePenalty > 0) " · BTC counter-trend (-7)" else " · BTC $btcTrend"))
+                        reason = sig.reason + if (regimePenalty > 0) " · BTC counter-trend (-5)" else " · BTC $btcTrend"))
                 }
             } catch (e: BinanceRateLimitException) {
                 rejectionReasons["Binance rate limit · scan paused"] =
                     (rejectionReasons["Binance rate limit · scan paused"] ?: 0) + 1
                 break
             } catch (_: Exception) {
-                rejectionReasons["Market data unavailable"] = (rejectionReasons["Market data unavailable"] ?: 0) + 1
+                rejectionReasons["Market data unavailable"] =
+                    (rejectionReasons["Market data unavailable"] ?: 0) + 1
             }
         }
 
-        // Futures execution gate retains the run-461 reference entry and stores contract/mark prices separately.
         val candidates = signals.sortedByDescending { it.score }.take(20)
         val livePrices = if (candidates.isEmpty()) emptyMap() else
             runCatching { fetchPrices(candidates.map { it.symbol }) }.getOrDefault(emptyMap())
@@ -459,26 +475,46 @@ private object BinancePublic {
         for (signal in candidates) {
             val livePrice = livePrices[signal.symbol]
             val premium = allPremiums[signal.symbol]
-            val accepted = livePrice != null && premium != null &&
+            val basicAccepted = livePrice != null && premium != null &&
                 premium.updatedAt > 0L && now - premium.updatedAt in 0L..30_000L &&
                 SignalFreshnessPolicy.isFresh(signal.sourceCandleCloseTimeMs, now) &&
                 SignalFreshnessPolicy.isEntryDriftAcceptable(signal.entry, livePrice) &&
                 SignalFreshnessPolicy.isPriceInsidePlan(signal.side, livePrice, signal.stop, signal.target) &&
                 SignalFreshnessPolicy.isPriceInsidePlan(signal.side, premium.markPrice, signal.stop, signal.target)
-            if (!accepted) {
-                rejectionReasons["Stale candle / moved entry / missing Futures mark data"] =
-                    (rejectionReasons["Stale candle / moved entry / missing Futures mark data"] ?: 0) + 1
+            if (!basicAccepted) {
+                rejectionReasons["Stale 1m candle / moved entry / missing Futures mark"] =
+                    (rejectionReasons["Stale 1m candle / moved entry / missing Futures mark"] ?: 0) + 1
                 continue
             }
-            val oiChange = runCatching { fetchOpenInterestChange15m(signal.symbol) }.getOrNull()
+
+            val slipRate = NetProfitPolicy.effectiveSlippageRate(signal.spreadPct) ?: continue
+            val entryFill = if (signal.side == "LONG") livePrice!! * (1.0 + slipRate)
+                else livePrice!! * (1.0 - slipRate)
+            val target = NetProfitPolicy.marketPriceForNetTarget(
+                signal.side, entryFill, signal.targetNetPct, NetProfitPolicy.FEE_PER_SIDE_RATE, slipRate
+            ) ?: continue
+            val stopPct = abs(entryFill - signal.stop) / entryFill * 100.0
+            val rewardPct = abs(target - entryFill) / entryFill * 100.0
+            val stopOnCorrectSide = if (signal.side == "LONG") signal.stop < entryFill else signal.stop > entryFill
+            if (!stopOnCorrectSide || !stopPct.isFinite() || stopPct !in 0.08..0.65 ||
+                !rewardPct.isFinite() || rewardPct / stopPct < 1.25) {
+                rejectionReasons["Live entry no longer fits structural risk/reward"] =
+                    (rejectionReasons["Live entry no longer fits structural risk/reward"] ?: 0) + 1
+                continue
+            }
+
+            val oiChange = runCatching { fetchOpenInterestChange5m(signal.symbol) }.getOrNull()
             val takerRatio = runCatching { fetchTakerBuySellRatio(signal.symbol) }.getOrNull()
             verified.add(signal.copy(
-                executionPrice = livePrice!!,
+                entry = livePrice,
+                executionPrice = livePrice,
+                target = target,
+                stopPct = stopPct,
                 markPrice = premium!!.markPrice,
                 indexPrice = premium.indexPrice,
                 fundingRate = premium.fundingRate,
                 nextFundingTimeMs = premium.nextFundingTimeMs,
-                openInterestChange15mPct = oiChange,
+                openInterestChange5mPct = oiChange,
                 takerBuySellRatio = takerRatio
             ))
             if (verified.size >= 7) break
@@ -500,97 +536,40 @@ private object BinancePublic {
         return out
     }
 
-    private fun buildSignal(symbol: String, k15: JSONArray, k1h: JSONArray, k4h: JSONArray, change: Double): Signal? {
-        if (k15.length() < 100 || k1h.length() < 30 || k4h.length() < 30) return null
-        val c15 = (0 until k15.length()).map { k15.getJSONArray(it).getDouble(4) }
-        val vol = (0 until k15.length()).map { k15.getJSONArray(it).getDouble(5) }
-        val c1h = (0 until k1h.length()).map { k1h.getJSONArray(it).getDouble(4) }
-        val c4h = (0 until k4h.length()).map { k4h.getJSONArray(it).getDouble(4) }
-        val fast = ema(c15.takeLast(60), 9)
-        val slow = ema(c15.takeLast(60), 21)
-        val hFast = ema(c1h.takeLast(50), 9)
-        val hSlow = ema(c1h.takeLast(50), 21)
-        val fourFast = ema(c4h.takeLast(50), 9)
-        val fourSlow = ema(c4h.takeLast(50), 21)
-        val rsi = rsi(c15)
-        val macdLine = ema(c15, 12) - ema(c15, 26)
-        val macdSignal = ema((26..c15.size).map { idx ->
-            val sub = c15.take(idx)
-            ema(sub, 12) - ema(sub, 26)
-        }, 9)
-        val macdBull = macdLine > macdSignal
-        val macdBear = macdLine < macdSignal
-        val recentRsi = rsiSeries(c15)
-        val bullishDivergence = c15.size >= 40 &&
-            c15.takeLast(20).minOrNull()!! < c15.dropLast(20).takeLast(20).minOrNull()!! &&
-            recentRsi.takeLast(20).average() > rsiSeries(c15.dropLast(20)).takeLast(20).average()
-        val bearishDivergence = c15.size >= 40 &&
-            c15.takeLast(20).maxOrNull()!! > c15.dropLast(20).takeLast(20).maxOrNull()!! &&
-            recentRsi.takeLast(20).average() < rsiSeries(c15.dropLast(20)).takeLast(20).average()
-        val atr = atr(k15)
-        val last = c15.last()
-        val sourceCandleCloseTimeMs = k15.getJSONArray(k15.length() - 1).optLong(6, 0L)
-        if (last <= 0.0 || fast <= 0.0 || slow <= 0.0 ||
-            !SignalFreshnessPolicy.isCandleClosed(sourceCandleCloseTimeMs, System.currentTimeMillis())) return null
-        val atrPct = atr / last * 100.0
-        val avgVol = vol.takeLast(21).dropLast(1).average().coerceAtLeast(1e-10)
-        val volumeRatio = vol.last() / avgVol
-        // Minimum activity gates requested for LIVE SIGNALS.
-        if (volumeRatio < 1.50 || atrPct !in 0.80..4.5) return null
-
-        val longVotes = listOf(
-            fast > slow, hFast > hSlow, fourFast > fourSlow, macdBull,
-            rsi in 48.0..72.0 || bullishDivergence, change > -4.0
-        ).count { it }
-        val shortVotes = listOf(
-            fast < slow, hFast < hSlow, fourFast < fourSlow, macdBear,
-            rsi in 28.0..52.0 || bearishDivergence, change < 4.0
-        ).count { it }
-        val side = when {
-            longVotes >= 4 && longVotes >= shortVotes + 2 -> "LONG"
-            shortVotes >= 4 && shortVotes >= longVotes + 2 -> "SHORT"
-            else -> return null
+    private fun buildFiveMinuteSignal(symbol: String, k1: JSONArray, k5: JSONArray, spreadPct: Double): Signal? {
+        if (k1.length() < 60 || k5.length() < 30) return null
+        val oneMinute = (0 until k1.length()).map { i ->
+            val k = k1.getJSONArray(i)
+            OhlcCandle(k.getDouble(1), k.getDouble(2), k.getDouble(3), k.getDouble(4), k.getDouble(5))
         }
-        val features = doubleArrayOf(
-            (fast / slow - 1.0) * 100.0, rsi,
-            (macdLine - macdSignal) / last * 100.0, atrPct, volumeRatio,
-            (last / c15[c15.size - 5] - 1.0) * 100.0,
-            (last / c15[c15.size - 17] - 1.0) * 100.0,
-            (last / c15[c15.size - 97] - 1.0) * 100.0
+        val fiveMinute = (0 until k5.length()).map { i ->
+            val k = k5.getJSONArray(i)
+            OhlcCandle(k.getDouble(1), k.getDouble(2), k.getDouble(3), k.getDouble(4), k.getDouble(5))
+        }
+        val plan = NextFiveMinuteIntelligence.analyze(oneMinute, fiveMinute, spreadPct) ?: return null
+        val closeTime = k1.getJSONArray(k1.length() - 1).optLong(6, 0L)
+        if (!SignalFreshnessPolicy.isCandleClosed(closeTime, System.currentTimeMillis())) return null
+        return Signal(
+            symbol = symbol,
+            side = plan.side,
+            score = plan.score,
+            entry = plan.entry,
+            target = plan.target,
+            stop = plan.stop,
+            stopPct = plan.stopPct,
+            reason = plan.reason,
+            mlSide = "DISABLED · TECHNICAL ONLY",
+            mlConfidence = 0.0,
+            pullbackEntry = plan.pullbackEntry,
+            confirmationPrice = plan.confirmationPrice,
+            rangeLow = plan.rangeLow,
+            rangeHigh = plan.rangeHigh,
+            rangeHorizonMinutes = 5,
+            executionPrice = plan.entry,
+            sourceCandleCloseTimeMs = closeTime,
+            spreadPct = plan.spreadPct,
+            targetNetPct = plan.targetNetPct
         )
-        val ml = MlModel.predict(features)
-        val directionalVotes = if (side == "LONG") longVotes else shortVotes
-        var technicalScore = 48.0 + directionalVotes * 6.0
-        technicalScore += min(8.0, max(0.0, (volumeRatio - 0.8) * 8.0))
-        technicalScore += min(5.0, max(0.0, atrPct - 0.25) * 2.0)
-        val mlAdjustment = when {
-            ml == null -> 0.0
-            ml.side == side -> 4.0 + ml.confidence * 8.0
-            ml.side == "NO_TRADE" -> -2.0
-            else -> -min(8.0, ml.confidence * 8.0)
-        }
-        val combinedScore = (technicalScore + mlAdjustment).coerceIn(0.0, 99.0)
-        if (combinedScore < 55.0) return null
-
-        // ATR-derived planning levels; estimates, not guaranteed support/resistance.
-        val stopPct = (atrPct * 1.35).coerceIn(0.60, 1.50)
-        val pullbackEntry = if (side == "LONG") last - atr * 0.35 else last + atr * 0.35
-        val confirmationPrice = if (side == "LONG") pullbackEntry + atr * 0.12 else pullbackEntry - atr * 0.12
-        val target = if (side == "LONG") last * 1.007 else last * .993
-        val review = if (side == "LONG") last * (1.0 - stopPct / 100.0) else last * (1.0 + stopPct / 100.0)
-        // Working zone: +/- one 15m ATR. Reassess after every newly closed 15m candle.
-        val rangeLow = last - atr
-        val rangeHigh = last + atr
-        val mlText = when {
-            ml == null -> "ML unavailable · technical ranking"
-            ml.side == side -> "ML agrees (${"%.0f".format(ml.confidence * 100)}% class confidence)"
-            else -> "ML ${ml.side} (${"%.0f".format(ml.confidence * 100)}% class confidence) · weighted"
-        }
-        return Signal(symbol, side, combinedScore, last, target, review, stopPct,
-            "$mlText · votes $directionalVotes/6 · RSI ${"%.0f".format(rsi)} · volume ${"%.1f".format(volumeRatio)}x · ATR ${"%.2f".format(atrPct)}%",
-            ml?.side ?: "UNAVAILABLE", ml?.confidence ?: 0.0,
-            pullbackEntry, confirmationPrice, rangeLow, rangeHigh, 15,
-            executionPrice = last, sourceCandleCloseTimeMs = sourceCandleCloseTimeMs)
     }
 
     private fun ema(v: List<Double>, period: Int): Double {
