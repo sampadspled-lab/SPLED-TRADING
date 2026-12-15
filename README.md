@@ -1,4 +1,4 @@
-# SPLED TRADING 2.9.2 — USDⓈ-M Futures
+# SPLED TRADING 2.9.3 — USDⓈ-M Futures
 
 Android technical market-analysis and paper-trading app for Binance USDⓈ-M USDT perpetual contracts.
 
@@ -16,6 +16,9 @@ Android technical market-analysis and paper-trading app for Binance USDⓈ-M USD
 - EMA 9/21 trend alignment, MACD histogram momentum, rolling VWAP, relative volume and candle structure.
 - BTC five-minute regime is a context penalty, not a standalone direction trigger.
 - Current bid/ask spread is checked before a signal is eligible.
+- The top 500 liquid/momentum-ranked eligible contracts receive detailed 1m/5m analysis, using six bounded concurrent workers and a process-wide scan lock.
+- Entry fill estimates use a fresh top-of-book ask for LONG or bid for SHORT; the paper engine does not add entry slippage twice.
+- Exit planning retains residual slippage plus half-spread, and the live risk/reward gate includes stop-side fees and slippage.
 - Signal freshness is limited to two minutes; live entry drift is limited to 0.15%.
 - Direction requires strong confluence. Otherwise the engine returns no trade.
 
