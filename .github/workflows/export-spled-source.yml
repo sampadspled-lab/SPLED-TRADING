@@ -1,0 +1,23 @@
+name: Export SPLED source for repository inspection
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - '.github/workflows/export-spled-source.yml'
+
+permissions:
+  contents: read
+
+jobs:
+  export:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Verify source archive
+        run: unzip -t SPLED_TRADING_3_6_6_SOURCE.zip
+      - uses: actions/upload-artifact@v4
+        with:
+          name: spled-trading-source-inspection
+          path: SPLED_TRADING_3_6_6_SOURCE.zip
+          retention-days: 1
