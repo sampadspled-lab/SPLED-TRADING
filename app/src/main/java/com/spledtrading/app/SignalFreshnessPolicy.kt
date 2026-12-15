@@ -2,10 +2,7 @@ package com.spledtrading.app
 
 import kotlin.math.abs
 
-/**
- * Execution-safety checks for fresh one-minute signals targeting a five-minute horizon.
- * These checks do not change indicator values, vote counts, score weights or signal direction.
- */
+/** Execution-safety gates for fresh one-minute entries and five-minute trading plans. */
 internal object SignalFreshnessPolicy {
     const val MAX_SIGNAL_AGE_MS = 2L * 60L * 1000L
     const val MAX_ENTRY_DRIFT_PCT = 0.15
