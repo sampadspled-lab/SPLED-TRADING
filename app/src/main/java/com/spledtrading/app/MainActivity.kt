@@ -463,6 +463,8 @@ private object BinancePublic {
                     (rejectionReasons["Live quote no longer fits net structural risk/reward"] ?: 0) + 1
                 continue
             }
+            val oiChange = runCatching { fetchOpenInterestChange5m(signal.symbol) }.getOrNull()
+            val takerRatio = runCatching { fetchTakerBuySellRatio(signal.symbol) }.getOrNull()
             verified.add(signal.copy(
                 entry = livePrice!!,
                 executionPrice = entryFill,
