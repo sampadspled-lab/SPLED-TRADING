@@ -125,10 +125,16 @@ internal object ShortTermMovementIntelligence {
         val capacityTarget = (grossCapacity * 0.65)
             .coerceIn(MIN_GROSS_MOVE_PCT, MAX_GROSS_TARGET_PCT)
         val nearbyStructureRoom = nearestSwingRoomPct(candles, side, price)
-        // Do not set a target directly into a nearby opposing swing. A nearby barrier
-        // with less than 0.40% room invalidates the setup rather than inventing a target.
-        if (nearbyStructureRoom != null && nearbyStructureRoom < MIN_GROSS_MOVE_PCT + 0.025) return null
-        val structureLimitedTarget = nearbyStructureRoom?.let { it - 0.025 } ?: capacityTarget
+        // Respect nearby opposing swings, except when a high-volume breakout has directional
+        // DMI support. In that case the broken level becomes a breakout/retest reference.
+        val breakoutHasPressure = breakoutConfirmed && dmiAligned &&
+            (takerFlowAligned || relativeVolume >= 1.20)
+        if (nearbyStructureRoom != null &&
+            nearbyStructureRoom < MIN_GROSS_MOVE_PCT + 0.025 && !breakoutHasPressure
+        ) return null
+        val structureLimitedTarget = if (nearbyStructureRoom != null &&
+            nearbyStructureRoom >= MIN_GROSS_MOVE_PCT + 0.025
+        ) nearbyStructureRoom - 0.025 else capacityTarget
         val targetGrossPct = min(capacityTarget, structureLimitedTarget)
         if (targetGrossPct + 1e-9 < MIN_GROSS_MOVE_PCT) return null
 
