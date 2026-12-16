@@ -38,6 +38,8 @@ internal object AdvancedMarketIntelligence {
         fifteenMinuteBars: List<OhlcCandle>,
         oneHourBars: List<OhlcCandle>,
         btcBaseTimeframeBars: List<OhlcCandle>,
+        baseTimeframeMinutes: Int = 5,
+        btcBaseTimeframeMinutes: Int = baseTimeframeMinutes,
         openInterestChangePct: Double? = null,
         orderBook: OrderBookNotional? = null
     ): AdvancedContextAdjustment {
@@ -81,7 +83,8 @@ internal object AdvancedMarketIntelligence {
             notes += "taker delta " + availableCvd.joinToString("/") { "%+.2f".format(it) }
         }
 
-        val relativeStrength = relativeStrengthPct(baseTimeframeBars, btcBaseTimeframeBars)
+        val relativeStrength = if (baseTimeframeMinutes == btcBaseTimeframeMinutes)
+            relativeStrengthPct(baseTimeframeBars, btcBaseTimeframeBars) else null
         if (relativeStrength != null) {
             val signedStrength = relativeStrength * direction
             if (signedStrength >= 0.03) {
@@ -208,6 +211,27 @@ internal object AdvancedMarketIntelligence {
         coinBars: List<OhlcCandle>,
         btcBars: List<OhlcCandle>
     ): Double? {
+        val coinTimed = coinBars.filter { it.closeTimeMs > 0L }
+        val btcTimed = btcBars.filter { it.closeTimeMs > 0L }
+        if (coinTimed.isNotEmpty() || btcTimed.isNotEmpty()) {
+            val coinByClose = coinTimed.associateBy { it.closeTimeMs }
+            val btcByClose = btcTimed.associateBy { it.closeTimeMs }
+            val commonCloseTimes = coinByClose.keys.intersect(btcByClose.keys).sorted()
+            if (commonCloseTimes.size < 7) return null
+            val window = commonCloseTimes.takeLast(7)
+            val first = window.first()
+            val last = window.last()
+            val coinStart = coinByClose[first]?.close ?: return null
+            val coinEnd = coinByClose[last]?.close ?: return null
+            val btcStart = btcByClose[first]?.close ?: return null
+            val btcEnd = btcByClose[last]?.close ?: return null
+            if (listOf(coinStart, coinEnd, btcStart, btcEnd).any { !it.isFinite() || it <= 0.0 }) return null
+            val coinReturn = (coinEnd / coinStart - 1.0) * 100.0
+            val btcReturn = (btcEnd / btcStart - 1.0) * 100.0
+            return (coinReturn - btcReturn).takeIf { it.isFinite() }
+        }
+        // Synthetic unit-test bars have no exchange timestamps; keep a deterministic
+        // fallback for those fixtures only. Live Binance candles always carry closeTimeMs.
         val coin = recentReturnPct(coinBars, 6) ?: return null
         val btc = recentReturnPct(btcBars, 6) ?: return null
         return (coin - btc).takeIf { it.isFinite() }
