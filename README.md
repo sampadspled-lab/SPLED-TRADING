@@ -1,20 +1,20 @@
-# SPLED TRADING 2.9.10 — USDⓈ-M Futures
+# SPLED TRADING 2.9.11 — USDⓈ-M Futures
 
 Android technical market-analysis and paper-trading app for Binance USDⓈ-M USDT perpetual contracts.
 
 ## Source lineage and scope
 
-- Upgrade lineage starts exclusively from the 2.9.7 source on `upgrade/run-47839754978-next5m`, baseline commit `96adcac496fe98da7d18ec7d04dfaad4fe5100d5`.
-- 2.9.8 added soft 15m/1h, structure, flow, relative-strength, OI and order-book context.
-- 2.9.9 added version-scoped forward paper validation metrics.
-- 2.9.10 expires stale persisted ticker and mark-price data after five seconds; the strategy validation epoch remains continuous from the 2.9.9 strategy.
-- No 3.6.x, 3.7.x, or unrelated application source is mixed into this upgrade.
+- 2.9.11 is a separate audit branch based on the 2.9.10 source used by the supplied successful Actions run.
+- The 2.9.11 strategy epoch is isolated from all prior paper history; older trades are not counted as evidence for this strategy.
+- No ML model is used. The scanner uses public Binance USDⓈ-M data only.
+- Live exchange account authentication and order placement are not implemented; REAL mode is read-only.
 - USDⓈ-M USDT perpetuals only. No ML. Public market data only.
 - Live exchange order placement remains disabled. The app provides analysis and paper trading for manual decision-making.
 
 ## Signal and market intelligence
 
-- Completed 3-minute technical engine scans up to 500 eligible contracts ranked by turnover and movement.
+- Completed 5-minute technical engine scans up to 500 eligible contracts ranked by turnover and movement.
+- A completed directional 5-minute candle must show at least 0.50% body movement in the candidate direction.
 - Original seven votes remain: EMA, RSI slope, momentum, MACD, relative volume, candle strength/breakout and VWAP.
 - ATR, Wilder ADX/+DI/-DI, taker-buy volume, ATR expansion, structural swing room and wrong-way checks remain.
 - Up to 40 preliminary candidates receive 15-minute and 1-hour trend context, BOS/liquidity-sweep structure, 5/10/20-bar taker-flow delta, relative strength versus BTC, open-interest change snapshots and order-book depth imbalance.
@@ -24,29 +24,32 @@ Android technical market-analysis and paper-trading app for Binance USDⓈ-M USD
 ## Fixed entry, exits and fees
 
 - Each accepted signal shows one fixed executable entry using the appropriate bid/ask plus residual slippage. Paper positions use that same entry.
-- Target adapts to movement capacity and nearby opposing structure, within 0.40%–0.70% gross.
-- Structural invalidation determines the stop.
-- Complete round-trip fee is 0.075%; estimated execution slippage and spread are accounted separately.
+- Structural room and measured movement capacity cap the gross target (maximum 1.20%); the engine solves the exit price for at least 0.40% net reward after the 0.075% round-trip fee and estimated slippage, with extension up to 0.70% net only when supported.
+- Structural invalidation determines the stop. The final executable quote must still offer at least 1.30 net reward/risk.
+- Maximum quoted spread is 0.08%; signal age is capped at 300 seconds and entry drift at 0.10%.
 
 ## Forward paper validation
 
 - Closed trades retain opening timestamp and entry notional; realised net P&L includes configured fees and estimated slippage.
-- Validation metrics exclude legacy history and start from a dedicated 2.9.9 strategy epoch.
-- Portfolio displays closed-trade count, net win rate, average net return per trade, profit factor, closed-trade drawdown and separate LONG/SHORT results.
+- Validation metrics exclude legacy history and use a dedicated 2.9.11 next-5m strategy ID.
+- The portfolio displays closed-trade count, net win rate, average net return, profit factor, closed-trade drawdown, separate LONG/SHORT results, open P&L and total account P&L.
+- Its evidence indicator requires at least 100 closed trades, at least 30 trades per side, profit factor ≥1.20, positive average net return and closed-trade drawdown ≤5%. A pass is not live-trading approval.
 - Drawdown uses closed trades only; open-position excursions are not included.
 - These metrics are evidence for review, not an automatic real-trading approval.
 
 ## Readiness
 
-- Build success and synthetic tests do not prove live trading accuracy.
-- Real-money confidence still requires cost-aware out-of-sample walk-forward replay and forward paper results across multiple market regimes, including separate LONG/SHORT performance.
-- Until that evidence exists, treat this as an analysis and paper-trading system, not a real-trade-ready approval.
+- The mark-price WebSocket updates open paper positions while the foreground service is active. Per-position mark freshness is monitored and stale feeds trigger reconnect attempts.
+- The service is declared as a user-started `specialUse` foreground service, avoiding Android 15's six-hour `dataSync` limit. The ongoing notification must stay visible; force-stop and manufacturer battery controls can still interrupt it. Google Play release may require approval for this foreground-service subtype.
+- Funding settlements are not yet charged in paper P&L; current results are therefore not fully net USDⓈ-M Futures accounting.
+- Build success and synthetic tests do not prove live trading accuracy. Readiness still requires funding-complete paper accounting, cost-aware out-of-sample walk-forward replay and forward paper results across multiple regimes, including separate LONG/SHORT performance.
+- Until those blockers are cleared, treat this as an analysis and paper-trading system, not a real-trade-ready approval.
 
 ## Validation
 
 GitHub Actions runs Android unit tests, assembles the debug APK, checks APK integrity and records SHA-256.
 
-## 2.9.4 adaptive short-term movement
+## Historical note — 2.9.4 adaptive short-term movement (superseded)
 
 - Removed the fixed five-minute signal horizon and five-minute confirmation gate.
 - Scans up to 500 ranked USDT-M perpetual contracts using one-minute technical bars as input only; the signal horizon is adaptive, not a fixed timer.
