@@ -5,97 +5,278 @@ import kotlin.math.max
 import kotlin.math.min
 
 internal data class ShortTermMovementPlan(
-    val side: String, val score: Double, val entry: Double, val target: Double,
-    val stop: Double, val stopPct: Double, val pullback: Double, val confirmation: Double,
-    val rangeLow: Double, val rangeHigh: Double, val expectedGrossMovePct: Double,
-    val expectedNetPct: Double, val spreadPct: Double, val reason: String
+    val side: String,
+    val score: Double,
+    val entry: Double,
+    val target: Double,
+    val stop: Double,
+    val stopPct: Double,
+    val targetGrossPct: Double,
+    val expectedGrossMovePct: Double,
+    val expectedNetPct: Double,
+    val spreadPct: Double,
+    val reason: String
 )
 
-/** 3m bars are a sampling source only; this engine has no fixed prediction or exit horizon. */
+/**
+ * Technical-only short-term movement intelligence.
+ * Completed 3m bars are the data source, not a fixed forecast or holding-time horizon.
+ */
 internal object ShortTermMovementIntelligence {
     const val INPUT_INTERVAL = "3m"
     const val MIN_GROSS_MOVE_PCT = 0.40
+    const val MAX_GROSS_TARGET_PCT = 0.70
+
     private const val MIN_STOP_PCT = 0.05
     private const val MAX_STOP_PCT = 0.80
+    private const val MIN_DIRECTIONAL_VOTES = 4
 
     fun analyze(candles: List<OhlcCandle>, spreadPct: Double): ShortTermMovementPlan? {
         if (candles.size < 30 || !candles.all(::validCandle)) return null
-        val slippageRate = NetProfitPolicy.effectiveSlippageRate(spreadPct) ?: return null
+        val exitSlippage = NetProfitPolicy.effectiveSlippageRate(spreadPct) ?: return null
+
         val closes = candles.map { it.close }
         val last = candles.last()
         val price = last.close
-        val fastEma = ema(closes, 8)
-        val slowEma = ema(closes, 21)
+        val emaFast = ema(closes, 8)
+        val emaSlow = ema(closes, 21)
         val rsiNow = rsi(closes, 7)
         val rsiSlope = rsiNow - rsi(closes.dropLast(2), 7)
         val macdNow = ema(closes, 8) - ema(closes, 21)
         val macdBefore = ema(closes.dropLast(2), 8) - ema(closes.dropLast(2), 21)
         val momentumPct = (price / closes[closes.lastIndex - 3] - 1.0) * 100.0
+
         val volumeBase = median(candles.dropLast(1).takeLast(20).map { it.volume })
         val relativeVolume = if (volumeBase > 0.0) last.volume / volumeBase else 1.0
-        val atr = atr(candles.takeLast(15))
-        val atrPct = atr / price * 100.0
+        val recentAtr = atr(candles.takeLast(15))
+        val atrPct = recentAtr / price * 100.0
         if (!atrPct.isFinite() || atrPct !in 0.015..5.0) return null
 
-        val prior = candles.dropLast(1).takeLast(6)
-        val priorHigh = prior.maxOf { it.high }
-        val priorLow = prior.minOf { it.low }
-        val rangePct = (priorHigh - priorLow) / price * 100.0
-        val barRange = (last.high - last.low).coerceAtLeast(1e-12)
-        val body = abs(last.close - last.open) / barRange
-        val location = (last.close - last.low) / barRange
-        val bull = last.close > last.open && body >= 0.25 && location >= 0.58
-        val bear = last.close < last.open && body >= 0.25 && location <= 0.42
+        val priorBars = candles.dropLast(1).takeLast(6)
+        val priorHigh = priorBars.maxOf { it.high }
+        val priorLow = priorBars.minOf { it.low }
+        val shortRangePct = (priorHigh - priorLow) / price * 100.0
+
+        val currentBarRange = (last.high - last.low).coerceAtLeast(1e-12)
+        val bodyFraction = abs(last.close - last.open) / currentBarRange
+        val closeLocation = (last.close - last.low) / currentBarRange
+        val bullishBar = last.close > last.open && bodyFraction >= 0.25 && closeLocation >= 0.58
+        val bearishBar = last.close < last.open && bodyFraction >= 0.25 && closeLocation <= 0.42
+        val bullishBreakout = last.close > priorHigh
+        val bearishBreakout = last.close < priorLow
         val vwap = rollingVwap(candles.takeLast(12))
 
+        // Keep the original seven directional votes intact.
         val longVotes = listOf(
-            fastEma > slowEma, rsiNow in 45.0..88.0 && rsiSlope >= -0.10,
-            momentumPct > 0.005, macdNow > 0.0 || macdNow >= macdBefore,
-            relativeVolume >= 0.90, bull || last.close > priorHigh, price >= vwap
+            emaFast > emaSlow,
+            rsiNow in 45.0..88.0 && rsiSlope >= -0.10,
+            momentumPct > 0.005,
+            macdNow > 0.0 || macdNow >= macdBefore,
+            relativeVolume >= 0.90,
+            bullishBar || bullishBreakout,
+            price >= vwap
         ).count { it }
         val shortVotes = listOf(
-            fastEma < slowEma, rsiNow in 12.0..55.0 && rsiSlope <= 0.10,
-            momentumPct < -0.005, macdNow < 0.0 || macdNow <= macdBefore,
-            relativeVolume >= 0.90, bear || last.close < priorLow, price <= vwap
+            emaFast < emaSlow,
+            rsiNow in 12.0..55.0 && rsiSlope <= 0.10,
+            momentumPct < -0.005,
+            macdNow < 0.0 || macdNow <= macdBefore,
+            relativeVolume >= 0.90,
+            bearishBar || bearishBreakout,
+            price <= vwap
         ).count { it }
+
         val side = when {
-            longVotes >= 4 && longVotes >= shortVotes + 1 -> "LONG"
-            shortVotes >= 4 && shortVotes >= longVotes + 1 -> "SHORT"
+            longVotes >= MIN_DIRECTIONAL_VOTES && longVotes >= shortVotes + 1 -> "LONG"
+            shortVotes >= MIN_DIRECTIONAL_VOTES && shortVotes >= longVotes + 1 -> "SHORT"
             else -> return null
         }
+        val isLong = side == "LONG"
         if (!WrongWayTradeGuard.assess(candles, side).accepted) return null
 
-        val grossCapacity = max(atrPct * 3.8, max(rangePct * 1.10, abs(momentumPct) * 1.80))
+        // Additional, mostly-soft confirmations: trend strength, order-flow proxy and
+        // expanding volatility. None are mandatory when the exchange kline omits flow data.
+        val dmi = directionalMovement(candles, 14)
+        val dmiAligned = dmi.adx >= 18.0 &&
+            if (isLong) dmi.plusDi > dmi.minusDi else dmi.minusDi > dmi.plusDi
+        val takerBuyRatio = takerBuyRatio(candles.takeLast(5))
+        val takerFlowAligned = takerBuyRatio?.let {
+            if (isLong) it >= 0.53 else it <= 0.47
+        } ?: false
+        val previousAtr = atr(candles.dropLast(5).takeLast(14))
+        val recentAtrExpansion = if (previousAtr > 1e-12) recentAtr / previousAtr else 1.0
+        val volatilityExpanding = recentAtrExpansion >= 1.12
+        val breakoutConfirmed = if (isLong) bullishBreakout && relativeVolume >= 1.10
+            else bearishBreakout && relativeVolume >= 1.10
+
+        val extraConfluence = (if (dmiAligned) 5.0 else 0.0) +
+            (if (takerFlowAligned) 4.0 else 0.0) +
+            (if (volatilityExpanding) 3.0 else 0.0) +
+            (if (breakoutConfirmed) 3.0 else 0.0)
+
+        // Movement capacity is a capped recent-volatility proxy, never a probability claim.
+        val grossCapacity = max(
+            atrPct * 3.8,
+            max(shortRangePct * 1.10, abs(momentumPct) * 1.80)
+        )
         if (!grossCapacity.isFinite() || grossCapacity < MIN_GROSS_MOVE_PCT) return null
-        val target = if (side == "LONG") price * 1.004 else price * 0.996
+
+        // Faster movers earn a larger target, within the user's 0.40%-0.70% gross band.
+        val capacityTarget = (grossCapacity * 0.65)
+            .coerceIn(MIN_GROSS_MOVE_PCT, MAX_GROSS_TARGET_PCT)
+        val nearbyStructureRoom = nearestSwingRoomPct(candles, side, price)
+        // Do not set a target directly into a nearby opposing swing. A nearby barrier
+        // with less than 0.40% room invalidates the setup rather than inventing a target.
+        if (nearbyStructureRoom != null && nearbyStructureRoom < MIN_GROSS_MOVE_PCT + 0.025) return null
+        val structureLimitedTarget = nearbyStructureRoom?.let { it - 0.025 } ?: capacityTarget
+        val targetGrossPct = min(capacityTarget, structureLimitedTarget)
+        if (targetGrossPct + 1e-9 < MIN_GROSS_MOVE_PCT) return null
+
+        val target = if (isLong) price * (1.0 + targetGrossPct / 100.0)
+            else price * (1.0 - targetGrossPct / 100.0)
         val expectedNet = NetProfitPolicy.netReturnPct(
-            side, price, target, NetProfitPolicy.FEE_PER_SIDE_RATE, slippageRate
+            side, price, target, NetProfitPolicy.FEE_PER_SIDE_RATE, exitSlippage
         ) ?: return null
         if (expectedNet <= 0.0) return null
-        val structure = candles.takeLast(6)
-        val stop = if (side == "LONG") structure.minOf { it.low } - atr * 0.05
-            else structure.maxOf { it.high } + atr * 0.05
-        val stopPct = abs(price - stop) / price * 100.0
+
+        val stopBars = candles.takeLast(8)
+        val structuralStop = if (isLong) {
+            stopBars.minOf { it.low } - recentAtr * 0.05
+        } else {
+            stopBars.maxOf { it.high } + recentAtr * 0.05
+        }
+        val stopPct = abs(price - structuralStop) / price * 100.0
         if (!stopPct.isFinite() || stopPct !in MIN_STOP_PCT..MAX_STOP_PCT) return null
-        val votes = if (side == "LONG") longVotes else shortVotes
-        val score = (50.0 + votes * 6.0 + min(8.0, max(0.0, (relativeVolume - 1.0) * 3.0))).coerceIn(0.0, 96.0)
-        val move = price * grossCapacity / 100.0
-        val pullback = if (side == "LONG") price - atr * 0.10 else price + atr * 0.10
-        val confirmation = if (side == "LONG") price + atr * 0.05 else price - atr * 0.05
-        val reason = "Adaptive momentum · $votes/7 checks · RSI7 %.1f".format(rsiNow) +
-            " · RVOL %.2fx".format(relativeVolume) + " · ATR %.3f%%".format(atrPct) +
-            " · move capacity %.2f%%".format(grossCapacity) +
-            " · estimated net at 0.40%% gross %.3f%%".format(expectedNet)
+
+        val baseVotes = if (isLong) longVotes else shortVotes
+        val volumeBonus = min(6.0, max(0.0, (relativeVolume - 1.0) * 3.0))
+        val riskReward = targetGrossPct / stopPct
+        val riskRewardAdjustment = when {
+            riskReward >= 1.0 -> 4.0
+            riskReward >= 0.75 -> 1.0
+            else -> -4.0
+        }
+        val score = (
+            48.0 + baseVotes * 5.0 + volumeBonus + extraConfluence + riskRewardAdjustment
+        ).coerceIn(0.0, 98.0)
+
+        val flowText = takerBuyRatio?.let { " · taker buy %.0f%%".format(it * 100.0) }
+            ?: " · taker flow n/a"
+        val reason = "ATR %.3f%% · RSI7 %.1f (slope %+.2f) · EMA8/21 · MACD".format(atrPct, rsiNow, rsiSlope) +
+            " · base votes $baseVotes/7 · DMI ADX %.1f".format(dmi.adx) +
+            if (dmiAligned) " aligned" else " neutral" +
+            flowText +
+            " · RVOL %.2fx".format(relativeVolume) +
+            " · ATR expansion %.2fx".format(recentAtrExpansion) +
+            " · estimated movement capacity %.2f%%".format(grossCapacity) +
+            " · target %.2f%% gross / %.3f%% net".format(targetGrossPct, expectedNet)
+
         return ShortTermMovementPlan(
-            side, score, price, target, stop, stopPct, pullback, confirmation,
-            price - move, price + move, grossCapacity, expectedNet, spreadPct, reason
+            side = side,
+            score = score,
+            entry = price,
+            target = target,
+            stop = structuralStop,
+            stopPct = stopPct,
+            targetGrossPct = targetGrossPct,
+            expectedGrossMovePct = grossCapacity,
+            expectedNetPct = expectedNet,
+            spreadPct = spreadPct,
+            reason = reason
         )
+    }
+
+    private data class DmiResult(val adx: Double, val plusDi: Double, val minusDi: Double)
+
+    private fun directionalMovement(bars: List<OhlcCandle>, period: Int): DmiResult {
+        if (bars.size < period * 2 + 1) return DmiResult(0.0, 0.0, 0.0)
+        val dxValues = mutableListOf<Double>()
+        var finalPlusDi = 0.0
+        var finalMinusDi = 0.0
+        for (end in period until bars.size) {
+            val start = end - period + 1
+            var trSum = 0.0
+            var plusSum = 0.0
+            var minusSum = 0.0
+            for (i in start..end) {
+                val current = bars[i]
+                val previous = bars[i - 1]
+                val upMove = current.high - previous.high
+                val downMove = previous.low - current.low
+                val plusDm = if (upMove > downMove && upMove > 0.0) upMove else 0.0
+                val minusDm = if (downMove > upMove && downMove > 0.0) downMove else 0.0
+                val tr = max(
+                    current.high - current.low,
+                    max(abs(current.high - previous.close), abs(current.low - previous.close))
+                )
+                trSum += tr
+                plusSum += plusDm
+                minusSum += minusDm
+            }
+            if (trSum <= 1e-12) continue
+            val plusDi = plusSum / trSum * 100.0
+            val minusDi = minusSum / trSum * 100.0
+            val denominator = plusDi + minusDi
+            val dx = if (denominator > 1e-12)
+                abs(plusDi - minusDi) / denominator * 100.0 else 0.0
+            dxValues += dx
+            if (end == bars.lastIndex) {
+                finalPlusDi = plusDi
+                finalMinusDi = minusDi
+            }
+        }
+        return DmiResult(dxValues.takeLast(period).average(), finalPlusDi, finalMinusDi)
+    }
+
+    private fun takerBuyRatio(bars: List<OhlcCandle>): Double? {
+        val complete = bars.filter { candle ->
+            candle.takerBuyVolume != null && candle.takerBuyVolume.isFinite() &&
+                candle.takerBuyVolume >= 0.0 && candle.volume > 0.0
+        }
+        if (complete.isEmpty()) return null
+        val totalVolume = complete.sumOf { it.volume }
+        if (totalVolume <= 0.0) return null
+        val buyVolume = complete.sumOf { it.takerBuyVolume ?: 0.0 }
+        return (buyVolume / totalVolume).takeIf { it.isFinite() && it in 0.0..1.0 }
+    }
+
+    private fun nearestSwingRoomPct(
+        bars: List<OhlcCandle>,
+        side: String,
+        entry: Double
+    ): Double? {
+        val start = max(2, bars.size - 40)
+        val end = bars.lastIndex - 2
+        if (end < start) return null
+        val distances = mutableListOf<Double>()
+        for (i in start..end) {
+            val current = bars[i]
+            if (side == "LONG") {
+                val isSwingHigh = current.high >= bars[i - 1].high &&
+                    current.high > bars[i - 2].high &&
+                    current.high >= bars[i + 1].high &&
+                    current.high > bars[i + 2].high
+                val distance = (current.high / entry - 1.0) * 100.0
+                if (isSwingHigh && distance > 0.02) distances += distance
+            } else {
+                val isSwingLow = current.low <= bars[i - 1].low &&
+                    current.low < bars[i - 2].low &&
+                    current.low <= bars[i + 1].low &&
+                    current.low < bars[i + 2].low
+                val distance = (1.0 - current.low / entry) * 100.0
+                if (isSwingLow && distance > 0.02) distances += distance
+            }
+        }
+        return distances.minOrNull()
     }
 
     private fun validCandle(c: OhlcCandle): Boolean =
         c.open.isFinite() && c.high.isFinite() && c.low.isFinite() && c.close.isFinite() &&
             c.volume.isFinite() && c.open > 0.0 && c.low > 0.0 &&
-            c.high >= max(c.open, c.close) && c.low <= min(c.open, c.close) && c.volume >= 0.0
+            c.high >= max(c.open, c.close) && c.low <= min(c.open, c.close) &&
+            c.volume >= 0.0 && (c.takerBuyVolume == null ||
+            (c.takerBuyVolume.isFinite() && c.takerBuyVolume >= 0.0 && c.takerBuyVolume <= c.volume * 1.001))
+
     private fun ema(v: List<Double>, p: Int): Double {
         if (v.size < p) return Double.NaN
         val k = 2.0 / (p + 1.0)
@@ -103,32 +284,49 @@ internal object ShortTermMovementIntelligence {
         for (i in p until v.size) e = v[i] * k + e * (1.0 - k)
         return e
     }
+
     private fun rsi(v: List<Double>, p: Int): Double {
         if (v.size <= p) return 50.0
-        var gain = 0.0; var loss = 0.0
-        for (i in 1..p) { val d = v[i] - v[i-1]; if (d > 0.0) gain += d else loss -= d }
-        gain /= p; loss /= p
-        for (i in p+1 until v.size) {
-            val d = v[i] - v[i-1]
-            gain = (gain * (p-1) + max(d,0.0)) / p
-            loss = (loss * (p-1) + max(-d,0.0)) / p
+        var gain = 0.0
+        var loss = 0.0
+        for (i in 1..p) {
+            val d = v[i] - v[i - 1]
+            if (d > 0.0) gain += d else loss -= d
         }
-        return when { loss <= 1e-12 && gain <= 1e-12 -> 50.0; loss <= 1e-12 -> 100.0;
-            gain <= 1e-12 -> 0.0; else -> 100.0 - 100.0 / (1.0 + gain/loss) }
+        gain /= p
+        loss /= p
+        for (i in p + 1 until v.size) {
+            val d = v[i] - v[i - 1]
+            gain = (gain * (p - 1) + max(d, 0.0)) / p
+            loss = (loss * (p - 1) + max(-d, 0.0)) / p
+        }
+        return when {
+            loss <= 1e-12 && gain <= 1e-12 -> 50.0
+            loss <= 1e-12 -> 100.0
+            gain <= 1e-12 -> 0.0
+            else -> 100.0 - 100.0 / (1.0 + gain / loss)
+        }
     }
-    private fun atr(v: List<OhlcCandle>): Double = v.drop(1).mapIndexed { i,c ->
-        val prev=v[i].close
-        max(c.high-c.low,max(abs(c.high-prev),abs(c.low-prev)))
-    }.average()
+
+    private fun atr(v: List<OhlcCandle>): Double {
+        if (v.size < 2) return 0.0
+        return v.drop(1).mapIndexed { index, candle ->
+            val previousClose = v[index].close
+            max(candle.high - candle.low,
+                max(abs(candle.high - previousClose), abs(candle.low - previousClose)))
+        }.average()
+    }
+
     private fun rollingVwap(v: List<OhlcCandle>): Double {
-        val vol=v.sumOf{it.volume}
-        if(vol<=0.0)return v.map{it.close}.average()
-        return v.sumOf{((it.high+it.low+it.close)/3.0)*it.volume}/vol
+        val volume = v.sumOf { it.volume }
+        if (volume <= 0.0) return v.map { it.close }.average()
+        return v.sumOf { ((it.high + it.low + it.close) / 3.0) * it.volume } / volume
     }
+
     private fun median(v: List<Double>): Double {
-        val a=v.filter{it.isFinite()&&it>0.0}.sorted()
-        if(a.isEmpty())return 0.0
-        val m=a.size/2
-        return if(a.size%2==0)(a[m-1]+a[m])/2.0 else a[m]
+        val a = v.filter { it.isFinite() && it > 0.0 }.sorted()
+        if (a.isEmpty()) return 0.0
+        val m = a.size / 2
+        return if (a.size % 2 == 0) (a[m - 1] + a[m]) / 2.0 else a[m]
     }
 }
