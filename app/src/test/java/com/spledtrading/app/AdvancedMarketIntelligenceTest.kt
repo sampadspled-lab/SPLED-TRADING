@@ -79,7 +79,7 @@ class AdvancedMarketIntelligenceTest {
             candle.copy(closeTimeMs = (index + 1L) * 60_000L)
         }
         val staleBtc = candles(up = false).mapIndexed { index, candle ->
-            candle.copy(closeTimeMs = (index + 1L) * 300_000L)
+            candle.copy(closeTimeMs = (index + 1L) * 300_000L + 30_000L)
         }
         val withoutBenchmark = AdvancedMarketIntelligence.evaluate(
             side = "LONG",
