@@ -25,7 +25,7 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 50
     steps:
-      - name: Checkout audited 2.9.12 branch
+      - name: Checkout audited 2.9.13 branch
         uses: actions/checkout@v4
         with:
           ref: audit/2.9.11-next5m-net-validation
@@ -74,7 +74,7 @@ jobs:
           test -s app/src/test/java/com/spledtrading/app/PaperExitDecisionPolicyTest.kt
           test -s app/src/test/java/com/spledtrading/app/RealisedPnlLedgerPolicyTest.kt
           grep -Fq 'INPUT_INTERVAL = "5m"' app/src/main/java/com/spledtrading/app/ShortTermMovementIntelligence.kt
-          grep -Fq 'MIN_DIRECTIONAL_IMPULSE_PCT = 0.50' app/src/main/java/com/spledtrading/app/ShortTermMovementIntelligence.kt
+          grep -Fq 'MIN_DIRECTIONAL_IMPULSE_PCT = 0.10' app/src/main/java/com/spledtrading/app/ShortTermMovementIntelligence.kt
           grep -Fq 'interval=${ShortTermMovementIntelligence.INPUT_INTERVAL}' app/src/main/java/com/spledtrading/app/MainActivity.kt
           grep -Fq 'interval=1m&limit=99' app/src/main/java/com/spledtrading/app/MainActivity.kt
           grep -q 'MAX_ONE_MINUTE_ANALYSIS_SYMBOLS = 100' app/src/main/java/com/spledtrading/app/MainActivity.kt
@@ -90,11 +90,11 @@ jobs:
           grep -q 'oneMinuteEvidence' app/src/main/java/com/spledtrading/app/MainActivity.kt
           grep -q 'fiveMinuteEvidence' app/src/main/java/com/spledtrading/app/MainActivity.kt
           grep -q 'PaperExitDecisionPolicy.decide' app/src/main/java/com/spledtrading/app/MainActivity.kt
-          grep -Fq 'getLong("forward_validation_started_at_2912_multihorizon", 0L)' app/src/main/java/com/spledtrading/app/MainActivity.kt
+          grep -Fq 'getLong("forward_validation_started_at_2913_multihorizon", 0L)' app/src/main/java/com/spledtrading/app/MainActivity.kt
           grep -Fq 'putLong("forward_validation_started_at_2912_multihorizon", it)' app/src/main/java/com/spledtrading/app/MainActivity.kt
           grep -Fq 'cumulative_realised_usdt' app/src/main/java/com/spledtrading/app/MainActivity.kt
           grep -q 'RealisedPnlLedgerPolicy.addClosedTrades' app/src/main/java/com/spledtrading/app/MainActivity.kt
-          if grep -q 'forward_validation_started_at_2911_next5m' app/src/main/java/com/spledtrading/app/MainActivity.kt; then echo 'Stale 2.9.11 validation epoch write detected'; exit 1; fi
+          if grep -q 'forward_validation_started_at_2912_multihorizon' app/src/main/java/com/spledtrading/app/MainActivity.kt; then echo 'Stale 2.9.11 validation epoch write detected'; exit 1; fi
           grep -q 'estimatedMinutesToTarget' app/src/main/java/com/spledtrading/app/MainActivity.kt
           grep -q 'rankingScore' app/src/main/java/com/spledtrading/app/MainActivity.kt
           grep -q 'MIN_GROSS_MOVE_PCT = 0.40' app/src/main/java/com/spledtrading/app/ShortTermMovementIntelligence.kt
@@ -112,11 +112,11 @@ jobs:
           if grep -Eq 'pullbackEntry|confirmationPrice|executionPrice' app/src/main/java/com/spledtrading/app/MainActivity.kt; then echo 'Multiple entry points remain in live signal model'; exit 1; fi
           grep -Eq 'MAX_ADVERSE_LIVE_MOVE_PCT[[:space:]]*=[[:space:]]*0\.20' app/src/main/java/com/spledtrading/app/WrongWayTradeGuard.kt
           grep -q 'WrongWayTradeGuard.assess' app/src/main/java/com/spledtrading/app/ShortTermMovementIntelligence.kt
-          grep -q 'ROUND_TRIP_FEE_PCT = 0.075' app/src/main/java/com/spledtrading/app/NetProfitPolicy.kt
+          grep -q 'ROUND_TRIP_FEE_PCT = 0.15' app/src/main/java/com/spledtrading/app/NetProfitPolicy.kt
           grep -q 'fetchFundingSettlements' app/src/main/java/com/spledtrading/app/MainActivity.kt
           grep -q 'fundingReconciliationPending' app/src/main/java/com/spledtrading/app/MainActivity.kt
           grep -q 'PaperEngine.get(this)' app/src/main/java/com/spledtrading/app/MainActivity.kt
-          grep -q 'versionName = "2.9.12"' app/build.gradle.kts
+          grep -q 'versionName = "2.9.13"' app/build.gradle.kts
           echo 'Audited 1m/5m ranking, matching exchange-time benchmarks, net targets and background paper guardrails found.'
 
       - name: Run Android unit tests
@@ -144,7 +144,7 @@ jobs:
       - name: Upload verified APK
         uses: actions/upload-artifact@v4
         with:
-          name: SPLED-TRADING-2.9.12-MULTIHORIZON-NET-DEBUG-APK
+          name: SPLED-TRADING-2.9.13-MULTIHORIZON-NET-DEBUG-APK
           path: app/build/outputs/apk/debug/app-debug.apk
           if-no-files-found: error
           retention-days: 14
@@ -153,7 +153,7 @@ jobs:
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: SPLED-2.9.12-VALIDATION-REPORTS
+          name: SPLED-2.9.13-VALIDATION-REPORTS
           path: |
             unit-test.log
             assemble.log
