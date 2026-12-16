@@ -19,7 +19,8 @@ class ForwardValidationAnalyzerTest {
         reason = "test",
         closedAt = closedAt,
         openedAt = openedAt,
-        notionalUsdt = notional
+        notionalUsdt = notional,
+        strategyEpoch = StrategyEpoch.ID
     )
 
     @Test fun calculatesNetExpectancyWinRateProfitFactorAndSideBreakdown() {
@@ -74,6 +75,19 @@ class ForwardValidationAnalyzerTest {
         )
 
         assertEquals((300.0 / 10_100.0) * 100.0, stats.closedTradeDrawdownPct!!, 1e-9)
+    }
+
+    @Test fun legacyAndOtherStrategyEpochTradesAreExcluded() {
+        val legacy = trade("LONG", 500.0, 2_000L).copy(strategyEpoch = StrategyEpoch.LEGACY_ID)
+        val other = trade("SHORT", 400.0, 3_000L).copy(strategyEpoch = "older-strategy")
+        val current = trade("LONG", 100.0, 4_000L)
+        val stats = ForwardValidationAnalyzer.calculate(
+            history = listOf(legacy, other, current),
+            validationStartedAtMs = 1_000L,
+            startingCapitalUsdt = 350_000.0
+        )
+        assertEquals(1, stats.trades)
+        assertEquals(100.0, stats.winRatePct!!, 1e-9)
     }
 
     @Test fun noSampleNeverManufacturesZeroWinRateOrProfitFactor() {
