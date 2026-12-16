@@ -38,6 +38,13 @@ Android technical market-analysis and paper-trading app for Binance USDⓈ-M USD
 - Structural invalidation determines the stop. The final executable quote must still offer at least 1.30 net reward/risk.
 - Maximum quoted spread is 0.08%; signal age is capped at 180 seconds for 1m and 300 seconds for 5m. The relaxed 1m age is still bounded by live last/mark/quote drift, current price remaining between stop and target, direction-intact and fresh order-book checks. Entry drift is scaled by target and timeframe (hard cap 0.20% for 1m and 0.30% for 5m); current bid/ask, mark, target, structural stop and net R:R are rechecked before publishing.
 
+## Manual live position sizing preview
+
+- The Settings screen has a separate manual-live sizing preview for a ₹12,000 account, 5x maximum leverage, ₹250 per-trade stop-risk ceiling and ₹750 aggregate open-risk ceiling.
+- It sizes the top verified signal using its executable entry, structural stop, the 0.075% per-side fee and estimated stop-exit slippage. It deducts margin already in use and risk from existing manual Binance positions.
+- The user must enter a fresh USDT/INR conversion and current Binance open margin / aggregate stop risk. The preview does not connect to the account, place orders or use the $350,000 paper wallet.
+- Quantity is a raw estimate; always round down to the contract's Binance step size and verify current filters, mark price, available balance, liquidation and funding before manually placing an order.
+
 ## Forward paper validation
 
 - Open and closed paper records retain their entry-time funding schedule, settlement timestamps and funding cashflows. Realised/unrealised P&L includes entry/exit fees, estimated slippage and reconciled Binance funding settlements.
