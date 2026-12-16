@@ -1121,14 +1121,15 @@ private class PaperEngine private constructor(context: Context) {
         val closed = mutableListOf<ClosedTrade>()
         for (p in positions) {
             val peak = if (p.side == "LONG") max(p.peakPrice, p.lastPrice) else min(p.peakPrice, p.lastPrice)
-            val targetHit = if (p.side == "LONG") p.lastPrice >= p.target else p.lastPrice <= p.target
-            val stopHit = if (p.side == "LONG") p.lastPrice <= p.stop else p.lastPrice >= p.stop
+            val trigger = PaperExitDecisionPolicy.decide(
+                p.side, p.lastPrice, p.stop, p.target
+            )
+            val targetHit = trigger == PaperExitTrigger.PRICE_TARGET
             val updated = p.copy(peakPrice = peak, targetReached = p.targetReached || targetHit)
-            val netNow = mark(updated)
-            val reason = when {
-                stopHit -> "Protective structural stop · invalidation"
-                targetHit && netNow > 0.0 -> "Net take-profit target reached"
-                else -> null
+            val reason = when (trigger) {
+                PaperExitTrigger.STRUCTURAL_STOP -> "Protective structural stop · invalidation"
+                PaperExitTrigger.PRICE_TARGET -> "Planned price target reached · actual net includes fees, slippage and funding"
+                null -> null
             }
             if (reason != null) {
                 val exit = if (updated.side == "LONG") updated.lastPrice * (1.0 - updated.slipRate)
