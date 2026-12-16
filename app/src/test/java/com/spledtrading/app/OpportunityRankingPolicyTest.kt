@@ -34,7 +34,7 @@ class OpportunityRankingPolicyTest {
         var price = 100.0
         val bars = (0 until 60).map { index ->
             val open = price
-            price += if (index == 59) -0.05 else 0.12
+            price += if (index == 59) -0.45 else 0.12
             OhlcCandle(open, maxOf(open, price) + 0.02, minOf(open, price) - 0.02, price, 1_000.0)
         }
         val closes = bars.map { it.close }
