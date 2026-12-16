@@ -71,16 +71,21 @@ class ShortTermMovementIntelligenceTest {
         assertTrue(plan.expectedNetPct >= NetProfitPolicy.MIN_NET_PROFIT_PCT)
     }
 
-    @Test fun fiveMinuteImpulseBelowHalfPercentIsRejected() {
+    @Test fun fiveMinuteContinuationCanQualifyWithoutSingleHalfPercentCandle() {
         val bars = trend(true).toMutableList()
-        val last = bars.last()
-        val close = last.open * 1.0049
-        bars[bars.lastIndex] = last.copy(
-            high = close + 0.01,
-            low = last.open - 0.01,
-            close = close
-        )
-        assertNull(ShortTermMovementIntelligence.analyze(bars, 0.02))
+        for (i in bars.lastIndex - 2..bars.lastIndex) {
+            val previous = bars[i]
+            val close = previous.open * 1.0020
+            bars[i] = previous.copy(
+                high = close + 0.02,
+                low = previous.open - 0.01,
+                close = close
+            )
+        }
+        assertTrue(kotlin.math.abs((bars.last().close / bars.last().open - 1.0) * 100.0) < 0.50)
+        val plan = ShortTermMovementIntelligence.analyze(bars, 0.02)
+        assertNotNull(plan)
+        assertEquals("LONG", plan!!.side)
     }
 
     @Test fun flatMarketAndUntradeableSpreadDoNotCreateSignals() {
