@@ -74,6 +74,48 @@ class AdvancedMarketIntelligenceTest {
         assertTrue(result.summary.contains("base setup retained"))
     }
 
+    @Test fun relativeStrengthUsesOnlyMatchingCompletedCandleCloses() {
+        val coin = candles(up = true).mapIndexed { index, candle ->
+            candle.copy(closeTimeMs = (index + 1L) * 60_000L)
+        }
+        val staleBtc = candles(up = false).mapIndexed { index, candle ->
+            candle.copy(closeTimeMs = (index + 1L) * 300_000L)
+        }
+        val withoutBenchmark = AdvancedMarketIntelligence.evaluate(
+            side = "LONG",
+            baseTimeframeBars = coin,
+            fifteenMinuteBars = emptyList(),
+            oneHourBars = emptyList(),
+            btcBaseTimeframeBars = emptyList(),
+            baseTimeframeMinutes = 1,
+            btcBaseTimeframeMinutes = 1
+        )
+        val mismatchedCloseTimes = AdvancedMarketIntelligence.evaluate(
+            side = "LONG",
+            baseTimeframeBars = coin,
+            fifteenMinuteBars = emptyList(),
+            oneHourBars = emptyList(),
+            btcBaseTimeframeBars = staleBtc,
+            baseTimeframeMinutes = 1,
+            btcBaseTimeframeMinutes = 1
+        )
+        assertEquals(withoutBenchmark.scoreAdjustment, mismatchedCloseTimes.scoreAdjustment, 1e-9)
+        assertFalse(mismatchedCloseTimes.summary.contains("relative strength"))
+    }
+
+    @Test fun benchmarkTimeframeMismatchIsNeverUsedForRelativeStrength() {
+        val result = AdvancedMarketIntelligence.evaluate(
+            side = "LONG",
+            baseTimeframeBars = candles(up = true),
+            fifteenMinuteBars = emptyList(),
+            oneHourBars = emptyList(),
+            btcBaseTimeframeBars = candles(up = false),
+            baseTimeframeMinutes = 1,
+            btcBaseTimeframeMinutes = 5
+        )
+        assertFalse(result.summary.contains("relative strength"))
+    }
+
     @Test fun contextPenaltyDoesNotReplaceOriginalBaseScore() {
         val base = Signal(
             symbol = "TESTUSDT",
