@@ -99,6 +99,8 @@ data class OhlcCandle(
 )
 data class Signal(
     val symbol: String, val side: String, val score: Double,
+    /** Original 3m technical score before context-only ranking adjustments. */
+    val baseScore: Double = score,
     /** Single fixed executable entry, including current bid/ask and residual slippage. */
     val entry: Double,
     val target: Double,
@@ -759,7 +761,9 @@ private class PaperEngine(context: Context) {
         for (s in signals) {
             if (current.size >= MAX_OPEN_POSITIONS) break
             val signalKey = SignalFreshnessPolicy.signalKey(s.symbol, s.sourceCandleCloseTimeMs) ?: continue
-            if (signalKey in processedSignalKeys || s.score < 60.0 || s.symbol in used) continue
+            // Context adjustments only reorder the shortlist; they must not introduce
+            // a new hard veto for a candidate that passed the unchanged base engine.
+            if (signalKey in processedSignalKeys || s.baseScore < 60.0 || s.symbol in used) continue
             val slot = (1..MAX_OPEN_POSITIONS).firstOrNull { n -> current.none { it.slot == n } } ?: break
             val fee = NetProfitPolicy.FEE_PER_SIDE_RATE
             val slip = NetProfitPolicy.effectiveSlippageRate(s.spreadPct) ?: continue
