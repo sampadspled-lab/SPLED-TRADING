@@ -877,7 +877,8 @@ private class PaperEngine private constructor(context: Context) {
             o.getDouble("last"),o.getDouble("peak"),o.optBoolean("targetReached"),
             o.optString("strategyEpoch", StrategyEpoch.LEGACY_ID),
             o.optLong("nextFundingTimeMs", 0L), o.optLong("lastFundingSettledAtMs", 0L),
-            o.optDouble("fundingPnlUsdt", 0.0)) }
+            o.optDouble("fundingPnlUsdt", 0.0),
+            o.optInt("timeframeMinutes", 5), o.optDouble("estimatedMinutesToTarget", 0.0)) }
     }.getOrDefault(emptyList())
 
     private fun loadHistory(): List<ClosedTrade> = runCatching {
@@ -888,7 +889,8 @@ private class PaperEngine private constructor(context: Context) {
             o.optLong("opened", 0L), o.optDouble("notionalUsdt", 0.0),
             o.optString("strategyEpoch", StrategyEpoch.LEGACY_ID),
             o.optDouble("fundingPnlUsdt", 0.0), o.optLong("lastFundingSettledAtMs", 0L),
-            o.optLong("nextFundingTimeMs", 0L)) }
+            o.optLong("nextFundingTimeMs", 0L), o.optInt("timeframeMinutes", 5),
+            o.optDouble("estimatedMinutesToTarget", 0.0)) }
     }.getOrDefault(emptyList())
 
     @Synchronized fun reloadFromDisk() {
@@ -905,13 +907,15 @@ private class PaperEngine private constructor(context: Context) {
             .put("opened",x.openedAt).put("entryCost",x.entryCost).put("fee",x.feeRate).put("slip",x.slipRate)
             .put("last",x.lastPrice).put("peak",x.peakPrice).put("targetReached",x.targetReached)
             .put("strategyEpoch",x.strategyEpoch).put("nextFundingTimeMs",x.nextFundingTimeMs)
-            .put("lastFundingSettledAtMs",x.lastFundingSettledAtMs).put("fundingPnlUsdt",x.fundingPnlUsdt)) }
+            .put("lastFundingSettledAtMs",x.lastFundingSettledAtMs).put("fundingPnlUsdt",x.fundingPnlUsdt)
+            .put("timeframeMinutes",x.timeframeMinutes).put("estimatedMinutesToTarget",x.estimatedMinutesToTarget)) }
         val h = JSONArray()
         history.take(300).forEach { x -> h.put(JSONObject().put("symbol",x.symbol).put("side",x.side)
             .put("entry",x.entry).put("exit",x.exit).put("pnl",x.pnl).put("reason",x.reason)
             .put("closed",x.closedAt).put("opened",x.openedAt).put("notionalUsdt",x.notionalUsdt)
             .put("strategyEpoch",x.strategyEpoch).put("fundingPnlUsdt",x.fundingPnlUsdt)
-            .put("lastFundingSettledAtMs",x.lastFundingSettledAtMs).put("nextFundingTimeMs",x.nextFundingTimeMs)) }
+            .put("lastFundingSettledAtMs",x.lastFundingSettledAtMs).put("nextFundingTimeMs",x.nextFundingTimeMs)
+            .put("timeframeMinutes",x.timeframeMinutes).put("estimatedMinutesToTarget",x.estimatedMinutesToTarget)) }
         prefs.edit().putString("positions",p.toString()).putString("history",h.toString())
             .putInt("tradesToday",tradesToday)
             .putString("processed_signal_keys", processedSignalKeys.toList().takeLast(2_000).joinToString("\n"))
@@ -1031,7 +1035,8 @@ private class PaperEngine private constructor(context: Context) {
             if (current.sumOf { it.riskInr } + risk > aggregateRiskLimit) continue
             current.add(PaperPosition(UUID.randomUUID().toString(),slot,s.symbol,s.side,entry,qty,exposure,
                 collateral,risk,s.stop,target,System.currentTimeMillis(),exposure*fee,fee,slip,
-                s.markPrice,s.markPrice,false,StrategyEpoch.ID,s.nextFundingTimeMs,0L,0.0))
+                s.markPrice,s.markPrice,false,StrategyEpoch.ID,s.nextFundingTimeMs,0L,0.0,
+                s.timeframeMinutes,s.estimatedMinutesToTarget))
             used.add(s.symbol)
             processedSignalKeys.add(signalKey)
             tradesToday++
@@ -1075,7 +1080,8 @@ private class PaperEngine private constructor(context: Context) {
                     updated.symbol, updated.side, updated.entry, exit,
                     gross - updated.entryCost - exitFee + updated.fundingPnlUsdt, reason, System.currentTimeMillis(),
                     updated.openedAt, updated.entry * updated.qty, updated.strategyEpoch,
-                    updated.fundingPnlUsdt, updated.lastFundingSettledAtMs, updated.nextFundingTimeMs
+                    updated.fundingPnlUsdt, updated.lastFundingSettledAtMs, updated.nextFundingTimeMs,
+                    updated.timeframeMinutes, updated.estimatedMinutesToTarget
                 ))
             } else {
                 survivors.add(updated)
@@ -1092,7 +1098,8 @@ private class PaperEngine private constructor(context: Context) {
         history = listOf(ClosedTrade(
             p.symbol, p.side, p.entry, exit, pnl, "Manual paper close", System.currentTimeMillis(),
             p.openedAt, p.entry * p.qty, p.strategyEpoch,
-            p.fundingPnlUsdt, p.lastFundingSettledAtMs, p.nextFundingTimeMs
+            p.fundingPnlUsdt, p.lastFundingSettledAtMs, p.nextFundingTimeMs,
+            p.timeframeMinutes, p.estimatedMinutesToTarget
         )) + history
         positions = positions.filterNot { it.id == p.id }
         persist()
@@ -1662,7 +1669,7 @@ private fun SpledApp(engine: PaperEngine) {
                                 item { PremiumCard("OPEN POSITIONS", "Paper positions only") {
                                     if (engine.positions.isEmpty()) Text("No open simulated positions.", color = Muted, fontSize = 11.sp)
                                     engine.positions.forEach { p ->
-                                        Row(verticalAlignment = Alignment.CenterVertically) { Column(Modifier.weight(1f)) { Text("${p.symbol} · ${p.side}", color = Color.White, fontWeight = FontWeight.Bold); Text("Entry ${price(p.entry)} · Last ${price(p.lastPrice)}", color = Muted, fontSize = 10.sp) }; Text(inr(markPosition(p)), color = if (markPosition(p) >= 0) Green else Red) }
+                                        Row(verticalAlignment = Alignment.CenterVertically) { Column(Modifier.weight(1f)) { Text("${p.symbol} · ${p.side}", color = Color.White, fontWeight = FontWeight.Bold); Text("Entry ${price(p.entry)} · Last ${price(p.lastPrice)} · ${p.timeframeMinutes}m source · ETA ${"%.1f".format(p.estimatedMinutesToTarget)}m", color = Muted, fontSize = 10.sp) }; Text(inr(markPosition(p)), color = if (markPosition(p) >= 0) Green else Red) }
                                         Text("Notional ${usd(p.exposureInr)} · Funding ${usd(p.fundingPnlUsdt)} · Stop ${price(p.stop)} · Target ${price(p.target)} · Risk ${usd(p.riskInr)}", color = Muted, fontSize = 9.sp)
                                         TextButton(onClick = { engine.close(p) }) { Text("Close paper position", color = Gold) }
                                         HorizontalDivider(color = Panel2)
@@ -1670,7 +1677,7 @@ private fun SpledApp(engine: PaperEngine) {
                                 } }
                                 item { PremiumCard("TRADE HISTORY", "Completed virtual trades") {
                                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) { TextButton(onClick = { showHistory = !showHistory }) { Text(if (showHistory) "Hide history" else "Show history") }; TextButton(onClick = { engine.reset() }) { Text("Reset wallet") } }
-                                    if (showHistory) engine.history.take(50).forEach { t -> Row(Modifier.fillMaxWidth().padding(vertical = 5.dp), verticalAlignment = Alignment.CenterVertically) { Column(Modifier.weight(1f)) { Text("${t.symbol} · ${t.side}", color = Color.White, fontSize = 11.sp); Text(t.reason, color = Muted, fontSize = 9.sp) }; Text(inr(t.pnl), color = if (t.pnl >= 0) Green else Red, fontWeight = FontWeight.Bold) } }
+                                    if (showHistory) engine.history.take(50).forEach { t -> Row(Modifier.fillMaxWidth().padding(vertical = 5.dp), verticalAlignment = Alignment.CenterVertically) { Column(Modifier.weight(1f)) { Text("${t.symbol} · ${t.side}", color = Color.White, fontSize = 11.sp); Text("${t.timeframeMinutes}m source · ETA ${"%.1f".format(t.estimatedMinutesToTarget)}m · actual hold ${"%.1f".format(((t.closedAt-t.openedAt).coerceAtLeast(0L))/60_000.0)}m · ${t.reason}", color = Muted, fontSize = 9.sp) }; Text(inr(t.pnl), color = if (t.pnl >= 0) Green else Red, fontWeight = FontWeight.Bold) } }
                                 } }
                             }
                             3 -> {
@@ -1763,12 +1770,12 @@ private fun SignalPanel(signals: List<Signal>) {
             Column(Modifier.fillMaxWidth().padding(vertical = 10.dp), verticalArrangement = Arrangement.spacedBy(7.dp)) {
                 Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                     Column(Modifier.weight(1f)) {
-                        Text(signal.symbol, color = Color.White, fontWeight = FontWeight.Bold)
+                        Text("${signal.symbol} · ${signal.timeframeMinutes}m trigger", color = Color.White, fontWeight = FontWeight.Bold)
                         Text(signal.reason, color = Muted, fontSize = 9.sp, maxLines = 4)
                     }
                     Column(horizontalAlignment = Alignment.End) {
                         Text(signal.side, color = if (signal.side == "LONG") Green else Color(0xFFFF9C76), fontWeight = FontWeight.Bold)
-                        Text("CONFLUENCE ${signal.score.toInt()}/98", color = Gold, fontSize = 10.sp)
+                        Text("RANK ${"%.1f".format(signal.rankingScore)} · CONFLUENCE ${signal.score.toInt()}/98", color = Gold, fontSize = 10.sp)
                     }
                 }
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -1789,6 +1796,10 @@ private fun SignalPanel(signals: List<Signal>) {
                     Text("Estimated net after fees/slippage", color = Muted, fontSize = 9.sp)
                     Text("${"%.3f".format(signal.targetNetPct)}%", color = Green, fontSize = 10.sp, fontWeight = FontWeight.SemiBold)
                 }
+                Text(
+                    "Estimated target time ${"%.1f".format(signal.estimatedMinutesToTarget)} min · ${signal.speedLabel} · expected move ${"%.3f".format(signal.expectedMovePerMinutePct)}%/min",
+                    color = Gold, fontSize = 9.sp
+                )
                 Text(
                     "Mark ${price(signal.markPrice)} · funding ${"%.4f".format(signal.fundingRate * 100.0)}% · spread ${"%.3f".format(signal.spreadPct)}% · stop distance ${"%.2f".format(signal.stopPct)}%",
                     color = Muted, fontSize = 8.sp
