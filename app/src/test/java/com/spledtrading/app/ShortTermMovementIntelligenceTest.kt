@@ -4,28 +4,74 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class ShortTermMovementIntelligenceTest {
-    private fun trend(up:Boolean):List<OhlcCandle>{
-        var p=100.0
-        return (0 until 70).map{i->
-            val d=if(up){if(i%4==0)-0.03 else 0.065}else{if(i%4==0)0.03 else -0.065}
-            val o=p;p+=d
-            OhlcCandle(o,maxOf(o,p)+0.04,minOf(o,p)-0.04,p,if(i>=68)2200.0 else 1000.0)
+    private fun trend(up: Boolean, withTakerFlow: Boolean = false): List<OhlcCandle> {
+        var price = 100.0
+        return (0 until 70).map { i ->
+            val delta = if (up) {
+                if (i % 4 == 0) -0.03 else 0.065
+            } else {
+                if (i % 4 == 0) 0.03 else -0.065
+            }
+            val open = price
+            price += delta
+            val volume = if (i >= 68) 2_200.0 else 1_000.0
+            val takerBuy = if (!withTakerFlow) null else volume * if (up) 0.68 else 0.32
+            OhlcCandle(
+                open, maxOf(open, price) + 0.04, minOf(open, price) - 0.04,
+                price, volume, takerBuy
+            )
         }
     }
-    @Test fun usesThreeMinuteSourceBarsWithNoFixedForecastHorizon(){
-        assertEquals("3m",ShortTermMovementIntelligence.INPUT_INTERVAL)
-        val p=ShortTermMovementIntelligence.analyze(trend(true),0.02)
-        assertNotNull(p);assertEquals("LONG",p!!.side)
-        assertEquals(0.40,(p.target/p.entry-1.0)*100.0,1e-6)
+
+    @Test fun usesThreeMinuteBarsAndPreservesOriginalSevenVotes() {
+        assertEquals("3m", ShortTermMovementIntelligence.INPUT_INTERVAL)
+        val plan = ShortTermMovementIntelligence.analyze(trend(true), 0.02)
+        assertNotNull(plan)
+        assertEquals("LONG", plan!!.side)
+        assertTrue(plan.reason.contains("base votes"))
+        assertTrue(plan.reason.contains("RSI7"))
+        assertTrue(plan.reason.contains("ATR"))
+        assertTrue(plan.reason.contains("DMI ADX"))
+        assertTrue(plan.targetGrossPct >= ShortTermMovementIntelligence.MIN_GROSS_MOVE_PCT)
+        assertTrue(plan.targetGrossPct <= ShortTermMovementIntelligence.MAX_GROSS_TARGET_PCT)
+        assertEquals(
+            plan.targetGrossPct,
+            (plan.target / plan.entry - 1.0) * 100.0,
+            1e-6
+        )
     }
-    @Test fun shortMomentumCanQualify(){
-        val p=ShortTermMovementIntelligence.analyze(trend(false),0.02)
-        assertNotNull(p);assertEquals("SHORT",p!!.side)
-        assertEquals(0.40,(1.0-p.target/p.entry)*100.0,1e-6)
+
+    @Test fun shortMomentumCanQualifyWithAnalysisDerivedTarget() {
+        val plan = ShortTermMovementIntelligence.analyze(trend(false), 0.02)
+        assertNotNull(plan)
+        assertEquals("SHORT", plan!!.side)
+        assertTrue(plan.targetGrossPct in 0.40..0.70)
+        assertEquals(plan.targetGrossPct, (1.0 - plan.target / plan.entry) * 100.0, 1e-6)
     }
-    @Test fun flatMarketAndUntradeableSpreadDoNotCreateSignals(){
-        assertNull(ShortTermMovementIntelligence.analyze(trend(true),0.121))
-        val flat=List(50){OhlcCandle(100.0,100.01,99.99,100.0,1000.0)}
-        assertNull(ShortTermMovementIntelligence.analyze(flat,0.02))
+
+    @Test fun takerBuySellPressureIsReadFromKlineData() {
+        val long = ShortTermMovementIntelligence.analyze(trend(true, withTakerFlow = true), 0.02)
+        val short = ShortTermMovementIntelligence.analyze(trend(false, withTakerFlow = true), 0.02)
+        assertNotNull(long)
+        assertNotNull(short)
+        assertTrue(long!!.reason.contains("taker buy 68%"))
+        assertTrue(short!!.reason.contains("taker buy 32%"))
+    }
+
+    @Test fun flatMarketAndUntradeableSpreadDoNotCreateSignals() {
+        assertNull(ShortTermMovementIntelligence.analyze(trend(true), 0.121))
+        val flat = List(50) {
+            OhlcCandle(100.0, 100.01, 99.99, 100.0, 1_000.0)
+        }
+        assertNull(ShortTermMovementIntelligence.analyze(flat, 0.02))
+    }
+
+    @Test fun wrongDirectionIsNotRescuedByHighVolatility() {
+        val falling = trend(false).mapIndexed { i, candle ->
+            if (i == 69) candle.copy(takerBuyVolume = candle.volume * 0.95) else candle
+        }
+        val plan = ShortTermMovementIntelligence.analyze(falling, 0.02)
+        assertNotNull(plan)
+        assertEquals("SHORT", plan!!.side)
     }
 }
