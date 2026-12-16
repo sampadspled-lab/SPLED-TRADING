@@ -23,7 +23,14 @@ Android technical market-analysis and paper-trading app for Binance USDⓈ-M USD
 - 15m/1h trend, BOS/liquidity, taker flow, BTC relative strength, OI and book depth are ranking context. A final paper entry additionally requires a fresh executable quote, fresh mark/index/funding schedule, intact direction, structure and risk checks.
 - Advanced requests are bounded to four concurrent shortlisted candidates; 1-minute quick analysis is bounded to four concurrent requests over 100 candidates.
 
-## Multi-horizon ranking\n\n- Candidate ranking prioritises confluence quality, net reward/risk, expected net return and spread quality; estimated target speed provides a secondary efficiency boost. A weak fast setup cannot outrank a materially stronger setup solely because it is faster.\n- The ETA uses recent three-bar directional momentum and ATR scaled by the source timeframe, capped as a display estimate only. It is not a calibrated hit probability. No maximum holding-time exit is imposed; positions close on structural stop or net target.\n\n## Fixed entry, exits and fees
+## Multi-horizon ranking
+
+- Candidate ranking prioritises confluence quality, net reward/risk, expected net return and spread quality; estimated target speed provides a secondary efficiency boost. A weak fast setup cannot outrank a materially stronger setup solely because it is faster.
+- The ETA uses recent three-bar directional momentum and ATR scaled by the source timeframe, capped as a display estimate only. It is not a calibrated hit probability. No maximum holding-time exit is imposed; positions close on structural stop or net target.
+- Binance exchange time is sampled at the start of each scan. Forming-candle exclusion, signal freshness and funding settlement windows use the validated exchange-clock offset; a slow or implausible clock sample causes the scan to fail closed.
+- Advanced relative strength is compared on common Binance kline close timestamps. One-minute candidates use their own one-minute bars and matching BTC one-minute benchmark for structure, taker delta and relative strength; five-minute candidates use their matching five-minute bars.
+
+## Fixed entry, exits and fees
 
 - Each accepted signal shows one fixed executable entry using the appropriate bid/ask plus residual slippage. Paper positions use that same entry.
 - Structural room and measured movement capacity cap the gross target (maximum 1.20%); the engine solves the exit price for at least 0.40% net reward after the 0.075% round-trip fee and estimated slippage, with extension up to 0.70% net only when supported.
