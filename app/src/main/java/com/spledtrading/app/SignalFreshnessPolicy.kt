@@ -4,10 +4,18 @@ import kotlin.math.abs
 
 /** Freshness and live-price drift checks for the adaptive movement scanner. */
 internal object SignalFreshnessPolicy {
-    const val MAX_SIGNAL_AGE_MS=15L*60L*1000L
-    const val MAX_ENTRY_DRIFT_PCT=0.20
+    const val MAX_SIGNAL_AGE_MS=5L*60L*1000L
+    const val MAX_ENTRY_DRIFT_PCT=0.10
+    fun maxEntryDriftPctForTimeframe(timeframeMinutes:Int,targetGrossPct:Double):Double {
+        if(!targetGrossPct.isFinite()||targetGrossPct<=0.0)return MAX_ENTRY_DRIFT_PCT
+        val fraction=if(timeframeMinutes==1)0.30 else 0.38
+        val hardCap=if(timeframeMinutes==1)0.20 else 0.30
+        return (targetGrossPct*fraction).coerceIn(MAX_ENTRY_DRIFT_PCT,hardCap)
+    }
     fun isCandleClosed(closeTimeMs:Long,nowMs:Long,safetyLagMs:Long=500L)=closeTimeMs>0L&&closeTimeMs<nowMs-safetyLagMs
     fun isFresh(closeTimeMs:Long,nowMs:Long,maxAgeMs:Long=MAX_SIGNAL_AGE_MS)=closeTimeMs>0L&&closeTimeMs<=nowMs&&nowMs-closeTimeMs<=maxAgeMs
+    fun maxSignalAgeMsForTimeframe(timeframeMinutes:Int):Long = if(timeframeMinutes==1) 180_000L else MAX_SIGNAL_AGE_MS
+    fun isFreshForTimeframe(closeTimeMs:Long,nowMs:Long,timeframeMinutes:Int)=isFresh(closeTimeMs,nowMs,maxSignalAgeMsForTimeframe(timeframeMinutes))
     fun signalKey(symbol:String,closeTimeMs:Long):String?{
         val s=symbol.trim().uppercase();if(s.isBlank()||closeTimeMs<=0L)return null;return "$s|$closeTimeMs"
     }

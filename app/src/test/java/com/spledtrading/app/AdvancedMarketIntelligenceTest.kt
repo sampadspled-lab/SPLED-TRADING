@@ -29,10 +29,10 @@ class AdvancedMarketIntelligenceTest {
     @Test fun alignedHigherTimeframesFlowOiAndDepthImproveLongRanking() {
         val result = AdvancedMarketIntelligence.evaluate(
             side = "LONG",
-            threeMinuteBars = candles(up = true, takerBuyRatio = 0.72),
+            baseTimeframeBars = candles(up = true, takerBuyRatio = 0.72),
             fifteenMinuteBars = candles(up = true, takerBuyRatio = 0.68),
             oneHourBars = candles(up = true, takerBuyRatio = 0.65),
-            btcThreeMinuteBars = candles(up = false, takerBuyRatio = 0.30),
+            btcBaseTimeframeBars = candles(up = false, takerBuyRatio = 0.30),
             openInterestChangePct = 0.55,
             orderBook = OrderBookNotional(bidNotional = 30_000.0, askNotional = 10_000.0)
         )
@@ -48,10 +48,10 @@ class AdvancedMarketIntelligenceTest {
     @Test fun stronglyOpposingContextReducesRankingWithoutBecomingARejection() {
         val result = AdvancedMarketIntelligence.evaluate(
             side = "LONG",
-            threeMinuteBars = candles(up = false, takerBuyRatio = 0.25),
+            baseTimeframeBars = candles(up = false, takerBuyRatio = 0.25),
             fifteenMinuteBars = candles(up = false, takerBuyRatio = 0.30),
             oneHourBars = candles(up = false, takerBuyRatio = 0.32),
-            btcThreeMinuteBars = candles(up = true, takerBuyRatio = 0.70),
+            btcBaseTimeframeBars = candles(up = true, takerBuyRatio = 0.70),
             openInterestChangePct = 0.60,
             orderBook = OrderBookNotional(bidNotional = 10_000.0, askNotional = 30_000.0)
         )
@@ -64,14 +64,56 @@ class AdvancedMarketIntelligenceTest {
     @Test fun missingAdvancedFeedsStayNeutralAndDoNotBlockBaseSetup() {
         val result = AdvancedMarketIntelligence.evaluate(
             side = "SHORT",
-            threeMinuteBars = emptyList(),
+            baseTimeframeBars = emptyList(),
             fifteenMinuteBars = emptyList(),
             oneHourBars = emptyList(),
-            btcThreeMinuteBars = emptyList()
+            btcBaseTimeframeBars = emptyList()
         )
 
         assertEquals(0.0, result.scoreAdjustment, 1e-9)
-        assertTrue(result.summary.contains("base 3m setup retained"))
+        assertTrue(result.summary.contains("base setup retained"))
+    }
+
+    @Test fun relativeStrengthUsesOnlyMatchingCompletedCandleCloses() {
+        val coin = candles(up = true).mapIndexed { index, candle ->
+            candle.copy(closeTimeMs = (index + 1L) * 60_000L)
+        }
+        val staleBtc = candles(up = false).mapIndexed { index, candle ->
+            candle.copy(closeTimeMs = (index + 1L) * 300_000L + 30_000L)
+        }
+        val withoutBenchmark = AdvancedMarketIntelligence.evaluate(
+            side = "LONG",
+            baseTimeframeBars = coin,
+            fifteenMinuteBars = emptyList(),
+            oneHourBars = emptyList(),
+            btcBaseTimeframeBars = emptyList(),
+            baseTimeframeMinutes = 1,
+            btcBaseTimeframeMinutes = 1
+        )
+        val mismatchedCloseTimes = AdvancedMarketIntelligence.evaluate(
+            side = "LONG",
+            baseTimeframeBars = coin,
+            fifteenMinuteBars = emptyList(),
+            oneHourBars = emptyList(),
+            btcBaseTimeframeBars = staleBtc,
+            baseTimeframeMinutes = 1,
+            btcBaseTimeframeMinutes = 1
+        )
+        assertEquals(withoutBenchmark.scoreAdjustment, mismatchedCloseTimes.scoreAdjustment, 1e-9)
+        assertFalse(mismatchedCloseTimes.summary.contains("relative strength"))
+    }
+
+    @Test fun benchmarkTimeframeMismatchIsNeverUsedForRelativeStrength() {
+        val result = AdvancedMarketIntelligence.evaluate(
+            side = "LONG",
+            baseTimeframeBars = candles(up = true),
+            fifteenMinuteBars = emptyList(),
+            oneHourBars = emptyList(),
+            btcBaseTimeframeBars = candles(up = false),
+            baseTimeframeMinutes = 1,
+            btcBaseTimeframeMinutes = 5
+        )
+        assertFalse(result.summary.contains("relative strength"))
     }
 
     @Test fun contextPenaltyDoesNotReplaceOriginalBaseScore() {

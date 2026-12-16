@@ -12,11 +12,19 @@ class SignalFreshnessPolicyTest {
     }
     @Test fun sourceSignalHasBoundedFreshnessWindow(){
         val now=2_000_000L
-        assertEquals(15L*60L*1000L,SignalFreshnessPolicy.MAX_SIGNAL_AGE_MS)
-        assertTrue(SignalFreshnessPolicy.isFresh(now-14L*60L*1000L,now))
+        assertEquals(5L*60L*1000L,SignalFreshnessPolicy.MAX_SIGNAL_AGE_MS)
+        assertTrue(SignalFreshnessPolicy.isFresh(now-4L*60L*1000L,now))
         assertFalse(SignalFreshnessPolicy.isFresh(now-SignalFreshnessPolicy.MAX_SIGNAL_AGE_MS-1L,now))
         assertFalse(SignalFreshnessPolicy.isFresh(now+1L,now))
         assertFalse(SignalFreshnessPolicy.isFresh(0L,now))
+    }
+    @Test fun oneMinuteSignalsExpireFasterThanFiveMinuteSignals(){
+        val now=3_000_000L
+        assertEquals(180_000L,SignalFreshnessPolicy.maxSignalAgeMsForTimeframe(1))
+        assertTrue(SignalFreshnessPolicy.isFreshForTimeframe(now-60_000L,now,1))
+        assertTrue(SignalFreshnessPolicy.isFreshForTimeframe(now-180_000L,now,1))
+        assertFalse(SignalFreshnessPolicy.isFreshForTimeframe(now-180_001L,now,1))
+        assertTrue(SignalFreshnessPolicy.isFreshForTimeframe(now-4L*60L*1000L,now,5))
     }
     @Test fun signalKeyIsStablePerSymbolAndClosedCandle(){
         assertEquals("BTCUSDT|12345",SignalFreshnessPolicy.signalKey(" btcusdt ",12345L))
@@ -25,11 +33,22 @@ class SignalFreshnessPolicyTest {
         assertNull(SignalFreshnessPolicy.signalKey(" ",12345L))
     }
     @Test fun entryDriftRemainsBounded(){
-        assertTrue(SignalFreshnessPolicy.isEntryDriftAcceptable(100.0,100.19))
-        assertTrue(SignalFreshnessPolicy.isEntryDriftAcceptable(100.0,99.85))
-        assertFalse(SignalFreshnessPolicy.isEntryDriftAcceptable(100.0,100.21))
+        assertTrue(SignalFreshnessPolicy.isEntryDriftAcceptable(100.0,100.09))
+        assertTrue(SignalFreshnessPolicy.isEntryDriftAcceptable(100.0,99.95))
+        assertFalse(SignalFreshnessPolicy.isEntryDriftAcceptable(100.0,100.11))
         assertFalse(SignalFreshnessPolicy.isEntryDriftAcceptable(0.0,100.0))
     }
+    @Test fun allowedEntryDriftScalesWithTimeframeAndTargetSize() {
+        val oneMinuteLimit = SignalFreshnessPolicy.maxEntryDriftPctForTimeframe(1, 0.60)
+        val fiveMinuteLimit = SignalFreshnessPolicy.maxEntryDriftPctForTimeframe(5, 0.60)
+        assertTrue(oneMinuteLimit > SignalFreshnessPolicy.MAX_ENTRY_DRIFT_PCT)
+        assertTrue(fiveMinuteLimit > oneMinuteLimit)
+        assertTrue(SignalFreshnessPolicy.isEntryDriftAcceptable(100.0, 100.15, oneMinuteLimit))
+        assertFalse(SignalFreshnessPolicy.isEntryDriftAcceptable(100.0, 100.25, oneMinuteLimit))
+        assertTrue(SignalFreshnessPolicy.isEntryDriftAcceptable(100.0, 100.22, fiveMinuteLimit))
+        assertFalse(SignalFreshnessPolicy.isEntryDriftAcceptable(100.0, 100.35, fiveMinuteLimit))
+    }
+
     @Test fun priceMustRemainBetweenStopAndTarget(){
         assertTrue(SignalFreshnessPolicy.isPriceInsidePlan("LONG",100.0,99.0,101.0))
         assertFalse(SignalFreshnessPolicy.isPriceInsidePlan("LONG",98.9,99.0,101.0))
@@ -44,4 +63,10 @@ class SignalFreshnessPolicyTest {
         assertNull(SignalFreshnessPolicy.riskAmount(100.0,101.0,"LONG",1.0))
         assertNull(SignalFreshnessPolicy.riskAmount(100.0,99.0,"SHORT",1.0))
     }
+    @Test fun oneMinuteSignalAgeAllowsParallelFullUniverseScanButStillExpires() {
+        assertTrue(SignalFreshnessPolicy.isFreshForTimeframe(1_000L, 181_000L, 1))
+        assertFalse(SignalFreshnessPolicy.isFreshForTimeframe(1_000L, 181_001L, 1))
+        assertTrue(SignalFreshnessPolicy.isFreshForTimeframe(1_000L, 301_000L, 5))
+    }
+
 }

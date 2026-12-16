@@ -25,7 +25,7 @@ internal data class AdvancedContextAdjustment(
 )
 
 /**
- * Adds independent technical context to an already valid 3m setup.
+ * Adds independent technical context to an already valid base-timeframe setup.
  *
  * Higher timeframes, structure, taker-flow delta, OI and depth are deliberately
  * soft inputs. Missing or conflicting context changes ranking only; it does not
@@ -34,10 +34,12 @@ internal data class AdvancedContextAdjustment(
 internal object AdvancedMarketIntelligence {
     fun evaluate(
         side: String,
-        threeMinuteBars: List<OhlcCandle>,
+        baseTimeframeBars: List<OhlcCandle>,
         fifteenMinuteBars: List<OhlcCandle>,
         oneHourBars: List<OhlcCandle>,
-        btcThreeMinuteBars: List<OhlcCandle>,
+        btcBaseTimeframeBars: List<OhlcCandle>,
+        baseTimeframeMinutes: Int = 5,
+        btcBaseTimeframeMinutes: Int = baseTimeframeMinutes,
         openInterestChangePct: Double? = null,
         orderBook: OrderBookNotional? = null
     ): AdvancedContextAdjustment {
@@ -59,14 +61,14 @@ internal object AdvancedMarketIntelligence {
         applyFrame("15m", fifteenMinuteBars, 2.0)
         applyFrame("1h", oneHourBars, 1.0)
 
-        val structure = structureEvent(threeMinuteBars)
+        val structure = structureEvent(baseTimeframeBars)
         if (structure.direction != 0) {
             val aligned = structure.direction * direction > 0.0
             adjustment += if (aligned) 2.0 else -2.0
             notes += "${if (aligned) "supportive" else "opposing"} ${structure.label}"
         }
 
-        val cvd = listOf(5, 10, 20).map { window -> cvdDeltaRatio(threeMinuteBars, window) }
+        val cvd = listOf(5, 10, 20).map { window -> cvdDeltaRatio(baseTimeframeBars, window) }
         val availableCvd = cvd.filterNotNull()
         if (availableCvd.isNotEmpty()) {
             val alignedCount = availableCvd.count { it * direction >= 0.06 }
@@ -81,7 +83,8 @@ internal object AdvancedMarketIntelligence {
             notes += "taker delta " + availableCvd.joinToString("/") { "%+.2f".format(it) }
         }
 
-        val relativeStrength = relativeStrengthPct(threeMinuteBars, btcThreeMinuteBars)
+        val relativeStrength = if (baseTimeframeMinutes == btcBaseTimeframeMinutes)
+            relativeStrengthPct(baseTimeframeBars, btcBaseTimeframeBars) else null
         if (relativeStrength != null) {
             val signedStrength = relativeStrength * direction
             if (signedStrength >= 0.03) {
@@ -94,7 +97,7 @@ internal object AdvancedMarketIntelligence {
         }
 
         if (openInterestChangePct != null && openInterestChangePct.isFinite()) {
-            val signedMomentum = recentReturnPct(threeMinuteBars, 6)?.times(direction)
+            val signedMomentum = recentReturnPct(baseTimeframeBars, 6)?.times(direction)
             if (signedMomentum != null && abs(openInterestChangePct) >= 0.10) {
                 val points = when {
                     openInterestChangePct >= 0.10 && signedMomentum >= 0.03 -> 2.0
@@ -125,7 +128,7 @@ internal object AdvancedMarketIntelligence {
         }
 
         val summary = if (notes.isEmpty()) {
-            "advanced context n/a · base 3m setup retained"
+            "advanced context n/a · base setup retained"
         } else {
             "advanced: " + notes.joinToString(" · ")
         }
@@ -208,6 +211,27 @@ internal object AdvancedMarketIntelligence {
         coinBars: List<OhlcCandle>,
         btcBars: List<OhlcCandle>
     ): Double? {
+        val coinTimed = coinBars.filter { it.closeTimeMs > 0L }
+        val btcTimed = btcBars.filter { it.closeTimeMs > 0L }
+        if (coinTimed.isNotEmpty() || btcTimed.isNotEmpty()) {
+            val coinByClose = coinTimed.associateBy { it.closeTimeMs }
+            val btcByClose = btcTimed.associateBy { it.closeTimeMs }
+            val commonCloseTimes = coinByClose.keys.intersect(btcByClose.keys).sorted()
+            if (commonCloseTimes.size < 7) return null
+            val window = commonCloseTimes.takeLast(7)
+            val first = window.first()
+            val last = window.last()
+            val coinStart = coinByClose[first]?.close ?: return null
+            val coinEnd = coinByClose[last]?.close ?: return null
+            val btcStart = btcByClose[first]?.close ?: return null
+            val btcEnd = btcByClose[last]?.close ?: return null
+            if (listOf(coinStart, coinEnd, btcStart, btcEnd).any { !it.isFinite() || it <= 0.0 }) return null
+            val coinReturn = (coinEnd / coinStart - 1.0) * 100.0
+            val btcReturn = (btcEnd / btcStart - 1.0) * 100.0
+            return (coinReturn - btcReturn).takeIf { it.isFinite() }
+        }
+        // Synthetic unit-test bars have no exchange timestamps; keep a deterministic
+        // fallback for those fixtures only. Live Binance candles always carry closeTimeMs.
         val coin = recentReturnPct(coinBars, 6) ?: return null
         val btc = recentReturnPct(btcBars, 6) ?: return null
         return (coin - btc).takeIf { it.isFinite() }

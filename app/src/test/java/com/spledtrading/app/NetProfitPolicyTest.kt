@@ -4,6 +4,12 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class NetProfitPolicyTest {
+    @Test fun preferredNetTargetAndAbsoluteStructuralFloorAreDistinct() {
+        assertEquals(0.40, NetProfitPolicy.MIN_NET_PROFIT_PCT, 1e-9)
+        assertEquals(0.30, NetProfitPolicy.ABSOLUTE_MIN_NET_PROFIT_PCT, 1e-9)
+        assertTrue(NetProfitPolicy.ABSOLUTE_MIN_NET_PROFIT_PCT < NetProfitPolicy.MIN_NET_PROFIT_PCT)
+    }
+
     @Test fun longAndShortNetTargetsIncludeBothFeesAndExitSlippage() {
         val fee=NetProfitPolicy.FEE_PER_SIDE_RATE
         val slip=NetProfitPolicy.effectiveSlippageRate(0.04)!!
@@ -19,10 +25,11 @@ class NetProfitPolicyTest {
         }
     }
     @Test fun roundTripCostIncludesFeeBaseSlippageAndObservedSpread() {
-        assertEquals(0.255,NetProfitPolicy.estimatedRoundTripCostPct(0.08)!!,1e-9)
-        assertEquals(0.295,NetProfitPolicy.estimatedRoundTripCostPct(0.12)!!,1e-9)
-        assertNull(NetProfitPolicy.estimatedRoundTripCostPct(0.121))
+        assertEquals(0.33,NetProfitPolicy.estimatedRoundTripCostPct(0.08)!!,1e-9)
+        assertNull(NetProfitPolicy.estimatedRoundTripCostPct(0.12))
+        assertNull(NetProfitPolicy.estimatedRoundTripCostPct(0.081))
+        assertNull(NetProfitPolicy.effectiveSlippageRate(0.081))
         assertNull(NetProfitPolicy.effectiveSlippageRate(Double.NaN))
-        assertEquals(0.075,NetProfitPolicy.ROUND_TRIP_FEE_PCT,1e-12)
+        assertEquals(0.15,NetProfitPolicy.ROUND_TRIP_FEE_PCT,1e-12)
     }
 }

@@ -1,57 +1,77 @@
-# SPLED TRADING 2.9.10 — USDⓈ-M Futures
+# SPLED TRADING 2.9.16 — USDⓈ-M Futures
 
 Android technical market-analysis and paper-trading app for Binance USDⓈ-M USDT perpetual contracts.
 
 ## Source lineage and scope
 
-- Upgrade lineage starts exclusively from the 2.9.7 source on `upgrade/run-47839754978-next5m`, baseline commit `96adcac496fe98da7d18ec7d04dfaad4fe5100d5`.
-- 2.9.8 added soft 15m/1h, structure, flow, relative-strength, OI and order-book context.
-- 2.9.9 added version-scoped forward paper validation metrics.
-- 2.9.10 expires stale persisted ticker and mark-price data after five seconds; the strategy validation epoch remains continuous from the 2.9.9 strategy.
-- No 3.6.x, 3.7.x, or unrelated application source is mixed into this upgrade.
+- 2.9.16 is an audit update on the separate manual-trading evidence branch, based on the 2.9.13 signal engine.
+- The 2.9.16 strategy epoch is isolated from all prior paper history; older trades are not counted as evidence for this strategy.
+- No ML model is used. The scanner uses public Binance USDⓈ-M data only.
+- Live exchange account authentication and order placement are not implemented; REAL mode is read-only.
 - USDⓈ-M USDT perpetuals only. No ML. Public market data only.
 - Live exchange order placement remains disabled. The app provides analysis and paper trading for manual decision-making.
 
 ## Signal and market intelligence
 
-- Completed 3-minute technical engine scans up to 500 eligible contracts ranked by turnover and movement.
-- Original seven votes remain: EMA, RSI slope, momentum, MACD, relative volume, candle strength/breakout and VWAP.
+- The scanner analyses up to 500 eligible liquid USDT-M contracts on completed 5-minute bars and runs a separate 1-minute quick scan on the top 100 most active/liquid candidates. The 500-contract universe is ranked by normalized quote turnover, 24-hour range, recent movement and observed spread quality; liquidity and execution quality carry more weight than an outsized 24-hour pump.
+- 1-minute analysis starts as soon as each top-ranked symbol's completed 5-minute context is ready, in parallel with the remaining 5-minute universe scan. It no longer waits for all 500 5-minute requests. One-minute direction uses a 4/7 vote floor with a one-vote edge, but must still align with the completed 5-minute EMA8/EMA21 trend and pass the wrong-way, structural, cost and final executable checks. Five-minute direction uses 4/7 votes with a two-vote edge, but now additionally requires at least one independent aligned confirmation: DMI/ADX, taker-buy/sell pressure, or a volume-confirmed breakout. The 1-minute impulse floor adapts to ATR (minimum 0.04%).
+- Both horizons use the same structural stop, cost-aware target, live quote, spread, signal-age and net reward/risk checks. Duplicate same-symbol setups are reduced to the single highest-ranked executable opportunity.
+- Each signal displays an estimated time-to-target and ranking score. The ETA is a momentum/ATR heuristic, not a probability and not a time-based exit. The visible technical score is a confluence score, not a win probability; no calibrated hit-rate is currently available. Paper records store the estimate and actual holding time so later evidence can calibrate it.
+- Original seven votes remain: EMA, RSI slope, momentum, MACD, relative volume, candle strength/breakout and VWAP. Primary 5m direction requires a two-vote edge and at least one independent DMI/taker-flow/volume-breakout confirmation. Faster 1m direction allows 4/7 with a one-vote edge only because its candidate must also align with the completed 5m EMA trend and pass all remaining direction, structure, cost and live execution checks.
 - ATR, Wilder ADX/+DI/-DI, taker-buy volume, ATR expansion, structural swing room and wrong-way checks remain.
-- Up to 40 preliminary candidates receive 15-minute and 1-hour trend context, BOS/liquidity-sweep structure, 5/10/20-bar taker-flow delta, relative strength versus BTC, open-interest change snapshots and order-book depth imbalance.
-- Extra context adjusts ranking only. Missing feeds or conflicting context do not create new hard vetoes; executable-quote, freshness, structural-stop and risk safeguards remain.
-- Advanced requests are bounded to four concurrent shortlisted candidates.
+- Up to 12 preliminary candidates receive optional 15-minute and 1-hour trend context, BOS/liquidity-sweep structure, 5/10/20-bar taker-flow delta, relative strength versus BTC, open-interest change snapshots and order-book depth imbalance.
+- 15m/1h trend, BOS/liquidity, taker flow, BTC relative strength, OI and book depth are ranking context. A final paper entry additionally requires a fresh executable quote, fresh mark/index/funding schedule, intact direction, structure and risk checks.
+- The 5-minute universe scan is bounded to 12 concurrent requests and the parallel 1-minute scan to six concurrent requests over 100 candidates. Optional advanced-context requests remain bounded to four concurrent candidates with a 12-candidate shortlist.
+
+## Multi-horizon ranking
+
+- Candidate ranking prioritises confluence quality, net reward/risk, expected net return and spread quality; estimated target speed provides a secondary efficiency boost. A weak fast setup cannot outrank a materially stronger setup solely because it is faster.
+- The ETA uses recent three-bar directional momentum and ATR scaled by the source timeframe, capped as a display estimate only. It is not a calibrated hit probability. No maximum holding-time exit is imposed; positions close on structural stop or net target.
+- Binance exchange time is sampled at the start of each scan. Forming-candle exclusion, signal freshness and funding settlement windows use the validated exchange-clock offset; a slow or implausible clock sample causes the scan to fail closed.
+- Advanced relative strength is compared on common Binance kline close timestamps. One-minute candidates use their own one-minute bars and matching BTC one-minute benchmark for structure, taker delta and relative strength; five-minute candidates use their matching five-minute bars.
 
 ## Fixed entry, exits and fees
 
 - Each accepted signal shows one fixed executable entry using the appropriate bid/ask plus residual slippage. Paper positions use that same entry.
-- Target adapts to movement capacity and nearby opposing structure, within 0.40%–0.70% gross.
-- Structural invalidation determines the stop.
-- Complete round-trip fee is 0.075%; estimated execution slippage and spread are accounted separately.
+- Paper exit decisions use mark price: structural stop first, otherwise planned target touch closes the position. The recorded net P&L still includes all fees, slippage and reconciled funding, so a target touch is not automatically reported as a winning trade.
+- Structural room and measured movement capacity cap the gross target (maximum 1.20%). The preferred net reward is 0.40%; when nearby structure limits the move, the engine may publish a smaller target only if it remains at least 0.30% net after the 0.15% round-trip fee and estimated slippage. Extension up to 0.70% net is allowed only when supported.
+- Structural invalidation determines the stop. The final executable quote must still offer at least 1.30 net reward/risk.
+- Maximum quoted spread is 0.08%; signal age is capped at 180 seconds for 1m and 300 seconds for 5m. The relaxed 1m age is still bounded by live last/mark/quote drift, current price remaining between stop and target, direction-intact and fresh order-book checks. Entry drift is scaled by target and timeframe (hard cap 0.20% for 1m and 0.30% for 5m); current bid/ask, mark, target, structural stop and net R:R are rechecked before publishing.
+
+## Manual live position sizing preview
+
+- The Settings screen has a separate manual-live sizing preview for a ₹12,000 account, 5x maximum leverage, ₹250 per-trade stop-risk ceiling and ₹750 aggregate open-risk ceiling.
+- It sizes the top verified signal using its executable entry, structural stop, the 0.075% per-side fee and estimated stop-exit slippage. It deducts margin already in use and risk from existing manual Binance positions.
+- The user must enter a fresh USDT/INR conversion and current Binance open margin / aggregate stop risk. The preview does not connect to the account, place orders or use the $350,000 paper wallet.
+- Quantity is a raw estimate; always round down to the contract's Binance step size and verify current filters, mark price, available balance, liquidation and funding before manually placing an order.
 
 ## Forward paper validation
 
-- Closed trades retain opening timestamp and entry notional; realised net P&L includes configured fees and estimated slippage.
-- Validation metrics exclude legacy history and start from a dedicated 2.9.9 strategy epoch.
-- Portfolio displays closed-trade count, net win rate, average net return per trade, profit factor, closed-trade drawdown and separate LONG/SHORT results.
-- Drawdown uses closed trades only; open-position excursions are not included.
+- Open and closed paper records retain their entry-time funding schedule, settlement timestamps and funding cashflows. Realised/unrealised P&L includes entry/exit fees, estimated slippage and reconciled Binance funding settlements.
+- Validation metrics exclude legacy history and use a dedicated 2.9.16 parallel-1m/adaptive-net strategy epoch; pre-2.9.16 paper outcomes are excluded from this strategy's evidence.
+- The Markets screen shows a scan funnel from eligible contracts and 1m/5m bars analysed through raw plans, deduplicated setups, live executable setups and published signals. Exact rejection reasons are persisted for both manual and background Auto Paper scans. The portfolio shows separate 1m/5m performance, LONG/SHORT results, ETA versus actual holding time, mean ETA error, drawdown, open P&L and strategy-only net account P&L.
+- The paper evidence floor requires at least 100 closed trades in each of four cells (1m LONG, 1m SHORT, 5m LONG, 5m SHORT; at least 400 total), positive net expectancy in every cell, and a 95% Wilson lower bound above 50% in every cell. The 2.9.16 validation epoch is separate from 2.9.13/2.9.14/2.9.15 results. It also requires positive net expectancy, profit factor ≥1.10 in each horizon, overall profit factor ≥1.20, closed-trade drawdown ≤5%, positive strategy-only account P&L, and fully reconciled funding. The Wilson calculation assumes independent outcomes; clustered trades can overstate certainty. A pass is not live-trading approval.
+- Drawdown uses closed trades only; current total account P&L includes open P&L at the latest mark but is not an intratrade peak-to-trough drawdown series. USDT values are displayed using a 1:1 USD estimate.
 - These metrics are evidence for review, not an automatic real-trading approval.
 
 ## Readiness
 
-- Build success and synthetic tests do not prove live trading accuracy.
-- Real-money confidence still requires cost-aware out-of-sample walk-forward replay and forward paper results across multiple market regimes, including separate LONG/SHORT performance.
-- Until that evidence exists, treat this as an analysis and paper-trading system, not a real-trade-ready approval.
+- The mark-price WebSocket updates open paper positions while the foreground service is active. Per-position mark freshness is monitored and stale feeds trigger reconnect attempts.
+- The service is declared as a user-started `specialUse` foreground service, avoiding Android 15's six-hour `dataSync` limit. The ongoing notification must stay visible; force-stop and manufacturer battery controls can still interrupt it. Google Play release may require approval for this foreground-service subtype.
+- Funding cashflows are reconciled from Binance USDⓈ-M funding-rate history using the exchange settlement timestamp, funding rate and settlement mark price. History catch-up is paginated; duplicate settlements are ignored. A due but unconfirmed settlement blocks the paper-evidence indicator instead of silently treating funding as zero.
+- Build success and synthetic tests do not prove live trading accuracy. Even a passed paper evidence floor does not establish a calibrated win probability. Readiness still requires a clean, cost-aware chronological out-of-sample walk-forward replay across trending, ranging and high-volatility regimes; separate LONG/SHORT and 1m/5m metrics; intratrade peak-to-trough drawdown; realistic liquidation/depth/partial-fill treatment; and sustained background-feed testing.
+- Until those blockers are cleared, treat this as an analysis and paper-trading system, not a real-trade-ready approval.
 
 ## Validation
 
 GitHub Actions runs Android unit tests, assembles the debug APK, checks APK integrity and records SHA-256.
 
-## 2.9.4 adaptive short-term movement
+## Historical note — 2.9.4 adaptive short-term movement (superseded)
 
 - Removed the fixed five-minute signal horizon and five-minute confirmation gate.
 - Scans up to 500 ranked USDT-M perpetual contracts using one-minute technical bars as input only; the signal horizon is adaptive, not a fixed timer.
 - Looks for directional momentum, EMA alignment, RSI slope, MACD momentum, relative volume, candle strength and short-range breakout structure.
-- Requires technical capacity for at least 0.40% gross price movement; the displayed net estimate deducts the 0.075% round-trip fee and estimated slippage.
+- Requires technical capacity for at least 0.40% gross price movement; the displayed net estimate deducts the 0.15% round-trip fee and estimated slippage.
 - Signals are still rejected when executable spread, quote freshness, structural stop, or net reward/risk checks fail. No win-rate promise is made.
 
 
@@ -77,7 +97,7 @@ GitHub Actions runs Android unit tests, assembles the debug APK, checks APK inte
 - Refreshes executable book quotes after historical deep analysis, immediately before final candidate verification. This fixes the stale 10-second book-snapshot problem in long scans.
 - Allows a bounded five-minute signal-age window for the full-universe scan, but still requires fresh post-scan bid/ask, mark price, entry drift and live wrong-way checks.
 - Calibrates the short-term momentum gates and reward/risk floor to reduce false zero-signal outcomes without removing spread, structural stop, gross-move or direction protections.
-- Keeps the requested 0.40% minimum gross movement target and 0.075% complete round-trip fee model.
+- Keeps the requested 0.40% minimum gross movement target and 0.15% complete round-trip fee model.
 
 
 ## 2.9.6 — adaptive movement and signal-flow simplification
@@ -88,7 +108,7 @@ GitHub Actions runs Android unit tests, assembles the debug APK, checks APK inte
 - Verifies every preliminary candidate instead of only the top 20.
 - Futures mark/index data is optional when fresh last price and executable bid/ask are available. Live quote freshness and direction checks remain.
 - Removed the strict 1:1 net reward/risk veto that suppressed many 0.40% gross-target candidates. Structural stops and paper position-risk ceilings remain active.
-- Preserved the requested 0.40% gross move target and 0.075% complete round-trip fee model; spread is bounded at 0.12%.
+- Preserved the requested 0.40% gross move target and 0.15% complete round-trip fee model; spread is bounded at 0.12%.
 
 
 ## 2.9.7 — fixed entry and movement-aware exit intelligence
