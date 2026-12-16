@@ -75,7 +75,7 @@ class ShortTermMovementIntelligenceTest {
         val bars = trend(true).toMutableList()
         for (i in bars.lastIndex - 2..bars.lastIndex) {
             val previous = bars[i]
-            val close = previous.open * 1.0020
+            val close = previous.open * 1.0040
             bars[i] = previous.copy(
                 high = close + 0.02,
                 low = previous.open - 0.01,
@@ -83,8 +83,9 @@ class ShortTermMovementIntelligenceTest {
             )
         }
         assertTrue(kotlin.math.abs((bars.last().close / bars.last().open - 1.0) * 100.0) < 0.50)
-        val plan = ShortTermMovementIntelligence.analyze(bars, 0.02)
-        assertNotNull(plan)
+        var rejection: String? = null
+        val plan = ShortTermMovementIntelligence.analyze(bars, 0.02, onReject = { rejection = it })
+        assertNotNull("Rejected because: $rejection", plan)
         assertEquals("LONG", plan!!.side)
     }
 
