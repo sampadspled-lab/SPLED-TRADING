@@ -4,10 +4,12 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class NetProfitPolicyTest {
-    @Test fun preferredNetTargetAndAbsoluteStructuralFloorAreDistinct() {
+    @Test fun minimumNetTargetIsFourTenthsAndStretchTargetIsSevenTenths() {
         assertEquals(0.40, NetProfitPolicy.MIN_NET_PROFIT_PCT, 1e-9)
-        assertEquals(0.30, NetProfitPolicy.ABSOLUTE_MIN_NET_PROFIT_PCT, 1e-9)
-        assertTrue(NetProfitPolicy.ABSOLUTE_MIN_NET_PROFIT_PCT < NetProfitPolicy.MIN_NET_PROFIT_PCT)
+        assertEquals(0.40, NetProfitPolicy.ABSOLUTE_MIN_NET_PROFIT_PCT, 1e-9)
+        assertEquals(NetProfitPolicy.MIN_NET_PROFIT_PCT,
+            NetProfitPolicy.ABSOLUTE_MIN_NET_PROFIT_PCT, 1e-12)
+        assertEquals(0.70, NetProfitPolicy.STRETCH_NET_PROFIT_PCT, 1e-9)
     }
 
     @Test fun longAndShortNetTargetsIncludeBothFeesAndExitSlippage() {
