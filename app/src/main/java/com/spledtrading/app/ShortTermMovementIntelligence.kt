@@ -20,12 +20,13 @@ internal data class ShortTermMovementPlan(
 
 /**
  * Technical-only short-term movement intelligence.
- * Completed 3m bars are the data source, not a fixed forecast or holding-time horizon.
+ * Completed 5m bars are the data source, not a fixed forecast or holding-time horizon.
  */
 internal object ShortTermMovementIntelligence {
-    const val INPUT_INTERVAL = "3m"
+    const val INPUT_INTERVAL = "5m"
     const val MIN_GROSS_MOVE_PCT = 0.40
-    const val MAX_GROSS_TARGET_PCT = 0.70
+    const val MAX_GROSS_TARGET_PCT = 1.20
+    const val MIN_DIRECTIONAL_IMPULSE_PCT = 0.50
 
     private const val MIN_STOP_PCT = 0.05
     private const val MAX_STOP_PCT = 0.80
@@ -92,6 +93,10 @@ internal object ShortTermMovementIntelligence {
             else -> return null
         }
         val isLong = side == "LONG"
+        val directionalImpulsePct = (last.close / last.open - 1.0) * 100.0
+        if (!directionalImpulsePct.isFinite()) return null
+        if (isLong && directionalImpulsePct < MIN_DIRECTIONAL_IMPULSE_PCT) return null
+        if (!isLong && directionalImpulsePct > -MIN_DIRECTIONAL_IMPULSE_PCT) return null
         if (!WrongWayTradeGuard.assess(candles, side).accepted) return null
 
         // Additional, mostly-soft confirmations: trend strength, order-flow proxy and
@@ -121,29 +126,36 @@ internal object ShortTermMovementIntelligence {
         )
         if (!grossCapacity.isFinite() || grossCapacity < MIN_GROSS_MOVE_PCT) return null
 
-        // Faster movers earn a larger target, within the user's 0.40%-0.70% gross band.
-        val capacityTarget = (grossCapacity * 0.65)
-            .coerceIn(MIN_GROSS_MOVE_PCT, MAX_GROSS_TARGET_PCT)
+        // Estimate the furthest plausible gross move, then convert the selected net target
+        // back into a market price after both-side fees and estimated exit slippage.
+        val capacityTarget = min(grossCapacity * 0.65, MAX_GROSS_TARGET_PCT)
         val nearbyStructureRoom = nearestSwingRoomPct(candles, side, price)
-        // Respect nearby opposing swings, except when a high-volume breakout has directional
-        // DMI support. In that case the broken level becomes a breakout/retest reference.
         val breakoutHasPressure = breakoutConfirmed && dmiAligned &&
             (takerFlowAligned || relativeVolume >= 1.20)
         if (nearbyStructureRoom != null &&
             nearbyStructureRoom < MIN_GROSS_MOVE_PCT + 0.025 && !breakoutHasPressure
         ) return null
-        val structureLimitedTarget = if (nearbyStructureRoom != null &&
-            nearbyStructureRoom >= MIN_GROSS_MOVE_PCT + 0.025
-        ) nearbyStructureRoom - 0.025 else capacityTarget
-        val targetGrossPct = min(capacityTarget, structureLimitedTarget)
-        if (targetGrossPct + 1e-9 < MIN_GROSS_MOVE_PCT) return null
+        val structureLimitedTarget = if (nearbyStructureRoom != null)
+            nearbyStructureRoom - 0.025 else capacityTarget
+        val maxGrossTargetPct = min(capacityTarget, structureLimitedTarget)
+        if (!maxGrossTargetPct.isFinite() || maxGrossTargetPct < MIN_GROSS_MOVE_PCT) return null
 
-        val target = if (isLong) price * (1.0 + targetGrossPct / 100.0)
-            else price * (1.0 - targetGrossPct / 100.0)
-        val expectedNet = NetProfitPolicy.netReturnPct(
-            side, price, target, NetProfitPolicy.FEE_PER_SIDE_RATE, exitSlippage
+        val maxReachPrice = if (isLong) price * (1.0 + maxGrossTargetPct / 100.0)
+            else price * (1.0 - maxGrossTargetPct / 100.0)
+        val maxReachNetPct = NetProfitPolicy.netReturnPct(
+            side, price, maxReachPrice, NetProfitPolicy.FEE_PER_SIDE_RATE, exitSlippage
         ) ?: return null
-        if (expectedNet <= 0.0) return null
+        if (maxReachNetPct < NetProfitPolicy.MIN_NET_PROFIT_PCT) return null
+
+        // Keep the first protected net target at 0.40%; allow extension only when structure
+        // and the measured movement envelope support it, up to the 0.70% stretch target.
+        val expectedNet = min(NetProfitPolicy.STRETCH_NET_PROFIT_PCT, maxReachNetPct)
+        if (expectedNet < NetProfitPolicy.MIN_NET_PROFIT_PCT) return null
+        val target = NetProfitPolicy.marketPriceForNetTarget(
+            side, price, expectedNet, NetProfitPolicy.FEE_PER_SIDE_RATE, exitSlippage
+        ) ?: return null
+        val targetGrossPct = abs(target / price - 1.0) * 100.0
+        if (!targetGrossPct.isFinite() || targetGrossPct > maxGrossTargetPct + 1e-6) return null
 
         val stopBars = candles.takeLast(8)
         val structuralStop = if (isLong) {
@@ -169,7 +181,7 @@ internal object ShortTermMovementIntelligence {
         val flowText = takerBuyRatio?.let { " · taker buy %.0f%%".format(it * 100.0) }
             ?: " · taker flow n/a"
         val reason = "ATR %.3f%% · RSI7 %.1f (slope %+.2f) · EMA8/21 · MACD".format(atrPct, rsiNow, rsiSlope) +
-            " · base votes $baseVotes/7 · DMI ADX %.1f".format(dmi.adx) +
+            " · 5m impulse %+.2f%% · base votes $baseVotes/7 · DMI ADX %.1f".format(directionalImpulsePct, dmi.adx) +
             (if (dmiAligned) " aligned" else " neutral") +
             flowText +
             " · RVOL %.2fx".format(relativeVolume) +
