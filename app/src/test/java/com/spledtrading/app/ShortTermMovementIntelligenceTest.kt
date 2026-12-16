@@ -23,6 +23,15 @@ class ShortTermMovementIntelligenceTest {
         }
     }
 
+    @Test fun directionalVotePolicyRejectsWeakOrSplitConfluence() {
+        assertEquals("LONG", ShortTermMovementIntelligence.selectDirection(5, 3))
+        assertEquals("SHORT", ShortTermMovementIntelligence.selectDirection(2, 5))
+        assertNull(ShortTermMovementIntelligence.selectDirection(4, 2))
+        assertNull(ShortTermMovementIntelligence.selectDirection(5, 4))
+        assertNull(ShortTermMovementIntelligence.selectDirection(8, 1))
+        assertNull(ShortTermMovementIntelligence.selectDirection(-1, 6))
+    }
+
     @Test fun usesFiveMinuteBarsAndPreservesOriginalSevenVotes() {
         assertEquals("5m", ShortTermMovementIntelligence.INPUT_INTERVAL)
         val plan = ShortTermMovementIntelligence.analyze(trend(true), 0.02)
