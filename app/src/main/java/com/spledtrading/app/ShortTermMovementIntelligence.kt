@@ -15,6 +15,9 @@ internal data class ShortTermMovementPlan(
     val expectedGrossMovePct: Double,
     val expectedNetPct: Double,
     val spreadPct: Double,
+    val expectedMovePerMinutePct: Double,
+    val estimatedMinutesToTarget: Double,
+    val speedLabel: String,
     val reason: String
 )
 
@@ -32,7 +35,8 @@ internal object ShortTermMovementIntelligence {
     private const val MAX_STOP_PCT = 0.80
     private const val MIN_DIRECTIONAL_VOTES = 4
 
-    fun analyze(candles: List<OhlcCandle>, spreadPct: Double): ShortTermMovementPlan? {
+    fun analyze(candles: List<OhlcCandle>, spreadPct: Double, timeframeMinutes: Int = 5): ShortTermMovementPlan? {
+        if (timeframeMinutes != 1 && timeframeMinutes != 5) return null
         if (candles.size < 30 || !candles.all(::validCandle)) return null
         val exitSlippage = NetProfitPolicy.effectiveSlippageRate(spreadPct) ?: return null
 
@@ -95,8 +99,10 @@ internal object ShortTermMovementIntelligence {
         val isLong = side == "LONG"
         val directionalImpulsePct = (last.close / last.open - 1.0) * 100.0
         if (!directionalImpulsePct.isFinite()) return null
-        if (isLong && directionalImpulsePct < MIN_DIRECTIONAL_IMPULSE_PCT) return null
-        if (!isLong && directionalImpulsePct > -MIN_DIRECTIONAL_IMPULSE_PCT) return null
+        val requiredImpulsePct = if (timeframeMinutes == 1) max(0.08, atrPct * 0.35)
+            else MIN_DIRECTIONAL_IMPULSE_PCT
+        if (isLong && directionalImpulsePct < requiredImpulsePct) return null
+        if (!isLong && directionalImpulsePct > -requiredImpulsePct) return null
         if (!WrongWayTradeGuard.assess(candles, side).accepted) return null
 
         // Additional, mostly-soft confirmations: trend strength, order-flow proxy and
@@ -156,6 +162,9 @@ internal object ShortTermMovementIntelligence {
         ) ?: return null
         val targetGrossPct = abs(target / price - 1.0) * 100.0
         if (!targetGrossPct.isFinite() || targetGrossPct > maxGrossTargetPct + 1e-6) return null
+        val timeEstimate = OpportunityRankingPolicy.estimateTimeToTarget(
+            targetGrossPct, atrPct, momentumPct, timeframeMinutes
+        ) ?: return null
 
         val stopBars = candles.takeLast(4)
         val structuralStop = if (isLong) {
@@ -181,13 +190,13 @@ internal object ShortTermMovementIntelligence {
         val flowText = takerBuyRatio?.let { " · taker buy %.0f%%".format(it * 100.0) }
             ?: " · taker flow n/a"
         val reason = "ATR %.3f%% · RSI7 %.1f (slope %+.2f) · EMA8/21 · MACD".format(atrPct, rsiNow, rsiSlope) +
-            " · 5m impulse %+.2f%% · base votes $baseVotes/7 · DMI ADX %.1f".format(directionalImpulsePct, dmi.adx) +
+            " · ${timeframeMinutes}m impulse %+.2f%% · base votes $baseVotes/7 · DMI ADX %.1f".format(directionalImpulsePct, dmi.adx) +
             (if (dmiAligned) " aligned" else " neutral") +
             flowText +
             " · RVOL %.2fx".format(relativeVolume) +
             " · ATR expansion %.2fx".format(recentAtrExpansion) +
             " · estimated movement capacity %.2f%%".format(grossCapacity) +
-            " · target %.2f%% gross / %.3f%% net".format(targetGrossPct, expectedNet)
+            " · target %.2f%% gross / %.3f%% net · estimated target time %.1f min".format(targetGrossPct, expectedNet, timeEstimate.estimatedMinutesToTarget)
 
         return ShortTermMovementPlan(
             side = side,
@@ -200,6 +209,9 @@ internal object ShortTermMovementIntelligence {
             expectedGrossMovePct = grossCapacity,
             expectedNetPct = expectedNet,
             spreadPct = spreadPct,
+            expectedMovePerMinutePct = timeEstimate.expectedMovePerMinutePct,
+            estimatedMinutesToTarget = timeEstimate.estimatedMinutesToTarget,
+            speedLabel = timeEstimate.speedLabel,
             reason = reason
         )
     }
