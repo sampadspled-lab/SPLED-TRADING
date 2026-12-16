@@ -62,4 +62,10 @@ class SignalFreshnessPolicyTest {
         assertNull(SignalFreshnessPolicy.riskAmount(100.0,101.0,"LONG",1.0))
         assertNull(SignalFreshnessPolicy.riskAmount(100.0,99.0,"SHORT",1.0))
     }
+    @Test fun oneMinuteSignalAgeAllowsParallelFullUniverseScanButStillExpires() {
+        assertTrue(SignalFreshnessPolicy.isFreshForTimeframe(1_000L, 181_000L, 1))
+        assertFalse(SignalFreshnessPolicy.isFreshForTimeframe(1_000L, 181_001L, 1))
+        assertTrue(SignalFreshnessPolicy.isFreshForTimeframe(1_000L, 301_000L, 5))
+    }
+
 }
