@@ -603,9 +603,9 @@ private object BinancePublic {
             val actualNetAtTarget = NetProfitPolicy.netReturnPct(
                 signal.side, entryFill, target, NetProfitPolicy.FEE_PER_SIDE_RATE, exitSlipRate
             ) ?: continue
-            if (actualNetAtTarget <= 0.0) {
-                rejectionReasons["Gross target does not cover estimated costs"] =
-                    (rejectionReasons["Gross target does not cover estimated costs"] ?: 0) + 1
+            if (actualNetAtTarget + 1e-9 < NetProfitPolicy.MIN_NET_PROFIT_PCT) {
+                rejectionReasons["Net target below 0.40% after estimated costs"] =
+                    (rejectionReasons["Net target below 0.40% after estimated costs"] ?: 0) + 1
                 continue
             }
             val stopPct = abs(entryFill - signal.stop) / entryFill * 100.0
@@ -617,12 +617,13 @@ private object BinancePublic {
             val stopFeePct = (NetProfitPolicy.FEE_PER_SIDE_RATE +
                 (stopExitFill / entryFill) * NetProfitPolicy.FEE_PER_SIDE_RATE) * 100.0
             val netStopRiskPct = grossStopLossPct + stopFeePct
+            val netRewardRisk = actualNetAtTarget / netStopRiskPct
             val finalPriceInsidePlan =
                 SignalFreshnessPolicy.isPriceInsidePlan(signal.side, live, signal.stop, target) &&
                     SignalFreshnessPolicy.isPriceInsidePlan(signal.side, mark, signal.stop, target)
-            // Drop the strict 1:1 net R/R veto; structural stops and paper risk ceilings remain.
             if (!stopOnCorrectSide || !stopPct.isFinite() || stopPct !in 0.05..0.80 ||
                 !netStopRiskPct.isFinite() || netStopRiskPct <= 0.0 || netStopRiskPct > 1.00 ||
+                !netRewardRisk.isFinite() || netRewardRisk < 1.30 ||
                 !finalPriceInsidePlan) {
                 rejectionReasons["Live structural stop or target invalid"] =
                     (rejectionReasons["Live structural stop or target invalid"] ?: 0) + 1
