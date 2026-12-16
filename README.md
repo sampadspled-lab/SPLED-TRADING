@@ -41,8 +41,8 @@ Android technical market-analysis and paper-trading app for Binance USDⓈ-M USD
 
 - Open and closed paper records retain their entry-time funding schedule, settlement timestamps and funding cashflows. Realised/unrealised P&L includes entry/exit fees, estimated slippage and reconciled Binance funding settlements.
 - Validation metrics exclude legacy history and use a dedicated 2.9.12 multi-horizon strategy ID.
-- The portfolio displays closed-trade count, net win rate, average net return, profit factor, closed-trade drawdown, separate LONG/SHORT results, open P&L and total account P&L. Open positions show source timeframe and ETA; trade history compares estimated target time with actual holding time.
-- Its evidence indicator requires at least 100 closed trades, at least 30 trades per side, profit factor ≥1.20, positive average net return and closed-trade drawdown ≤5%. A pass is not live-trading approval.
+- The portfolio displays total and separate 1m/5m closed-trade counts, win rate, average net return, profit factor, LONG/SHORT results, ETA versus actual holding time, mean ETA error, closed-trade drawdown, open P&L and strategy-only net account P&L.
+- The evidence indicator requires at least 100 closed trades, at least 30 trades per side, at least 20 trades in each horizon with at least 5 LONG and 5 SHORT in each, positive net expectancy and profit factor ≥1.10 within each horizon, overall profit factor ≥1.20, closed-trade drawdown ≤5% and positive strategy-only account P&L. A pass is not live-trading approval.
 - Drawdown uses closed trades only; current total account P&L includes open P&L at the latest mark but is not an intratrade peak-to-trough drawdown series. USDT values are displayed using a 1:1 USD estimate.
 - These metrics are evidence for review, not an automatic real-trading approval.
 
