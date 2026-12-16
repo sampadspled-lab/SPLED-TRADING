@@ -62,6 +62,7 @@ jobs:
           test -s app/src/main/java/com/spledtrading/app/BinanceServerClock.kt
           test -s app/src/main/java/com/spledtrading/app/ContractUniverseRankingPolicy.kt
           test -s app/src/main/java/com/spledtrading/app/PaperExitDecisionPolicy.kt
+          test -s app/src/main/java/com/spledtrading/app/RealisedPnlLedgerPolicy.kt
           test -s app/src/test/java/com/spledtrading/app/ShortTermMovementIntelligenceTest.kt
           test -s app/src/test/java/com/spledtrading/app/NetProfitPolicyTest.kt
           test -s app/src/test/java/com/spledtrading/app/SignalFreshnessPolicyTest.kt
@@ -71,6 +72,7 @@ jobs:
           test -s app/src/test/java/com/spledtrading/app/BinanceServerClockTest.kt
           test -s app/src/test/java/com/spledtrading/app/ContractUniverseRankingPolicyTest.kt
           test -s app/src/test/java/com/spledtrading/app/PaperExitDecisionPolicyTest.kt
+          test -s app/src/test/java/com/spledtrading/app/RealisedPnlLedgerPolicyTest.kt
           grep -Fq 'INPUT_INTERVAL = "5m"' app/src/main/java/com/spledtrading/app/ShortTermMovementIntelligence.kt
           grep -Fq 'MIN_DIRECTIONAL_IMPULSE_PCT = 0.50' app/src/main/java/com/spledtrading/app/ShortTermMovementIntelligence.kt
           grep -Fq 'interval=${ShortTermMovementIntelligence.INPUT_INTERVAL}' app/src/main/java/com/spledtrading/app/MainActivity.kt
@@ -88,6 +90,11 @@ jobs:
           grep -q 'oneMinuteEvidence' app/src/main/java/com/spledtrading/app/MainActivity.kt
           grep -q 'fiveMinuteEvidence' app/src/main/java/com/spledtrading/app/MainActivity.kt
           grep -q 'PaperExitDecisionPolicy.decide' app/src/main/java/com/spledtrading/app/MainActivity.kt
+          grep -Fq 'getLong("forward_validation_started_at_2912_multihorizon", 0L)' app/src/main/java/com/spledtrading/app/MainActivity.kt
+          grep -Fq 'putLong("forward_validation_started_at_2912_multihorizon", it)' app/src/main/java/com/spledtrading/app/MainActivity.kt
+          grep -Fq 'cumulative_realised_usdt' app/src/main/java/com/spledtrading/app/MainActivity.kt
+          grep -q 'RealisedPnlLedgerPolicy.addClosedTrades' app/src/main/java/com/spledtrading/app/MainActivity.kt
+          if grep -q 'forward_validation_started_at_2911_next5m' app/src/main/java/com/spledtrading/app/MainActivity.kt; then echo 'Stale 2.9.11 validation epoch write detected'; exit 1; fi
           grep -q 'estimatedMinutesToTarget' app/src/main/java/com/spledtrading/app/MainActivity.kt
           grep -q 'rankingScore' app/src/main/java/com/spledtrading/app/MainActivity.kt
           grep -q 'MIN_GROSS_MOVE_PCT = 0.40' app/src/main/java/com/spledtrading/app/ShortTermMovementIntelligence.kt
