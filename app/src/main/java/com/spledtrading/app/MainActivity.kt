@@ -852,7 +852,7 @@ private object BinancePublic {
             }
             if (actualNetAtTarget + 1e-9 < NetProfitPolicy.ABSOLUTE_MIN_NET_PROFIT_PCT) {
                 rejectionReasons["Live execution · net target below 0.30% after current costs"] =
-                    (rejectionReasons["Live execution · net target below 0.40% after current costs"] ?: 0) + 1
+                    (rejectionReasons["Live execution · net target below 0.30% after current costs"] ?: 0) + 1
                 continue
             }
             val stopPct = abs(entryFill - signal.stop) / entryFill * 100.0
@@ -1009,9 +1009,9 @@ private class PaperEngine private constructor(context: Context) {
 
     private val prefs = context.applicationContext.getSharedPreferences("spled_paper_v1", Context.MODE_PRIVATE)
     private var realisedLedger: RealisedPnlLedger = loadRealisedLedger()
-    private val validationStartedAtMs: Long = prefs.getLong("forward_validation_started_at_2915_high_confluence", 0L)
+    private val validationStartedAtMs: Long = prefs.getLong("forward_validation_started_at_2916_parallel_1m", 0L)
         .takeIf { it > 0L } ?: System.currentTimeMillis().also {
-            prefs.edit().putLong("forward_validation_started_at_2915_high_confluence", it).apply()
+            prefs.edit().putLong("forward_validation_started_at_2916_parallel_1m", it).apply()
         }
 
     fun forwardValidationStats(): ForwardValidationStats =
@@ -1924,7 +1924,7 @@ private fun SpledApp(engine: PaperEngine) {
                                             MetricCard("Closed-trade DD", validation.closedTradeDrawdownPct?.let { "%.2f%%".format(it) } ?: "—", Modifier.weight(1f))
                                         }
                                         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                            MetricCard("2.9.15 net P&L", usd(netAccountPnl), Modifier.weight(1f), netAccountPnl >= 0.0)
+                                            MetricCard("2.9.16 net P&L", usd(netAccountPnl), Modifier.weight(1f), netAccountPnl >= 0.0)
                                             MetricCard("Open positions", "${engine.positions.size}/$MAX_OPEN_POSITIONS", Modifier.weight(1f))
                                         }
                                         Text("LONG ${validation.long.trades}/30 · ${validation.long.winRatePct?.let { "%.1f%%".format(it) } ?: "n/a"} wins    SHORT ${validation.short.trades}/30 · ${validation.short.winRatePct?.let { "%.1f%%".format(it) } ?: "n/a"} wins", color = Muted, fontSize = 10.sp)
@@ -1978,7 +1978,7 @@ private fun SpledApp(engine: PaperEngine) {
                                     Text("Base direction uses completed 5-minute bars. 15m/1h trend, BOS/liquidity sweeps, taker-flow, BTC relative strength, OI and order-book depth refine ranking softly.", color = Green, fontSize = 12.sp)
                                     Text("EMA 8/21 · RSI7 slope · MACD · RVOL · VWAP · ATR/ADX/DMI · candle structure · live bid/ask and wrong-way checks.", color = Muted, fontSize = 10.sp)
                                     Spacer(Modifier.height(8.dp))
-                                    Text("5m uses ATR-scaled impulse plus confirmed three-bar continuation; 1m triggers must align with the completed 5m trend. The technical score is not a calibrated win probability. Targets require at least 0.40% net after configured fees and estimated slippage; structure and wrong-way checks remain active.", color = Color(0xFFFFD58A), fontSize = 10.sp)
+                                    Text("5m uses ATR-scaled impulse plus confirmed three-bar continuation; 1m triggers must align with the completed 5m trend. The technical score is not a calibrated win probability. Targets prefer 0.40% net; a structurally limited setup may use the 0.30% absolute net floor after configured fees and estimated slippage. Structure, 1.30 net R:R and wrong-way checks remain active.", color = Color(0xFFFFD58A), fontSize = 10.sp)
                                 } }
                                 item { SignalPanel(signals) }
                             }
