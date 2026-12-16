@@ -907,7 +907,7 @@ private class PaperEngine private constructor(context: Context) {
     private val prefs = context.applicationContext.getSharedPreferences("spled_paper_v1", Context.MODE_PRIVATE)
     private val validationStartedAtMs: Long = prefs.getLong("forward_validation_started_at_2912_multihorizon", 0L)
         .takeIf { it > 0L } ?: System.currentTimeMillis().also {
-            prefs.edit().putLong("forward_validation_started_at_2911_next5m", it).apply()
+            prefs.edit().putLong("forward_validation_started_at_2912_multihorizon", it).apply()
         }
 
     fun forwardValidationStats(): ForwardValidationStats =
