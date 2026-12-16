@@ -905,6 +905,7 @@ private class PaperEngine private constructor(context: Context) {
     }
 
     private val prefs = context.applicationContext.getSharedPreferences("spled_paper_v1", Context.MODE_PRIVATE)
+    private var realisedLedger: RealisedPnlLedger = loadRealisedLedger()
     private val validationStartedAtMs: Long = prefs.getLong("forward_validation_started_at_2912_multihorizon", 0L)
         .takeIf { it > 0L } ?: System.currentTimeMillis().also {
             prefs.edit().putLong("forward_validation_started_at_2912_multihorizon", it).apply()
@@ -922,6 +923,19 @@ private class PaperEngine private constructor(context: Context) {
         private set
     var tradesToday by mutableIntStateOf(prefs.getInt("tradesToday", 0))
         private set
+
+    private fun loadRealisedLedger(): RealisedPnlLedger {
+        val historyFallback = loadHistory()
+        val total = prefs.getString("cumulative_realised_usdt", null)?.toDoubleOrNull()
+            ?.takeIf { it.isFinite() } ?: historyFallback.sumOf { it.pnl }
+        val savedEpoch = prefs.getString("strategy_realised_epoch", "") ?: ""
+        val strategyTotal = if (savedEpoch == StrategyEpoch.ID) {
+            prefs.getString("strategy_realised_pnl_usdt", null)?.toDoubleOrNull()
+                ?.takeIf { it.isFinite() }
+        } else null
+        val strategyFallback = historyFallback.filter { it.strategyEpoch == StrategyEpoch.ID }.sumOf { it.pnl }
+        return RealisedPnlLedger(total, strategyTotal ?: strategyFallback)
+    }
 
     private fun loadPositions(): List<PaperPosition> = runCatching {
         val a = JSONArray(prefs.getString("positions", "[]"))
@@ -953,6 +967,7 @@ private class PaperEngine private constructor(context: Context) {
         positions = loadPositions()
         history = loadHistory()
         tradesToday = prefs.getInt("tradesToday", 0)
+        realisedLedger = loadRealisedLedger()
     }
 
     private fun persist() {
@@ -974,6 +989,9 @@ private class PaperEngine private constructor(context: Context) {
             .put("timeframeMinutes",x.timeframeMinutes).put("estimatedMinutesToTarget",x.estimatedMinutesToTarget)) }
         prefs.edit().putString("positions",p.toString()).putString("history",h.toString())
             .putInt("tradesToday",tradesToday)
+            .putString("cumulative_realised_usdt", realisedLedger.totalRealisedUsdt.toString())
+            .putString("strategy_realised_epoch", StrategyEpoch.ID)
+            .putString("strategy_realised_pnl_usdt", realisedLedger.currentStrategyRealisedUsdt.toString())
             .putString("processed_signal_keys", processedSignalKeys.toList().takeLast(2_000).joinToString("\n"))
             .apply()
     }
@@ -1031,6 +1049,8 @@ private class PaperEngine private constructor(context: Context) {
                 fundingPnlUsdt = p.fundingPnlUsdt + delta
             )
         }
+        var closedFundingDeltaTotal = 0.0
+        var closedFundingDeltaStrategy = 0.0
         history = history.map { t ->
             if (t.symbol != symbol) return@map t
             var delta = 0.0
@@ -1043,13 +1063,20 @@ private class PaperEngine private constructor(context: Context) {
                     if (cashflow != null) { delta += cashflow; lastApplied = event.fundingTimeMs; applied++ }
                 }
             }
-            if (lastApplied == t.lastFundingSettledAtMs) t else t.copy(
-                nextFundingTimeMs = maxOf(t.nextFundingTimeMs, latestNextFundingTimeMs),
-                lastFundingSettledAtMs = lastApplied,
-                fundingPnlUsdt = t.fundingPnlUsdt + delta,
-                pnl = t.pnl + delta
-            )
+            if (lastApplied == t.lastFundingSettledAtMs) t else {
+                closedFundingDeltaTotal += delta
+                if (t.strategyEpoch == StrategyEpoch.ID) closedFundingDeltaStrategy += delta
+                t.copy(
+                    nextFundingTimeMs = maxOf(t.nextFundingTimeMs, latestNextFundingTimeMs),
+                    lastFundingSettledAtMs = lastApplied,
+                    fundingPnlUsdt = t.fundingPnlUsdt + delta,
+                    pnl = t.pnl + delta
+                )
+            }
         }
+        realisedLedger = RealisedPnlLedgerPolicy.addClosedFunding(
+            realisedLedger, closedFundingDeltaTotal, closedFundingDeltaStrategy
+        )
         persist()
         return applied
     }
@@ -1149,7 +1176,12 @@ private class PaperEngine private constructor(context: Context) {
                 survivors.add(updated)
             }
         }
-        if (closed.isNotEmpty()) history = (closed.reversed() + history).take(300)
+        if (closed.isNotEmpty()) {
+            realisedLedger = RealisedPnlLedgerPolicy.addClosedTrades(
+                realisedLedger, closed, StrategyEpoch.ID
+            )
+            history = (closed.reversed() + history).take(300)
+        }
         positions = survivors
     }
 
@@ -1157,19 +1189,23 @@ private class PaperEngine private constructor(context: Context) {
         val exit = if (p.side == "LONG") p.lastPrice * (1.0 - p.slipRate)
             else p.lastPrice * (1.0 + p.slipRate)
         val pnl = mark(p)
-        history = listOf(ClosedTrade(
+        val closedTrade = ClosedTrade(
             p.symbol, p.side, p.entry, exit, pnl, "Manual paper close", System.currentTimeMillis(),
             p.openedAt, p.entry * p.qty, p.strategyEpoch,
             p.fundingPnlUsdt, p.lastFundingSettledAtMs, p.nextFundingTimeMs,
             p.timeframeMinutes, p.estimatedMinutesToTarget
-        )) + history
+        )
+        realisedLedger = RealisedPnlLedgerPolicy.addClosedTrades(
+            realisedLedger, listOf(closedTrade), StrategyEpoch.ID
+        )
+        history = (listOf(closedTrade) + history).take(300)
         positions = positions.filterNot { it.id == p.id }
         persist()
     }
     fun unrealised(): Double = positions.sumOf { mark(it) }
-    fun realised(): Double = history.sumOf { it.pnl }
+    fun realised(): Double = realisedLedger.totalRealisedUsdt
     fun currentStrategyNetPnl(): Double =
-        history.filter { it.strategyEpoch == StrategyEpoch.ID }.sumOf { it.pnl } +
+        realisedLedger.currentStrategyRealisedUsdt +
             positions.filter { it.strategyEpoch == StrategyEpoch.ID }.sumOf { mark(it) }
     fun dailyPnl(): Double {
         val calendar = java.util.Calendar.getInstance()
@@ -1183,7 +1219,7 @@ private class PaperEngine private constructor(context: Context) {
         return closedToday + openedTodayUnrealised
     }
     fun openRisk(): Double = positions.sumOf { it.riskUsdt }
-    @Synchronized fun reset() { positions = emptyList(); history = emptyList(); tradesToday = 0; processedSignalKeys.clear(); persist() }
+    @Synchronized fun reset() { positions = emptyList(); history = emptyList(); tradesToday = 0; realisedLedger = RealisedPnlLedger(); processedSignalKeys.clear(); persist() }
 }
 
 /** Real Android foreground worker for VIRTUAL paper trading. No exchange orders or credentials. */
