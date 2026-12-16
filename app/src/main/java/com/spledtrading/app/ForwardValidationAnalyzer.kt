@@ -48,9 +48,9 @@ internal data class ForwardValidationStats(
  * Legacy history and trades without entry-time/notional metadata are intentionally excluded.
  */
 internal object StrategyEpoch {
-    const val ID = "spled-2.9.15-high-confluence-net-v1"
+    const val ID = "spled-2.9.16-parallel-1m-adaptive-net-v1"
     const val LEGACY_ID = "legacy-unversioned"
-    const val LABEL = "2.9.15 HIGH-CONFLUENCE NET"
+    const val LABEL = "2.9.16 PARALLEL 1M NET"
 }
 
 internal object ForwardValidationAnalyzer {
