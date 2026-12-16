@@ -1284,6 +1284,10 @@ private fun SignalPanel(signals: List<Signal>) {
                     Text("${"%.3f".format(signal.targetNetPct)}%", color = Green, fontSize = 10.sp, fontWeight = FontWeight.SemiBold)
                 }
                 Text(
+                    "Mark ${price(signal.markPrice)} · funding ${"%.4f".format(signal.fundingRate * 100.0)}% · spread ${"%.3f".format(signal.spreadPct)}% · stop distance ${"%.2f".format(signal.stopPct)}%",
+                    color = Muted, fontSize = 8.sp
+                )
+                Text(
                     "Entry is the verified executable quote. No alternate dip/confirmation entry. Target follows movement capacity and nearby swing structure.",
                     color = Muted, fontSize = 8.sp
                 )
