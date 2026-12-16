@@ -87,7 +87,8 @@ jobs:
           grep -Fq 'interval=${ShortTermMovementIntelligence.INPUT_INTERVAL}' app/src/main/java/com/spledtrading/app/MainActivity.kt
           grep -Fq 'interval=1m&limit=99' app/src/main/java/com/spledtrading/app/MainActivity.kt
           grep -q 'MAX_ONE_MINUTE_ANALYSIS_SYMBOLS = 100' app/src/main/java/com/spledtrading/app/MainActivity.kt
-          grep -q 'MAX_CONCURRENT_ONE_MINUTE_ANALYSIS = 4' app/src/main/java/com/spledtrading/app/MainActivity.kt
+          grep -q 'MAX_CONCURRENT_SYMBOL_ANALYSIS = 12' app/src/main/java/com/spledtrading/app/MainActivity.kt
+          grep -q 'MAX_CONCURRENT_ONE_MINUTE_ANALYSIS = 6' app/src/main/java/com/spledtrading/app/MainActivity.kt
           grep -q 'OpportunityRankingPolicy.isFiveMinuteTrendAligned' app/src/main/java/com/spledtrading/app/MainActivity.kt
           grep -q 'isFreshForTimeframe' app/src/main/java/com/spledtrading/app/MainActivity.kt
           grep -q 'BinanceServerClock.synchronize' app/src/main/java/com/spledtrading/app/MainActivity.kt
