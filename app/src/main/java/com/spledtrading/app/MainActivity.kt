@@ -312,7 +312,7 @@ private object BinancePublic {
             .filter { it.optString("symbol") in allowed && it.optDouble("quoteVolume") >= 1_000_000.0 }
             .sortedByDescending {
                 val lastPrice = it.optDouble("lastPrice")
-                val dailyMove = kotlin.math.abs(it.optDouble("priceChangePercent"))
+                val dailyMove = kotlin.math.abs(it.optDouble("priceChangePercent")).coerceIn(0.0, 60.0)
                 val dailyRange = if (lastPrice > 0.0)
                     ((it.optDouble("highPrice") - it.optDouble("lowPrice")) / lastPrice * 100.0).coerceIn(0.0, 60.0)
                     else 0.0
@@ -321,6 +321,18 @@ private object BinancePublic {
             }
             .take(500)
 
+        // Broad BTC market regime is only a small ranking modifier, never a directional veto.
+        val btcRegime = runCatching {
+            val btcBars = closedCandles(JSONArray(
+                get("/fapi/v1/klines?symbol=BTCUSDT&interval=${ShortTermMovementIntelligence.INPUT_INTERVAL}&limit=80")
+            ))
+            val btcCloses = (0 until btcBars.length()).map { btcBars.getJSONArray(it).getDouble(4) }
+            if (btcCloses.size < 30) "UNKNOWN" else when {
+                ema(btcCloses, 8) > ema(btcCloses, 21) * 1.0002 -> "BULL"
+                ema(btcCloses, 8) < ema(btcCloses, 21) * 0.9998 -> "BEAR"
+                else -> "SIDEWAYS"
+            }
+        }.getOrDefault("UNKNOWN")
         val signals = mutableListOf<Signal>()
         val rejectionReasons = mutableMapOf<String, Int>()
         val prices = mutableMapOf<String, Double>()
@@ -375,7 +387,17 @@ private object BinancePublic {
                 rejectionReasons[reason] = (rejectionReasons[reason] ?: 0) + 1
             }
             val signal = outcome.signal ?: continue
-            signals.add(signal)
+            val btcHeadwind = (btcRegime == "BULL" && signal.side == "SHORT") ||
+                (btcRegime == "BEAR" && signal.side == "LONG")
+            val btcTailwind = (btcRegime == "BULL" && signal.side == "LONG") ||
+                (btcRegime == "BEAR" && signal.side == "SHORT")
+            val adjustedScore = (signal.score + (if (btcTailwind) 2.0 else 0.0) -
+                (if (btcHeadwind) 3.0 else 0.0)).coerceIn(0.0, 98.0)
+            signals.add(signal.copy(
+                score = adjustedScore,
+                reason = signal.reason + " · BTC 3m $btcRegime" +
+                    if (btcHeadwind) " (counter-trend)" else ""
+            ))
         }
 
         // Verify every preliminary candidate; the old top-20 cap hid lower-ranked valid setups.
