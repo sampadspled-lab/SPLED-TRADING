@@ -1,49 +1,41 @@
-# SPLED TRADING 2.9.7 — USDⓈ-M Futures
+# SPLED TRADING 2.9.8 — USDⓈ-M Futures
 
 Android technical market-analysis and paper-trading app for Binance USDⓈ-M USDT perpetual contracts.
 
-## Source baseline
+## Source baseline and scope
 
-- Exact base: successful Actions run [47839754978](https://github.com/sampadpadhi777-cmd/SPLED-TRADING/actions/runs/47839754978).
-- Baseline commit: `b2790521815fc726276bd169061c760c942c8920`.
-- The upgrade branch retains the supplied baseline application and now uses an adaptive short-term technical-only movement engine.
-- The 3.6.x source tree is not used in this branch.
+- This upgrade starts exclusively from the 2.9.7 source on `upgrade/run-47839754978-next5m`, baseline commit `96adcac496fe98da7d18ec7d04dfaad4fe5100d5`.
+- No 3.6.x, 3.7.x, or unrelated application source is mixed into this upgrade.
+- USDⓈ-M USDT perpetuals only. No ML.
+- Public market data only; no exchange credentials are needed for analysis.
+- Live exchange order placement remains disabled. The app provides analysis and paper trading for manual decision-making.
 
-## Next-five-minute technical engine
+## Signal and market intelligence
 
-- One-minute closed candles time the entry; completed five-minute candles confirm the short-term regime.
-- Wilder RSI 7 and 14, RSI slopes, five-minute RSI context and confirmed pivot divergence.
-- EMA 9/21 trend alignment, MACD histogram momentum, rolling VWAP, relative volume and candle structure.
-- BTC five-minute regime is a context penalty, not a standalone direction trigger.
-- Current bid/ask spread is checked before a signal is eligible.
-- The top 500 liquid/momentum-ranked eligible contracts receive detailed 1m/5m analysis, using six bounded concurrent workers and a process-wide scan lock.
-- Entry fill estimates use a fresh top-of-book ask for LONG or bid for SHORT; the paper engine does not add entry slippage twice.
-- Exit planning retains residual slippage plus half-spread, and the live risk/reward gate includes stop-side fees and slippage.
-- Signal freshness is limited to two minutes; live entry drift is limited to 0.15%.
-- Direction requires strong confluence. Otherwise the engine returns no trade.
+- The base scanner keeps its completed 3-minute technical engine and examines up to 500 eligible contracts ranked by turnover and movement.
+- Original seven votes remain: EMA, RSI slope, momentum, MACD, relative volume, candle strength/breakout and VWAP.
+- ATR, Wilder ADX/+DI/-DI, taker-buy volume, ATR expansion, structural swing room and wrong-way checks remain visible in the signal reasoning.
+- A bounded shortlist of up to 40 preliminary candidates receives additional 15-minute and 1-hour trend context, BOS/liquidity-sweep structure, 5/10/20-bar taker-flow delta, relative strength versus BTC, open-interest change snapshots, and order-book depth imbalance.
+- These additional layers adjust candidate ranking only. Missing feeds and conflicting context do not create new hard vetoes; the existing executable-quote, freshness, structural-stop and risk safeguards remain.
+- Extra market-data calls are bounded to four concurrent shortlisted candidates to avoid expanding the 500-symbol scan into an unbounded request burst.
 
-## Entry, target, stop and costs
+## Fixed entry, exits and cost model
 
-- The target is selected as 0.40% or 0.70% **net** based on the filtered ATR move estimate.
-- Fee model: 0.0375% per side, 0.075% complete round trip.
-- Estimated execution includes 0.05% base slippage per side plus half the observed spread per side; spreads above 0.08% are rejected.
-- Stop is structural, with a 0.08–0.65% stop-distance gate and at least 1.25 reward/risk after recalculating from the live entry.
-- Paper P&L and paper exit calculations use the same fee and slippage rates as signal target planning.
+- Each accepted live-analysis card contains one fixed executable entry based on the correct bid/ask side plus residual slippage. The paper position uses that same entry.
+- The target adapts to movement capacity and opposing market structure, within the 0.40%–0.70% gross target band.
+- Structural invalidation determines the stop; risk and position-size limits remain in force.
+- Fee model: 0.075% for the complete round trip. Estimated execution slippage and observed spread are accounted for separately.
+- BTC regime and advanced market context are soft score modifiers, not direction-only triggers or hard trade filters.
 
-## Operating scope and limits
+## Readiness and evidence
 
-- USDⓈ-M USDT perpetuals only.
-- Maximum five simultaneous paper positions; $50,000 notional cap per position.
-- Existing simulated-wallet risk ceilings are retained.
-- Mark price is used for paper position monitoring. Funding is displayed but not charged in paper P&L.
-- Live exchange order placement is not implemented; the app remains a paper-trading build.
-- No ML model is loaded or used. Signal direction is technical-only.
-- ATR-based move estimates are filters, not calibrated probabilities or guaranteed forecasts. Build/test success does not establish trading accuracy.
+- A successful compile or synthetic unit test does not prove live trading accuracy.
+- No calibrated win probability or win-rate claim is made. Real-money confidence requires a cost-aware, out-of-sample walk-forward replay and forward paper-trading results across multiple market regimes, including LONG and SHORT breakdowns.
+- Treat the app as analysis/paper-trading support until that validation evidence is available.
 
 ## Validation
 
-GitHub Actions runs Android unit tests, assembles the debug APK, checks the APK file and records its SHA-256 digest. Directional quality still requires a cost-aware out-of-sample walk-forward test and forward paper trading before live reliance.
-
+GitHub Actions runs Android unit tests, assembles the debug APK, checks the APK file and records its SHA-256 digest.
 
 ## 2.9.4 adaptive short-term movement
 
