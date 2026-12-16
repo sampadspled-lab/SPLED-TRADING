@@ -46,6 +46,8 @@ import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.KeyboardOptions
+import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import kotlinx.coroutines.CompletableDeferred
@@ -1614,6 +1616,18 @@ private fun SpledApp(engine: PaperEngine) {
     var scanFunnel by remember { mutableStateOf<ScanFunnel?>(null) }
     val scope = rememberCoroutineScope()
     var selectedPage by remember { mutableIntStateOf(0) }
+    val manualSizingPrefs = remember {
+        context.getSharedPreferences("spled_manual_live_sizing", Context.MODE_PRIVATE)
+    }
+    var usdtInrRateText by remember {
+        mutableStateOf(manualSizingPrefs.getString("usdt_inr", "") ?: "")
+    }
+    var activeLiveMarginInrText by remember {
+        mutableStateOf(manualSizingPrefs.getString("active_margin_inr", "0") ?: "0")
+    }
+    var aggregateLiveRiskInrText by remember {
+        mutableStateOf(manualSizingPrefs.getString("aggregate_risk_inr", "0") ?: "0")
+    }
 
     suspend fun loadChart() {
         try {
@@ -1987,6 +2001,75 @@ private fun SpledApp(engine: PaperEngine) {
                                 item { PremiumCard("EXECUTION SAFETY", "Virtual mode only · real orders disabled") {
                                     Text("Current mode: $mode", color = Color.White, fontSize = 12.sp)
                                     Text("Real account connection and real order placement are not implemented.", color = Muted, fontSize = 10.sp)
+                                } }
+                                item { PremiumCard("MANUAL LIVE SIZE PREVIEW · ₹12,000", "Separate from the $350,000 paper wallet · no orders are sent") {
+                                    Text("Limits: 5x maximum leverage · ₹250 estimated loss at structural stop per trade · ₹750 maximum aggregate open risk.", color = Muted, fontSize = 10.sp)
+                                    OutlinedTextField(
+                                        value = usdtInrRateText,
+                                        onValueChange = {
+                                            usdtInrRateText = it
+                                            manualSizingPrefs.edit().putString("usdt_inr", it).apply()
+                                        },
+                                        modifier = Modifier.fillMaxWidth(),
+                                        singleLine = true,
+                                        label = { Text("Current USDT → INR conversion") },
+                                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal)
+                                    )
+                                    OutlinedTextField(
+                                        value = activeLiveMarginInrText,
+                                        onValueChange = {
+                                            activeLiveMarginInrText = it
+                                            manualSizingPrefs.edit().putString("active_margin_inr", it).apply()
+                                        },
+                                        modifier = Modifier.fillMaxWidth(),
+                                        singleLine = true,
+                                        label = { Text("Margin already used on Binance (₹)") },
+                                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal)
+                                    )
+                                    OutlinedTextField(
+                                        value = aggregateLiveRiskInrText,
+                                        onValueChange = {
+                                            aggregateLiveRiskInrText = it
+                                            manualSizingPrefs.edit().putString("aggregate_risk_inr", it).apply()
+                                        },
+                                        modifier = Modifier.fillMaxWidth(),
+                                        singleLine = true,
+                                        label = { Text("Open trades' combined stop risk (₹)") },
+                                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal)
+                                    )
+                                    val candidate = signals.firstOrNull()
+                                    val fx = usdtInrRateText.toDoubleOrNull()
+                                    val activeMargin = activeLiveMarginInrText.toDoubleOrNull()
+                                    val openRisk = aggregateLiveRiskInrText.toDoubleOrNull()
+                                    when {
+                                        candidate == null -> Text("No verified signal available; position size is not calculated.", color = Color(0xFFFFD58A), fontSize = 10.sp)
+                                        fx == null || fx <= 0.0 -> Text("Enter a fresh USDT/INR conversion rate to calculate live quantity.", color = Color(0xFFFFD58A), fontSize = 10.sp)
+                                        activeMargin == null || activeMargin < 0.0 || openRisk == null || openRisk < 0.0 ->
+                                            Text("Enter valid existing margin and combined open stop-risk values.", color = Color(0xFFFFD58A), fontSize = 10.sp)
+                                        else -> {
+                                            val decision = ManualLiveSizingPolicy.calculate(
+                                                ManualLiveSizingInput(
+                                                    accountEquityInr = ManualLiveSizingPolicy.DEFAULT_EQUITY_INR,
+                                                    activeMarginInr = activeMargin,
+                                                    aggregateOpenRiskInr = openRisk,
+                                                    usdtInr = fx,
+                                                    entryPriceUsdt = candidate.entry,
+                                                    stopPriceUsdt = candidate.stop,
+                                                    side = candidate.side,
+                                                    leverage = ManualLiveSizingPolicy.DEFAULT_MAX_LEVERAGE
+                                                )
+                                            )
+                                            if (decision.result == null) {
+                                                Text("Sizing blocked · ${decision.rejectionReason}", color = Color(0xFFFFD58A), fontSize = 10.sp)
+                                            } else {
+                                                val size = decision.result
+                                                Text("Top verified setup · ${candidate.symbol} · ${candidate.side}", color = Green, fontWeight = FontWeight.Bold, fontSize = 11.sp)
+                                                Text("Est. quantity ${"%.6f".format(size.quantityBase)} · Notional ${"%.2f".format(size.notionalUsdt)} USDT", color = Color.White, fontSize = 11.sp)
+                                                Text("Required margin ₹${"%.0f".format(size.marginRequiredInr)} · Stop-risk ₹${"%.0f".format(size.estimatedStopRiskInr)} · Remaining aggregate risk ₹${"%.0f".format(size.remainingAggregateRiskInr)}", color = Muted, fontSize = 10.sp)
+                                                Text("Uses 0.075% fee each side and estimated stop-exit slippage. Round quantity DOWN to Binance symbol step size. Funding, sudden gaps and liquidation are not guaranteed by this estimate; check Binance's current contract filters before manual order entry.", color = Color(0xFFFFD58A), fontSize = 9.sp)
+                                            }
+                                        }
+                                    }
                                 } }
                                 item { PremiumCard("RISK CONTROLS", "USDⓈ-M perpetual paper simulation · mark-price valuation · no live orders") {
                                     Text("Maximum positions: $MAX_OPEN_POSITIONS · $50,000 notional cap per position", color = Muted, fontSize = 11.sp)
