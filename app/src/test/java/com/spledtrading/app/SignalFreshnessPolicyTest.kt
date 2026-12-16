@@ -12,8 +12,8 @@ class SignalFreshnessPolicyTest {
     }
     @Test fun sourceSignalHasBoundedFreshnessWindow(){
         val now=2_000_000L
-        assertEquals(15L*60L*1000L,SignalFreshnessPolicy.MAX_SIGNAL_AGE_MS)
-        assertTrue(SignalFreshnessPolicy.isFresh(now-14L*60L*1000L,now))
+        assertEquals(5L*60L*1000L,SignalFreshnessPolicy.MAX_SIGNAL_AGE_MS)
+        assertTrue(SignalFreshnessPolicy.isFresh(now-4L*60L*1000L,now))
         assertFalse(SignalFreshnessPolicy.isFresh(now-SignalFreshnessPolicy.MAX_SIGNAL_AGE_MS-1L,now))
         assertFalse(SignalFreshnessPolicy.isFresh(now+1L,now))
         assertFalse(SignalFreshnessPolicy.isFresh(0L,now))
@@ -25,9 +25,9 @@ class SignalFreshnessPolicyTest {
         assertNull(SignalFreshnessPolicy.signalKey(" ",12345L))
     }
     @Test fun entryDriftRemainsBounded(){
-        assertTrue(SignalFreshnessPolicy.isEntryDriftAcceptable(100.0,100.19))
-        assertTrue(SignalFreshnessPolicy.isEntryDriftAcceptable(100.0,99.85))
-        assertFalse(SignalFreshnessPolicy.isEntryDriftAcceptable(100.0,100.21))
+        assertTrue(SignalFreshnessPolicy.isEntryDriftAcceptable(100.0,100.09))
+        assertTrue(SignalFreshnessPolicy.isEntryDriftAcceptable(100.0,99.95))
+        assertFalse(SignalFreshnessPolicy.isEntryDriftAcceptable(100.0,100.11))
         assertFalse(SignalFreshnessPolicy.isEntryDriftAcceptable(0.0,100.0))
     }
     @Test fun priceMustRemainBetweenStopAndTarget(){
