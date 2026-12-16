@@ -137,6 +137,7 @@ data class FuturesPremium(
     val nextFundingTimeMs: Long,
     val updatedAt: Long
 )
+private data class LiveTickerPrice(val price: Double, val updatedAtMs: Long)
 data class ScanResult(
     val signals: List<Signal>, val prices: Map<String, Double>,
     val discovered: Int, val analysed: Int, val rejectionReasons: Map<String, Int>,
@@ -882,7 +883,7 @@ class TradingForegroundService : Service() {
     @Volatile private var lastTickerConnectAttemptAt: Long = 0L
     @Volatile private var tickerRetryDelayMs: Long = 5_000L
     @Volatile private var tickerSymbols: List<String> = emptyList()
-    private val liveContractPrices = ConcurrentHashMap<String, Double>()
+    private val liveContractPrices = ConcurrentHashMap<String, LiveTickerPrice>()
     private val liveFuturesPremiums = ConcurrentHashMap<String, FuturesPremium>()
     @Volatile private var lastPricePersistAt: Long = 0L
     @Volatile private var lastPremiumPersistAt: Long = 0L
@@ -978,11 +979,15 @@ class TradingForegroundService : Service() {
                             val now = System.currentTimeMillis()
                             lastTickerAt = now
                             tickerRetryDelayMs = 5_000L
-                            liveContractPrices[symbol] = price
+                            liveContractPrices[symbol] = LiveTickerPrice(price, now)
                             if (now - lastPricePersistAt >= 1_000L) {
                                 lastPricePersistAt = now
                                 val payload = JSONObject()
-                                liveContractPrices.forEach { (key, value) -> payload.put(key, value) }
+                                liveContractPrices.forEach { (key, value) ->
+                                    payload.put(key, JSONObject()
+                                        .put("price", value.price)
+                                        .put("updatedAt", value.updatedAtMs))
+                                }
                                 getSharedPreferences("spled_bg_status", MODE_PRIVATE).edit()
                                     .putString("live_prices", payload.toString())
                                     .putLong("last_tick", now)
@@ -1139,11 +1144,22 @@ private fun SpledApp(engine: PaperEngine) {
             scanProgress = bgPrefs.getInt("scan_progress", scanProgress)
             scanTotal = bgPrefs.getInt("scan_total", scanTotal)
             tickerState = bgPrefs.getString("ticker_state", tickerState) ?: tickerState
+            val nowMs = System.currentTimeMillis()
+            val liveTickAt = bgPrefs.getLong("last_tick", 0L)
             val priceJson = runCatching { JSONObject(bgPrefs.getString("live_prices", "{}") ?: "{}") }.getOrNull()
             if (priceJson != null) {
                 val next = mutableMapOf<String, Double>()
-                priceJson.keys().forEach { key -> priceJson.optDouble(key).takeIf { it > 0.0 && it.isFinite() }?.let { next[key] = it } }
-                if (next.isNotEmpty()) livePrices = next
+                priceJson.keys().forEach { key ->
+                    val row = priceJson.optJSONObject(key)
+                    val px = row?.optDouble("price", Double.NaN)
+                        ?: priceJson.optDouble(key, Double.NaN) // legacy persisted scalar format
+                    val updatedAt = row?.optLong("updatedAt", liveTickAt) ?: liveTickAt
+                    if (px.isFinite() && px > 0.0 &&
+                        LiveMarketDataFreshnessPolicy.isFresh(updatedAt, nowMs)
+                    ) next[key] = px
+                }
+                // Empty means every persisted tick has expired; never keep an old chart price visible.
+                livePrices = next
             }
             val premiumJson = runCatching {
                 JSONObject(bgPrefs.getString("futures_premium", "{}") ?: "{}")
@@ -1156,13 +1172,16 @@ private fun SpledApp(engine: PaperEngine) {
                     val index = value.optDouble("indexPrice", Double.NaN)
                     val funding = value.optDouble("fundingRate", Double.NaN)
                     val nextFunding = value.optLong("nextFundingTime", 0L)
-                    if (mark.isFinite() && index.isFinite() && funding.isFinite() && nextFunding > 0L) {
-                        nextPremiums[key] = FuturesPremium(mark, index, funding, nextFunding, value.optLong("updatedAt"))
+                    val tickAt = value.optLong("updatedAt", 0L)
+                    if (mark.isFinite() && index.isFinite() && funding.isFinite() && nextFunding > 0L &&
+                        LiveMarketDataFreshnessPolicy.isFresh(tickAt, nowMs)
+                    ) {
+                        nextPremiums[key] = FuturesPremium(mark, index, funding, nextFunding, tickAt)
                     }
                 }
-                if (nextPremiums.isNotEmpty()) futuresPremiums = nextPremiums
+                // Expire stale mark/index/funding data instead of preserving it as if still live.
+                futuresPremiums = nextPremiums
             }
-            val liveTickAt = bgPrefs.getLong("last_tick", 0L)
             if (liveTickAt > 0L) {
                 updated = SimpleDateFormat("HH:mm:ss", Locale.getDefault()).format(Date(liveTickAt))
             }
@@ -1231,7 +1250,7 @@ private fun SpledApp(engine: PaperEngine) {
                     Spacer(Modifier.width(11.dp))
                     Column(Modifier.weight(1f)) {
                         Text("SPLED TRADING", fontSize = 19.sp, fontWeight = FontWeight.Black, color = Color.White)
-                        Text("USDⓈ-M FUTURES INTELLIGENCE · by Sampad · v2.9.6", fontSize = 9.sp, color = Gold)
+                        Text("USDⓈ-M FUTURES INTELLIGENCE · by Sampad · v2.9.10", fontSize = 9.sp, color = Gold)
                     }
                     Column(horizontalAlignment = Alignment.End) {
                         Text(if (running) "● LIVE" else "● PAUSED", color = if (running) Green else Muted, fontSize = 10.sp, fontWeight = FontWeight.Bold)
