@@ -525,105 +525,116 @@ private object BinancePublic {
         onProgress(0, scanTotal)
         val rateLimited = AtomicBoolean(false)
         val completed = AtomicInteger(0)
-        val outcomes = coroutineScope {
-            val gate = Semaphore(permits = MAX_CONCURRENT_SYMBOL_ANALYSIS)
-            ranked.take(MAX_DEEP_ANALYSIS_SYMBOLS).map { ticker ->
-                async {
-                    val outcome = gate.withPermit {
-                        if (rateLimited.get()) {
-                            return@withPermit SymbolScanOutcome(null, false, "Binance rate limit · scan paused")
-                        }
-                        val symbol = ticker.optString("symbol")
-                        try {
-                            val bars = closedCandles(JSONArray(
-                                get("/fapi/v1/klines?symbol=$symbol&interval=${ShortTermMovementIntelligence.INPUT_INTERVAL}&limit=99")
-                            ))
-                            val analysed = bars.length() >= 30
-                            val spread = bookQuotes[symbol]?.spreadPct() ?: Double.NaN
-                            val candles = parseCandles(bars)
-                            var planRejection: String? = null
-                            val signal = buildShortTermSignal(symbol, bars, spread, 5) {
-                                planRejection = it
-                            }
-                            SymbolScanOutcome(
-                                signal = signal,
-                                analysed = analysed,
-                                rejection = if (signal == null) "5m · ${planRejection ?: "signal plan unavailable"}" else null,
-                                candles = candles
-                            )
-                        } catch (e: BinanceRateLimitException) {
-                            rateLimited.set(true)
-                            SymbolScanOutcome(null, false, "Binance rate limit · scan paused")
-                        } catch (e: kotlinx.coroutines.CancellationException) {
-                            throw e
-                        } catch (e: Exception) {
-                            SymbolScanOutcome(null, false, "Market data unavailable · ${e.javaClass.simpleName}")
-                        }
-                    }
-                    onProgress(completed.incrementAndGet(), scanTotal)
-                    outcome
-                }
-            }.awaitAll()
-        }
-
-        // Keep the 5m background trend for every scanned symbol so one-minute triggers
-        // are only eligible when their higher-timeframe direction agrees.
-        val candlesBySymbol5m = ranked.take(MAX_DEEP_ANALYSIS_SYMBOLS)
-            .zip(outcomes)
-            .mapNotNull { (ticker, outcome) ->
-                outcome.candles?.let { ticker.optString("symbol") to it }
-            }.toMap()
-
         val oneMinuteCompleted = AtomicInteger(0)
-        val oneMinuteOutcomes = coroutineScope {
-            val gate = Semaphore(permits = MAX_CONCURRENT_ONE_MINUTE_ANALYSIS)
-            ranked.take(MAX_ONE_MINUTE_ANALYSIS_SYMBOLS).map { ticker ->
-                async {
-                    val outcome = gate.withPermit {
-                        val symbol = ticker.optString("symbol")
-                        if (rateLimited.get()) {
-                            return@withPermit SymbolScanOutcome(null, false, "Binance rate limit · 1m quick scan paused")
-                        }
-                        val fiveMinuteBars = candlesBySymbol5m[symbol].orEmpty()
-                        if (fiveMinuteBars.size < 25) {
-                            return@withPermit SymbolScanOutcome(null, false, "5m direction context unavailable")
-                        }
-                        try {
-                            val oneMinuteBars = closedCandles(JSONArray(
-                                get("/fapi/v1/klines?symbol=$symbol&interval=1m&limit=99")
-                            ))
-                            val spread = bookQuotes[symbol]?.spreadPct() ?: Double.NaN
-                            var planRejection: String? = null
-                            val fastSignal = buildShortTermSignal(symbol, oneMinuteBars, spread, 1) {
-                                planRejection = it
-                            }
-                            val aligned = fastSignal?.takeIf {
-                                OpportunityRankingPolicy.isFiveMinuteTrendAligned(fiveMinuteBars, it.side)
-                            }
-                            SymbolScanOutcome(
-                                signal = aligned,
-                                analysed = oneMinuteBars.length() >= 30,
-                                rejection = when {
-                                    fastSignal == null -> "1m · ${planRejection ?: "signal plan unavailable"}"
-                                    aligned == null -> "1m trigger opposed to completed 5m trend"
-                                    else -> null
-                                },
-                                candles = parseCandles(oneMinuteBars)
-                            )
-                        } catch (e: BinanceRateLimitException) {
-                            rateLimited.set(true)
-                            SymbolScanOutcome(null, false, "Binance rate limit · 1m quick scan paused")
-                        } catch (e: kotlinx.coroutines.CancellationException) {
-                            throw e
-                        } catch (e: Exception) {
-                            SymbolScanOutcome(null, false, "1m market data unavailable · ${e.javaClass.simpleName}")
-                        }
-                    }
-                    onProgress(baseScanTotal + oneMinuteCompleted.incrementAndGet(), scanTotal)
-                    outcome
-                }
-            }.awaitAll()
+        val oneMinuteTickers = ranked.take(MAX_ONE_MINUTE_ANALYSIS_SYMBOLS)
+        // Start 1m analysis as soon as each top-ranked symbol's 5m context is ready.
+        // It must not wait for all 500 slower 5m requests to finish.
+        val fiveMinuteReady = oneMinuteTickers.associate { ticker ->
+            ticker.optString("symbol") to CompletableDeferred<List<OhlcCandle>?>()
         }
+        val outcomesDeferred = async {
+            coroutineScope {
+                val gate = Semaphore(permits = MAX_CONCURRENT_SYMBOL_ANALYSIS)
+                ranked.take(MAX_DEEP_ANALYSIS_SYMBOLS).map { ticker ->
+                    async {
+                        val symbol = ticker.optString("symbol")
+                        val ready = fiveMinuteReady[symbol]
+                        val outcome = gate.withPermit {
+                            if (rateLimited.get()) {
+                                ready?.complete(null)
+                                return@withPermit SymbolScanOutcome(null, false, "Binance rate limit · scan paused")
+                            }
+                            try {
+                                val bars = closedCandles(JSONArray(
+                                    get("/fapi/v1/klines?symbol=$symbol&interval=${ShortTermMovementIntelligence.INPUT_INTERVAL}&limit=99")
+                                ))
+                                val candles = parseCandles(bars)
+                                ready?.complete(candles)
+                                val analysed = bars.length() >= 30
+                                val spread = bookQuotes[symbol]?.spreadPct() ?: Double.NaN
+                                var planRejection: String? = null
+                                val signal = buildShortTermSignal(symbol, bars, spread, 5) {
+                                    planRejection = it
+                                }
+                                SymbolScanOutcome(
+                                    signal = signal,
+                                    analysed = analysed,
+                                    rejection = if (signal == null) "5m · ${planRejection ?: "signal plan unavailable"}" else null,
+                                    candles = candles
+                                )
+                            } catch (e: BinanceRateLimitException) {
+                                ready?.complete(null)
+                                rateLimited.set(true)
+                                SymbolScanOutcome(null, false, "Binance rate limit · scan paused")
+                            } catch (e: kotlinx.coroutines.CancellationException) {
+                                ready?.complete(null)
+                                throw e
+                            } catch (e: Exception) {
+                                ready?.complete(null)
+                                SymbolScanOutcome(null, false, "Market data unavailable · ${e.javaClass.simpleName}")
+                            }
+                        }
+                        onProgress(completed.incrementAndGet() + oneMinuteCompleted.get(), scanTotal)
+                        outcome
+                    }
+                }.awaitAll()
+            }
+        }
+        val oneMinuteOutcomesDeferred = async {
+            coroutineScope {
+                val gate = Semaphore(permits = MAX_CONCURRENT_ONE_MINUTE_ANALYSIS)
+                oneMinuteTickers.map { ticker ->
+                    async {
+                        val symbol = ticker.optString("symbol")
+                        val outcome = gate.withPermit {
+                            if (rateLimited.get()) {
+                                return@withPermit SymbolScanOutcome(null, false, "Binance rate limit · 1m quick scan paused")
+                            }
+                            val fiveMinuteBars = fiveMinuteReady[symbol]?.await().orEmpty()
+                            if (fiveMinuteBars.size < 25) {
+                                return@withPermit SymbolScanOutcome(null, false, "5m direction context unavailable")
+                            }
+                            try {
+                                val oneMinuteBars = closedCandles(JSONArray(
+                                    get("/fapi/v1/klines?symbol=$symbol&interval=1m&limit=99")
+                                ))
+                                val spread = bookQuotes[symbol]?.spreadPct() ?: Double.NaN
+                                var planRejection: String? = null
+                                val fastSignal = buildShortTermSignal(symbol, oneMinuteBars, spread, 1) {
+                                    planRejection = it
+                                }
+                                val aligned = fastSignal?.takeIf {
+                                    OpportunityRankingPolicy.isFiveMinuteTrendAligned(fiveMinuteBars, it.side)
+                                }
+                                SymbolScanOutcome(
+                                    signal = aligned,
+                                    analysed = oneMinuteBars.length() >= 30,
+                                    rejection = when {
+                                        fastSignal == null -> "1m · ${planRejection ?: "signal plan unavailable"}"
+                                        aligned == null -> "1m trigger opposed to completed 5m trend"
+                                        else -> null
+                                    },
+                                    candles = parseCandles(oneMinuteBars)
+                                )
+                            } catch (e: BinanceRateLimitException) {
+                                rateLimited.set(true)
+                                SymbolScanOutcome(null, false, "Binance rate limit · 1m quick scan paused")
+                            } catch (e: kotlinx.coroutines.CancellationException) {
+                                throw e
+                            } catch (e: Exception) {
+                                SymbolScanOutcome(null, false, "1m market data unavailable · ${e.javaClass.simpleName}")
+                            }
+                        }
+                        onProgress(baseScanTotal + oneMinuteCompleted.incrementAndGet(), scanTotal)
+                        outcome
+                    }
+                }.awaitAll()
+            }
+        }
+        val outcomes = outcomesDeferred.await()
+        val oneMinuteOutcomes = oneMinuteOutcomesDeferred.await()
+
+        // Keep the 5m background trend for later structure/context calculations.
 
         val fiveMinutePlans = outcomes.count { it.signal != null }
         val oneMinutePlans = oneMinuteOutcomes.count { it.signal != null }
