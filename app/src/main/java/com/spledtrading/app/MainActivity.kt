@@ -99,7 +99,7 @@ data class OhlcCandle(
 )
 data class Signal(
     val symbol: String, val side: String, val score: Double,
-    /** Original 5m technical score before context-only ranking adjustments. */
+    /** Original timeframe-specific technical score before context-only ranking adjustments. */
     val baseScore: Double = score,
     /** Single fixed executable entry, including current bid/ask and residual slippage. */
     val entry: Double,
@@ -609,7 +609,10 @@ private object BinancePublic {
         // bounded shortlist. All of these are soft ranking inputs; unavailable data keeps
         // the original 3m candidate intact, so the added intelligence cannot create a
         // new hard gate or hide valid opportunities.
-        val preliminaryCandidates = signals.sortedByDescending { it.rankingScore }
+        val preliminaryCandidates = signals
+            .groupBy { it.symbol }
+            .values.mapNotNull { sameSymbol -> sameSymbol.maxByOrNull { it.rankingScore } }
+            .sortedByDescending { it.rankingScore }
         val contextCandidates = preliminaryCandidates.take(MAX_ADVANCED_CONTEXT_SYMBOLS)
         val contextSignals = coroutineScope {
             val gate = Semaphore(permits = MAX_CONCURRENT_ADVANCED_CONTEXT)
@@ -623,10 +626,10 @@ private object BinancePublic {
                             val snapshot = fetchAdvancedMarketSnapshot(signal.symbol)
                             val context = AdvancedMarketIntelligence.evaluate(
                                 side = signal.side,
-                                threeMinuteBars = sourceBars,
+                                baseTimeframeBars = sourceBars,
                                 fifteenMinuteBars = snapshot.fifteenMinuteBars,
                                 oneHourBars = snapshot.oneHourBars,
-                                btcThreeMinuteBars = btcCandles,
+                                btcBaseTimeframeBars = btcCandles,
                                 openInterestChangePct = snapshot.openInterestChangePct,
                                 orderBook = snapshot.orderBook
                             )
