@@ -1,10 +1,10 @@
-# SPLED TRADING 2.9.13 — USDⓈ-M Futures
+# SPLED TRADING 2.9.14 — USDⓈ-M Futures
 
 Android technical market-analysis and paper-trading app for Binance USDⓈ-M USDT perpetual contracts.
 
 ## Source lineage and scope
 
-- 2.9.13 is a separate audit branch based on the 2.9.10 source used by the supplied successful Actions run.
+- 2.9.14 is an audit update on the separate manual-trading evidence branch, based on the 2.9.13 signal engine.
 - The 2.9.13 strategy epoch is isolated from all prior paper history; older trades are not counted as evidence for this strategy.
 - No ML model is used. The scanner uses public Binance USDⓈ-M data only.
 - Live exchange account authentication and order placement are not implemented; REAL mode is read-only.
@@ -16,7 +16,7 @@ Android technical market-analysis and paper-trading app for Binance USDⓈ-M USD
 - The scanner analyses up to 500 eligible liquid USDT-M contracts on completed 5-minute bars and runs a separate 1-minute quick scan on the top 100 most active/liquid candidates. The 500-contract universe is ranked by normalized quote turnover, 24-hour range, recent movement and observed spread quality; liquidity and execution quality carry more weight than an outsized 24-hour pump.
 - 1-minute triggers require the completed 5-minute EMA8/EMA21 trend to remain intact; an orderly pullback can qualify while price remains on the valid side of the slow EMA, rather than requiring it to sit beyond the fast EMA. The 1-minute impulse floor adapts to ATR (minimum 0.04%). Five-minute setups use an ATR-scaled 0.10% floor and can qualify on confirmed three-bar directional pressure instead of requiring one 0.50% body candle.
 - Both horizons use the same structural stop, cost-aware target, live quote, spread, signal-age and net reward/risk checks. Duplicate same-symbol setups are reduced to the single highest-ranked executable opportunity.
-- Each signal displays an estimated time-to-target and ranking score. The ETA is a momentum/ATR heuristic, not a probability and not a time-based exit. Paper records store the estimate and actual holding time so later evidence can calibrate it.
+- Each signal displays an estimated time-to-target and ranking score. The ETA is a momentum/ATR heuristic, not a probability and not a time-based exit. The visible technical score is a confluence score, not a win probability; no calibrated hit-rate is currently available. Paper records store the estimate and actual holding time so later evidence can calibrate it.
 - Original seven votes remain: EMA, RSI slope, momentum, MACD, relative volume, candle strength/breakout and VWAP.
 - ATR, Wilder ADX/+DI/-DI, taker-buy volume, ATR expansion, structural swing room and wrong-way checks remain.
 - Up to 12 preliminary candidates receive optional 15-minute and 1-hour trend context, BOS/liquidity-sweep structure, 5/10/20-bar taker-flow delta, relative strength versus BTC, open-interest change snapshots and order-book depth imbalance.
@@ -41,9 +41,9 @@ Android technical market-analysis and paper-trading app for Binance USDⓈ-M USD
 ## Forward paper validation
 
 - Open and closed paper records retain their entry-time funding schedule, settlement timestamps and funding cashflows. Realised/unrealised P&L includes entry/exit fees, estimated slippage and reconciled Binance funding settlements.
-- Validation metrics exclude legacy history and use a dedicated 2.9.13 multi-horizon strategy ID.
+- Validation metrics exclude legacy history and use a dedicated 2.9.13 multi-horizon strategy ID; 2.9.14 changes only the evidence gate and its presentation, not the strategy epoch.
 - The Markets screen shows a scan funnel from eligible contracts and 1m/5m bars analysed through raw plans, deduplicated setups, live executable setups and published signals. Exact rejection reasons are persisted for both manual and background Auto Paper scans. The portfolio shows separate 1m/5m performance, LONG/SHORT results, ETA versus actual holding time, mean ETA error, drawdown, open P&L and strategy-only net account P&L.
-- The evidence indicator requires at least 100 closed trades, at least 30 trades per side, at least 20 trades in each horizon with at least 5 LONG and 5 SHORT in each, positive net expectancy and profit factor ≥1.10 within each horizon, overall profit factor ≥1.20, closed-trade drawdown ≤5% and positive strategy-only account P&L. A pass is not live-trading approval.
+- The paper evidence floor requires at least 100 closed trades in each of four cells (1m LONG, 1m SHORT, 5m LONG, 5m SHORT; at least 400 total), positive net expectancy in every cell, and a 95% Wilson lower bound above 50% in every cell. It also requires positive net expectancy, profit factor ≥1.10 in each horizon, overall profit factor ≥1.20, closed-trade drawdown ≤5%, positive strategy-only account P&L, and fully reconciled funding. The Wilson calculation assumes independent outcomes; clustered trades can overstate certainty. A pass is not live-trading approval.
 - Drawdown uses closed trades only; current total account P&L includes open P&L at the latest mark but is not an intratrade peak-to-trough drawdown series. USDT values are displayed using a 1:1 USD estimate.
 - These metrics are evidence for review, not an automatic real-trading approval.
 
@@ -52,7 +52,7 @@ Android technical market-analysis and paper-trading app for Binance USDⓈ-M USD
 - The mark-price WebSocket updates open paper positions while the foreground service is active. Per-position mark freshness is monitored and stale feeds trigger reconnect attempts.
 - The service is declared as a user-started `specialUse` foreground service, avoiding Android 15's six-hour `dataSync` limit. The ongoing notification must stay visible; force-stop and manufacturer battery controls can still interrupt it. Google Play release may require approval for this foreground-service subtype.
 - Funding cashflows are reconciled from Binance USDⓈ-M funding-rate history using the exchange settlement timestamp, funding rate and settlement mark price. History catch-up is paginated; duplicate settlements are ignored. A due but unconfirmed settlement blocks the paper-evidence indicator instead of silently treating funding as zero.
-- Build success and synthetic tests do not prove live trading accuracy. Readiness still requires a clean, cost-aware out-of-sample walk-forward replay and a sufficiently large forward paper sample across multiple market regimes, with separate LONG/SHORT metrics, realistic liquidation/depth/partial-fill treatment and sustained background-feed testing.
+- Build success and synthetic tests do not prove live trading accuracy. Even a passed paper evidence floor does not establish a calibrated win probability. Readiness still requires a clean, cost-aware chronological out-of-sample walk-forward replay across trending, ranging and high-volatility regimes; separate LONG/SHORT and 1m/5m metrics; intratrade peak-to-trough drawdown; realistic liquidation/depth/partial-fill treatment; and sustained background-feed testing.
 - Until those blockers are cleared, treat this as an analysis and paper-trading system, not a real-trade-ready approval.
 
 ## Validation
