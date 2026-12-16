@@ -183,8 +183,8 @@ internal object ShortTermMovementIntelligence {
         ) ?: return reject("cannot price a net target")
         if (maxReachNetPct < NetProfitPolicy.ABSOLUTE_MIN_NET_PROFIT_PCT) return reject("movement capacity cannot clear absolute net fees/slippage floor")
 
-        // Keep the first protected net target at 0.40%; allow extension only when structure
-        // and the measured movement envelope support it, up to the 0.70% stretch target.
+        // Prefer a 0.40% net target; allow a structurally constrained 0.30% net floor
+        // and extend up to 0.70% only when the measured movement envelope supports it.
         val expectedNet = min(NetProfitPolicy.STRETCH_NET_PROFIT_PCT, maxReachNetPct)
         if (expectedNet < NetProfitPolicy.ABSOLUTE_MIN_NET_PROFIT_PCT) return reject("expected net return below absolute minimum")
         val target = NetProfitPolicy.marketPriceForNetTarget(
@@ -246,7 +246,7 @@ internal object ShortTermMovementIntelligence {
         )
     }
 
-    /** A shared relative-volume vote is not direction-specific; require five total votes and a two-vote directional edge. */
+    /** One-minute votes are accepted only with completed 5m trend alignment; the primary 5m path keeps the stronger consensus floor. */
     internal fun selectDirection(
         longVotes: Int,
         shortVotes: Int,
