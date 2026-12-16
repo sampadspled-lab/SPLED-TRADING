@@ -37,6 +37,17 @@ class SignalFreshnessPolicyTest {
         assertFalse(SignalFreshnessPolicy.isEntryDriftAcceptable(100.0,100.11))
         assertFalse(SignalFreshnessPolicy.isEntryDriftAcceptable(0.0,100.0))
     }
+    @Test fun allowedEntryDriftScalesWithTimeframeAndTargetSize() {
+        val oneMinuteLimit = SignalFreshnessPolicy.maxEntryDriftPctForTimeframe(1, 0.60)
+        val fiveMinuteLimit = SignalFreshnessPolicy.maxEntryDriftPctForTimeframe(5, 0.60)
+        assertTrue(oneMinuteLimit > SignalFreshnessPolicy.MAX_ENTRY_DRIFT_PCT)
+        assertTrue(fiveMinuteLimit > oneMinuteLimit)
+        assertTrue(SignalFreshnessPolicy.isEntryDriftAcceptable(100.0, 100.15, oneMinuteLimit))
+        assertFalse(SignalFreshnessPolicy.isEntryDriftAcceptable(100.0, 100.25, oneMinuteLimit))
+        assertTrue(SignalFreshnessPolicy.isEntryDriftAcceptable(100.0, 100.22, fiveMinuteLimit))
+        assertFalse(SignalFreshnessPolicy.isEntryDriftAcceptable(100.0, 100.35, fiveMinuteLimit))
+    }
+
     @Test fun priceMustRemainBetweenStopAndTarget(){
         assertTrue(SignalFreshnessPolicy.isPriceInsidePlan("LONG",100.0,99.0,101.0))
         assertFalse(SignalFreshnessPolicy.isPriceInsidePlan("LONG",98.9,99.0,101.0))
