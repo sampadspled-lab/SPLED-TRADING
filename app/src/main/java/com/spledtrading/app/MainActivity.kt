@@ -998,9 +998,9 @@ private class PaperEngine private constructor(context: Context) {
 
     private val prefs = context.applicationContext.getSharedPreferences("spled_paper_v1", Context.MODE_PRIVATE)
     private var realisedLedger: RealisedPnlLedger = loadRealisedLedger()
-    private val validationStartedAtMs: Long = prefs.getLong("forward_validation_started_at_2913_multihorizon", 0L)
+    private val validationStartedAtMs: Long = prefs.getLong("forward_validation_started_at_2915_high_confluence", 0L)
         .takeIf { it > 0L } ?: System.currentTimeMillis().also {
-            prefs.edit().putLong("forward_validation_started_at_2913_multihorizon", it).apply()
+            prefs.edit().putLong("forward_validation_started_at_2915_high_confluence", it).apply()
         }
 
     fun forwardValidationStats(): ForwardValidationStats =
@@ -1913,7 +1913,7 @@ private fun SpledApp(engine: PaperEngine) {
                                             MetricCard("Closed-trade DD", validation.closedTradeDrawdownPct?.let { "%.2f%%".format(it) } ?: "—", Modifier.weight(1f))
                                         }
                                         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                            MetricCard("2.9.13 net P&L", usd(netAccountPnl), Modifier.weight(1f), netAccountPnl >= 0.0)
+                                            MetricCard("2.9.15 net P&L", usd(netAccountPnl), Modifier.weight(1f), netAccountPnl >= 0.0)
                                             MetricCard("Open positions", "${engine.positions.size}/$MAX_OPEN_POSITIONS", Modifier.weight(1f))
                                         }
                                         Text("LONG ${validation.long.trades}/30 · ${validation.long.winRatePct?.let { "%.1f%%".format(it) } ?: "n/a"} wins    SHORT ${validation.short.trades}/30 · ${validation.short.winRatePct?.let { "%.1f%%".format(it) } ?: "n/a"} wins", color = Muted, fontSize = 10.sp)
