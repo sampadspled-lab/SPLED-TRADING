@@ -1272,6 +1272,8 @@ private fun SpledApp(engine: PaperEngine) {
     var updated by remember { mutableStateOf("—") }
     var running by remember { mutableStateOf(false) }
     var feedLive by remember { mutableStateOf(false) }
+    var fundingStatus by remember { mutableStateOf("Funding settlement status · waiting for market data") }
+    var lastRestSuccessAtMs by remember { mutableLongStateOf(0L) }
     var scanning by remember { mutableStateOf(false) }
     var reconnectRequested by remember { mutableStateOf(false) }
     var showHistory by remember { mutableStateOf(false) }
@@ -1310,6 +1312,7 @@ private fun SpledApp(engine: PaperEngine) {
             trackedSymbols = result.prices.keys.toList()
             engine.updatePrices(result.futuresPremiums.mapValues { it.value.markPrice })
             if (running && mode == "VIRTUAL") engine.enter(signals)
+            lastRestSuccessAtMs = System.currentTimeMillis()
             apiStatus = "Connected · USDⓈ-M perpetual public data"
             updated = SimpleDateFormat("HH:mm:ss",Locale.getDefault()).format(Date())
             status = "${signals.size} qualifying signals · ${if (running) "Auto paper active" else "Paused"}"
@@ -1330,6 +1333,7 @@ private fun SpledApp(engine: PaperEngine) {
             scanProgress = bgPrefs.getInt("scan_progress", scanProgress)
             scanTotal = bgPrefs.getInt("scan_total", scanTotal)
             tickerState = bgPrefs.getString("ticker_state", tickerState) ?: tickerState
+            fundingStatus = bgPrefs.getString("funding_status", "Funding settlement monitor · active") ?: "Funding settlement monitor · active"
             val nowMs = System.currentTimeMillis()
             val liveTickAt = bgPrefs.getLong("last_tick", 0L)
             val priceJson = runCatching { JSONObject(bgPrefs.getString("live_prices", "{}") ?: "{}") }.getOrNull()
@@ -1377,6 +1381,8 @@ private fun SpledApp(engine: PaperEngine) {
                 running && feedLive -> "Background paper · market feed live"
                 running -> "Background active · waiting for fresh feed"
                 feedLive -> "Public market feed live · auto paper paused"
+                lastRestSuccessAtMs > 0L && nowMs - lastRestSuccessAtMs <= 90_000L ->
+                    "Public REST connected · live stream idle"
                 else -> "Not connected"
             }
             if (running) {
@@ -1592,6 +1598,7 @@ private fun SpledApp(engine: PaperEngine) {
                                 } }
                                 item { PremiumCard("CONNECTION & SCANNER", "Runtime diagnostics") {
                                     Text("USDⓈ-M API: $apiStatus", color = Color.White, fontSize = 11.sp)
+                                    Text(fundingStatus, color = if (fundingStatus.contains("pending", true)) Color(0xFFFFD58A) else Muted, fontSize = 10.sp)
                                     Text("Eligible: $discovered · Analysed: $analysed · Ticker monitor: ${trackedSymbols.size}", color = Muted, fontSize = 10.sp)
                                     Text("Updated: $updated", color = Muted, fontSize = 10.sp)
                                     Text(status, color = Muted, fontSize = 10.sp)
