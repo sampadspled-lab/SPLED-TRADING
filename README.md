@@ -1,11 +1,11 @@
-# SPLED TRADING 2.9.11 — USDⓈ-M Futures
+# SPLED TRADING 2.9.12 — USDⓈ-M Futures
 
 Android technical market-analysis and paper-trading app for Binance USDⓈ-M USDT perpetual contracts.
 
 ## Source lineage and scope
 
-- 2.9.11 is a separate audit branch based on the 2.9.10 source used by the supplied successful Actions run.
-- The 2.9.11 strategy epoch is isolated from all prior paper history; older trades are not counted as evidence for this strategy.
+- 2.9.12 is a separate audit branch based on the 2.9.10 source used by the supplied successful Actions run.
+- The 2.9.12 strategy epoch is isolated from all prior paper history; older trades are not counted as evidence for this strategy.
 - No ML model is used. The scanner uses public Binance USDⓈ-M data only.
 - Live exchange account authentication and order placement are not implemented; REAL mode is read-only.
 - USDⓈ-M USDT perpetuals only. No ML. Public market data only.
@@ -13,15 +13,17 @@ Android technical market-analysis and paper-trading app for Binance USDⓈ-M USD
 
 ## Signal and market intelligence
 
-- Completed 5-minute technical engine scans up to 500 eligible contracts ranked by turnover and movement.
-- A completed directional 5-minute candle must show at least 0.50% body movement in the candidate direction.
+- The scanner analyses up to 500 eligible liquid USDT-M contracts on completed 5-minute bars and runs a separate 1-minute quick scan on the top 100 most active/liquid candidates.
+- 1-minute triggers are only eligible when the completed 5-minute EMA8/EMA21 trend and close direction agree; their impulse floor adapts to 1-minute ATR (minimum 0.08%). Five-minute setups retain the 0.50% directional body-impulse requirement.
+- Both horizons use the same structural stop, cost-aware target, live quote, spread, signal-age and net reward/risk checks. Duplicate same-symbol setups are reduced to the single highest-ranked executable opportunity.
+- Each signal displays an estimated time-to-target and ranking score. The ETA is a momentum/ATR heuristic, not a probability and not a time-based exit. Paper records store the estimate and actual holding time so later evidence can calibrate it.
 - Original seven votes remain: EMA, RSI slope, momentum, MACD, relative volume, candle strength/breakout and VWAP.
 - ATR, Wilder ADX/+DI/-DI, taker-buy volume, ATR expansion, structural swing room and wrong-way checks remain.
 - Up to 40 preliminary candidates receive 15-minute and 1-hour trend context, BOS/liquidity-sweep structure, 5/10/20-bar taker-flow delta, relative strength versus BTC, open-interest change snapshots and order-book depth imbalance.
 - 15m/1h trend, BOS/liquidity, taker flow, BTC relative strength, OI and book depth are ranking context. A final paper entry additionally requires a fresh executable quote, fresh mark/index/funding schedule, intact direction, structure and risk checks.
-- Advanced requests are bounded to four concurrent shortlisted candidates.
+- Advanced requests are bounded to four concurrent shortlisted candidates; 1-minute quick analysis is bounded to four concurrent requests over 100 candidates.
 
-## Fixed entry, exits and fees
+## Multi-horizon ranking\n\n- Candidate ranking prioritises confluence quality, net reward/risk, expected net return and spread quality; estimated target speed provides a secondary efficiency boost. A weak fast setup cannot outrank a materially stronger setup solely because it is faster.\n- The ETA uses recent three-bar directional momentum and ATR scaled by the source timeframe, capped as a display estimate only. It is not a calibrated hit probability. No maximum holding-time exit is imposed; positions close on structural stop or net target.\n\n## Fixed entry, exits and fees
 
 - Each accepted signal shows one fixed executable entry using the appropriate bid/ask plus residual slippage. Paper positions use that same entry.
 - Structural room and measured movement capacity cap the gross target (maximum 1.20%); the engine solves the exit price for at least 0.40% net reward after the 0.075% round-trip fee and estimated slippage, with extension up to 0.70% net only when supported.
@@ -31,8 +33,8 @@ Android technical market-analysis and paper-trading app for Binance USDⓈ-M USD
 ## Forward paper validation
 
 - Open and closed paper records retain their entry-time funding schedule, settlement timestamps and funding cashflows. Realised/unrealised P&L includes entry/exit fees, estimated slippage and reconciled Binance funding settlements.
-- Validation metrics exclude legacy history and use a dedicated 2.9.11 next-5m strategy ID.
-- The portfolio displays closed-trade count, net win rate, average net return, profit factor, closed-trade drawdown, separate LONG/SHORT results, open P&L and total account P&L.
+- Validation metrics exclude legacy history and use a dedicated 2.9.12 multi-horizon strategy ID.
+- The portfolio displays closed-trade count, net win rate, average net return, profit factor, closed-trade drawdown, separate LONG/SHORT results, open P&L and total account P&L. Open positions show source timeframe and ETA; trade history compares estimated target time with actual holding time.
 - Its evidence indicator requires at least 100 closed trades, at least 30 trades per side, profit factor ≥1.20, positive average net return and closed-trade drawdown ≤5%. A pass is not live-trading approval.
 - Drawdown uses closed trades only; current total account P&L includes open P&L at the latest mark but is not an intratrade peak-to-trough drawdown series. USDT values are displayed using a 1:1 USD estimate.
 - These metrics are evidence for review, not an automatic real-trading approval.
