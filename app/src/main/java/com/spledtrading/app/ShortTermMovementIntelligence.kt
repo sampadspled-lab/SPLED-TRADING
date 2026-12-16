@@ -33,8 +33,10 @@ internal object ShortTermMovementIntelligence {
 
     private const val MIN_STOP_PCT = 0.05
     private const val MAX_STOP_PCT = 0.80
-    private const val MIN_DIRECTIONAL_VOTES = 5
-    private const val MIN_DIRECTIONAL_VOTE_MARGIN = 2
+    private const val FIVE_MINUTE_MIN_DIRECTIONAL_VOTES = 5
+    private const val FIVE_MINUTE_DIRECTIONAL_VOTE_MARGIN = 2
+    private const val ONE_MINUTE_MIN_DIRECTIONAL_VOTES = 4
+    private const val ONE_MINUTE_DIRECTIONAL_VOTE_MARGIN = 1
 
     fun analyze(
         candles: List<OhlcCandle>,
@@ -68,7 +70,8 @@ internal object ShortTermMovementIntelligence {
         val atrPct = recentAtr / price * 100.0
         if (!atrPct.isFinite() || atrPct !in 0.015..5.0) return reject("ATR outside tradable volatility band")
 
-        val priorBars = candles.dropLast(1).takeLast(6)
+        val rangeLookback = if (timeframeMinutes == 1) 12 else 8
+        val priorBars = candles.dropLast(1).takeLast(rangeLookback)
         val priorHigh = priorBars.maxOf { it.high }
         val priorLow = priorBars.minOf { it.low }
         val shortRangePct = (priorHigh - priorLow) / price * 100.0
@@ -102,8 +105,12 @@ internal object ShortTermMovementIntelligence {
             price <= vwap
         ).count { it }
 
-        val side = selectDirection(longVotes, shortVotes)
-            ?: return reject("directional confluence below 5/7 or LONG/SHORT vote margin below 2")
+        val side = selectDirection(longVotes, shortVotes, timeframeMinutes)
+            ?: return reject(
+                if (timeframeMinutes == 1)
+                    "1m directional confluence below 4/7 or vote margin below 1"
+                else "5m directional confluence below 5/7 or LONG/SHORT vote margin below 2"
+            )
         val isLong = side == "LONG"
         val directionalImpulsePct = (last.close / last.open - 1.0) * 100.0
         if (!directionalImpulsePct.isFinite()) return reject("invalid latest-candle impulse")
@@ -155,7 +162,9 @@ internal object ShortTermMovementIntelligence {
 
         // Estimate the furthest plausible gross move, then convert the selected net target
         // back into a market price after both-side fees and estimated exit slippage.
-        val capacityTarget = min(grossCapacity * 0.65, MAX_GROSS_TARGET_PCT)
+        // Use more of measured recent movement capacity; opposing-swing room,
+        // net-fee target and final executable R:R checks remain hard constraints.
+        val capacityTarget = min(grossCapacity * 0.78, MAX_GROSS_TARGET_PCT)
         val nearbyStructureRoom = nearestSwingRoomPct(candles, side, price)
         val breakoutHasPressure = breakoutConfirmed && dmiAligned &&
             (takerFlowAligned || relativeVolume >= 1.20)
@@ -238,13 +247,24 @@ internal object ShortTermMovementIntelligence {
     }
 
     /** A shared relative-volume vote is not direction-specific; require five total votes and a two-vote directional edge. */
-    internal fun selectDirection(longVotes: Int, shortVotes: Int): String? {
+    internal fun selectDirection(
+        longVotes: Int,
+        shortVotes: Int,
+        timeframeMinutes: Int = 5
+    ): String? {
         if (longVotes !in 0..7 || shortVotes !in 0..7) return null
+        val minimumVotes = when (timeframeMinutes) {
+            1 -> ONE_MINUTE_MIN_DIRECTIONAL_VOTES
+            5 -> FIVE_MINUTE_MIN_DIRECTIONAL_VOTES
+            else -> return null
+        }
+        val requiredMargin = if (timeframeMinutes == 1)
+            ONE_MINUTE_DIRECTIONAL_VOTE_MARGIN else FIVE_MINUTE_DIRECTIONAL_VOTE_MARGIN
         return when {
-            longVotes >= MIN_DIRECTIONAL_VOTES &&
-                longVotes >= shortVotes + MIN_DIRECTIONAL_VOTE_MARGIN -> "LONG"
-            shortVotes >= MIN_DIRECTIONAL_VOTES &&
-                shortVotes >= longVotes + MIN_DIRECTIONAL_VOTE_MARGIN -> "SHORT"
+            longVotes >= minimumVotes &&
+                longVotes >= shortVotes + requiredMargin -> "LONG"
+            shortVotes >= minimumVotes &&
+                shortVotes >= longVotes + requiredMargin -> "SHORT"
             else -> null
         }
     }
