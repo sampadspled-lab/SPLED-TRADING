@@ -132,7 +132,7 @@ data class PaperPosition(
     val entry: Double, val qty: Double, val exposureUsdt: Double, val collateralUsdt: Double,
     val riskUsdt: Double, val stop: Double, val target: Double, val openedAt: Long,
     val entryCost: Double, val feeRate: Double, val slipRate: Double,
-    var lastPrice: Double, var peakPrice: Double, var targetReached: Boolean = false,
+    var lastPrice: Double, var peakPrice: Double, var minimumProfitArmed: Boolean = false,
     val strategyEpoch: String = StrategyEpoch.LEGACY_ID,
     val nextFundingTimeMs: Long = 0L,
     val lastFundingSettledAtMs: Long = 0L,
@@ -853,7 +853,7 @@ private object BinancePublic {
                 continue
             }
             if (actualNetAtTarget + 1e-9 < NetProfitPolicy.ABSOLUTE_MIN_NET_PROFIT_PCT) {
-                rejectionReasons["Live execution · net target below 0.30% after current costs"] =
+                rejectionReasons["Live execution · net target below 0.40% after current costs"] =
                     (rejectionReasons["Live execution · net target below 0.30% after current costs"] ?: 0) + 1
                 continue
             }
@@ -1011,9 +1011,9 @@ private class PaperEngine private constructor(context: Context) {
 
     private val prefs = context.applicationContext.getSharedPreferences("spled_paper_v1", Context.MODE_PRIVATE)
     private var realisedLedger: RealisedPnlLedger = loadRealisedLedger()
-    private val validationStartedAtMs: Long = prefs.getLong("forward_validation_started_at_2916_parallel_1m", 0L)
+    private val validationStartedAtMs: Long = prefs.getLong("forward_validation_started_at_2917_parallel_1m", 0L)
         .takeIf { it > 0L } ?: System.currentTimeMillis().also {
-            prefs.edit().putLong("forward_validation_started_at_2916_parallel_1m", it).apply()
+            prefs.edit().putLong("forward_validation_started_at_2917_parallel_1m", it).apply()
         }
 
     fun forwardValidationStats(): ForwardValidationStats =
@@ -1049,7 +1049,7 @@ private class PaperEngine private constructor(context: Context) {
             o.getDouble("entry"),o.getDouble("qty"),o.getDouble("exposure"),o.getDouble("collateral"),
             o.getDouble("risk"),o.getDouble("stop"),o.getDouble("target"),o.getLong("opened"),
             o.getDouble("entryCost"),o.getDouble("fee"),o.getDouble("slip"),
-            o.getDouble("last"),o.getDouble("peak"),o.optBoolean("targetReached"),
+            o.getDouble("last"),o.getDouble("peak"),o.optBoolean("minimumProfitArmed", o.optBoolean("targetReached")),
             o.optString("strategyEpoch", StrategyEpoch.LEGACY_ID),
             o.optLong("nextFundingTimeMs", 0L), o.optLong("lastFundingSettledAtMs", 0L),
             o.optDouble("fundingPnlUsdt", 0.0),
@@ -1081,7 +1081,7 @@ private class PaperEngine private constructor(context: Context) {
             .put("side",x.side).put("entry",x.entry).put("qty",x.qty).put("exposure",x.exposureUsdt)
             .put("collateral",x.collateralUsdt).put("risk",x.riskUsdt).put("stop",x.stop).put("target",x.target)
             .put("opened",x.openedAt).put("entryCost",x.entryCost).put("fee",x.feeRate).put("slip",x.slipRate)
-            .put("last",x.lastPrice).put("peak",x.peakPrice).put("targetReached",x.targetReached)
+            .put("last",x.lastPrice).put("peak",x.peakPrice).put("minimumProfitArmed",x.minimumProfitArmed)
             .put("strategyEpoch",x.strategyEpoch).put("nextFundingTimeMs",x.nextFundingTimeMs)
             .put("lastFundingSettledAtMs",x.lastFundingSettledAtMs).put("fundingPnlUsdt",x.fundingPnlUsdt)
             .put("timeframeMinutes",x.timeframeMinutes).put("estimatedMinutesToTarget",x.estimatedMinutesToTarget)) }
@@ -1251,16 +1251,38 @@ private class PaperEngine private constructor(context: Context) {
     private fun manage() {
         val survivors = mutableListOf<PaperPosition>()
         val closed = mutableListOf<ClosedTrade>()
+        val nowMs = System.currentTimeMillis()
         for (p in positions) {
             val peak = if (p.side == "LONG") max(p.peakPrice, p.lastPrice) else min(p.peakPrice, p.lastPrice)
-            val trigger = PaperExitDecisionPolicy.decide(
-                p.side, p.lastPrice, p.stop, p.target
+            val minimumProfitTarget = NetProfitPolicy.marketPriceForNetTarget(
+                p.side, p.entry, NetProfitPolicy.MIN_NET_PROFIT_PCT, p.feeRate, p.slipRate
             )
-            val targetHit = trigger == PaperExitTrigger.PRICE_TARGET
-            val updated = p.copy(peakPrice = peak, targetReached = p.targetReached || targetHit)
+            val validProfitFloor = minimumProfitTarget?.let { floorPrice ->
+                if (p.side == "LONG") p.stop < floorPrice && floorPrice < p.target
+                else p.target < floorPrice && floorPrice < p.stop
+            } ?: false
+            val minimumProfitTouched = validProfitFloor && minimumProfitTarget?.let { floorPrice ->
+                if (p.side == "LONG") p.lastPrice >= floorPrice else p.lastPrice <= floorPrice
+            } == true
+            val trigger = PaperExitDecisionPolicy.decide(
+                side = p.side,
+                markPrice = p.lastPrice,
+                structuralStop = p.stop,
+                plannedTarget = p.target,
+                minimumProfitTarget = minimumProfitTarget.takeIf { validProfitFloor },
+                minimumProfitArmed = p.minimumProfitArmed,
+                openedAtMs = p.openedAt,
+                nowMs = nowMs
+            )
+            val updated = p.copy(
+                peakPrice = peak,
+                minimumProfitArmed = p.minimumProfitArmed || minimumProfitTouched
+            )
             val reason = when (trigger) {
                 PaperExitTrigger.STRUCTURAL_STOP -> "Protective structural stop · invalidation"
-                PaperExitTrigger.PRICE_TARGET -> "Planned price target reached · actual net includes fees, slippage and funding"
+                PaperExitTrigger.PRICE_TARGET -> "Planned extension target reached · actual net includes fees, slippage and funding"
+                PaperExitTrigger.MINIMUM_PROFIT_LOCK -> "Minimum +0.40% net floor reached again after extension retraced"
+                PaperExitTrigger.MAX_HOLD_TIME -> "Maximum 15-minute holding time reached"
                 null -> null
             }
             if (reason != null) {
@@ -1832,7 +1854,7 @@ private fun SpledApp(engine: PaperEngine) {
                     Spacer(Modifier.width(11.dp))
                     Column(Modifier.weight(1f)) {
                         Text("SPLED TRADING", fontSize = 19.sp, fontWeight = FontWeight.Black, color = Color.White)
-                        Text("USDⓈ-M FUTURES INTELLIGENCE · by Sampad · v2.9.16", fontSize = 9.sp, color = Gold)
+                        Text("USDⓈ-M FUTURES INTELLIGENCE · by Sampad · v2.9.17", fontSize = 9.sp, color = Gold)
                     }
                     Column(horizontalAlignment = Alignment.End) {
                         Text(if (running && feedLive) "● PAPER LIVE" else if (running) "● FEED WAIT" else "● PAUSED", color = if (running && feedLive) Green else Muted, fontSize = 10.sp, fontWeight = FontWeight.Bold)
@@ -1938,7 +1960,7 @@ private fun SpledApp(engine: PaperEngine) {
                                             MetricCard("Closed-trade DD", validation.closedTradeDrawdownPct?.let { "%.2f%%".format(it) } ?: "—", Modifier.weight(1f))
                                         }
                                         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                            MetricCard("2.9.16 net P&L", usd(netAccountPnl), Modifier.weight(1f), netAccountPnl >= 0.0)
+                                            MetricCard("2.9.17 net P&L", usd(netAccountPnl), Modifier.weight(1f), netAccountPnl >= 0.0)
                                             MetricCard("Open positions", "${engine.positions.size}/$MAX_OPEN_POSITIONS", Modifier.weight(1f))
                                         }
                                         Text("LONG ${validation.long.trades}/30 · ${validation.long.winRatePct?.let { "%.1f%%".format(it) } ?: "n/a"} wins    SHORT ${validation.short.trades}/30 · ${validation.short.winRatePct?.let { "%.1f%%".format(it) } ?: "n/a"} wins", color = Muted, fontSize = 10.sp)
@@ -1992,7 +2014,7 @@ private fun SpledApp(engine: PaperEngine) {
                                     Text("Base direction uses completed 5-minute bars. 15m/1h trend, BOS/liquidity sweeps, taker-flow, BTC relative strength, OI and order-book depth refine ranking softly.", color = Green, fontSize = 12.sp)
                                     Text("EMA 8/21 · RSI7 slope · MACD · RVOL · VWAP · ATR/ADX/DMI · candle structure · live bid/ask and wrong-way checks.", color = Muted, fontSize = 10.sp)
                                     Spacer(Modifier.height(8.dp))
-                                    Text("5m uses ATR-scaled impulse plus confirmed three-bar continuation; 1m triggers must align with the completed 5m trend. The technical score is not a calibrated win probability. Targets prefer 0.40% net; a structurally limited setup may use the 0.30% absolute net floor after configured fees and estimated slippage. Structure, 1.30 net R:R and wrong-way checks remain active.", color = Color(0xFFFFD58A), fontSize = 10.sp)
+                                    Text("5m uses ATR-scaled impulse plus confirmed three-bar continuation; 1m triggers must align with the completed 5m trend. The technical score is not a calibrated win probability. Every accepted target must clear at least 0.40% net after fees and estimated slippage; a setup with insufficient structural room is rejected. The paper engine arms this profit floor on first touch, permits extension up to 0.70% net when supported, and exits on a retracement to +0.40% or at the 15-minute maximum holding time. Structure, 1.30 net R:R and wrong-way checks remain active.", color = Color(0xFFFFD58A), fontSize = 10.sp)
                                 } }
                                 item { SignalPanel(signals) }
                             }
@@ -2137,11 +2159,17 @@ private fun ChartPanel(symbol: String, interval: String, candles: List<OhlcCandl
 
 @Composable
 private fun SignalPanel(signals: List<Signal>) {
-    PremiumCard("LIVE SIGNALS", "One fixed executable entry · analysis-based target · structural stop") {
+    PremiumCard("LIVE SIGNALS", "Fixed executable entry · +0.40% net floor · stretch target · structural stop") {
         if (signals.isEmpty()) {
             Text("No setup has passed the technical and live-price checks yet.", color = Muted, fontSize = 11.sp)
         }
         signals.take(20).forEach { signal ->
+            val floorPrice = NetProfitPolicy.effectiveSlippageRate(signal.spreadPct)?.let { slip ->
+                NetProfitPolicy.marketPriceForNetTarget(
+                    signal.side, signal.entry, NetProfitPolicy.MIN_NET_PROFIT_PCT,
+                    NetProfitPolicy.FEE_PER_SIDE_RATE, slip
+                )
+            }
             Column(Modifier.fillMaxWidth().padding(vertical = 10.dp), verticalArrangement = Arrangement.spacedBy(7.dp)) {
                 Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                     Column(Modifier.weight(1f)) {
@@ -2172,6 +2200,10 @@ private fun SignalPanel(signals: List<Signal>) {
                     Text("Estimated net after fees/slippage", color = Muted, fontSize = 9.sp)
                     Text("${"%.3f".format(signal.targetNetPct)}%", color = Green, fontSize = 10.sp, fontWeight = FontWeight.SemiBold)
                 }
+                Text(
+                    "Profit floor +0.40% net at ${floorPrice?.let { price(it) } ?: "unavailable"} · stretch target +${"%.3f".format(signal.targetNetPct)}% net · paper floor locks after first touch and exits on retrace; max paper hold 15m.",
+                    color = Gold, fontSize = 8.sp
+                )
                 Text(
                     "Estimated target time ${"%.1f".format(signal.estimatedMinutesToTarget)} min · ${signal.speedLabel} · expected move ${"%.3f".format(signal.expectedMovePerMinutePct)}%/min",
                     color = Gold, fontSize = 9.sp
