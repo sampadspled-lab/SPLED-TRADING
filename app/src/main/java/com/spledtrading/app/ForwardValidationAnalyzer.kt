@@ -30,15 +30,23 @@ internal data class ForwardValidationStats(
  * Calculates realised, cost-inclusive paper results from a version-scoped forward sample.
  * Legacy history and trades without entry-time/notional metadata are intentionally excluded.
  */
+internal object StrategyEpoch {
+    const val ID = "spled-2.9.11-next5m-net-v1"
+    const val LEGACY_ID = "legacy-unversioned"
+    const val LABEL = "2.9.11 NEXT-5M NET"
+}
+
 internal object ForwardValidationAnalyzer {
     fun calculate(
         history: List<ClosedTrade>,
         validationStartedAtMs: Long,
-        startingCapitalUsdt: Double
+        startingCapitalUsdt: Double,
+        strategyEpoch: String = StrategyEpoch.ID
     ): ForwardValidationStats {
         val trades = history
             .filter {
-                it.openedAt > 0L &&
+                it.strategyEpoch == strategyEpoch &&
+                    it.openedAt > 0L &&
                     it.openedAt >= validationStartedAtMs &&
                     it.notionalUsdt.isFinite() &&
                     it.notionalUsdt > 0.0 &&
