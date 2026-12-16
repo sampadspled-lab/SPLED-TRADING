@@ -8,9 +8,9 @@ class ShortTermMovementIntelligenceTest {
         var price = 100.0
         return (0 until 70).map { i ->
             val delta = if (up) {
-                if (i % 4 == 0) -0.03 else 0.065
+                if (i % 4 == 0) -0.03 else if (i == 69) 0.65 else 0.065
             } else {
-                if (i % 4 == 0) 0.03 else -0.065
+                if (i % 4 == 0) 0.03 else if (i == 69) -0.65 else -0.065
             }
             val open = price
             price += delta
@@ -23,8 +23,8 @@ class ShortTermMovementIntelligenceTest {
         }
     }
 
-    @Test fun usesThreeMinuteBarsAndPreservesOriginalSevenVotes() {
-        assertEquals("3m", ShortTermMovementIntelligence.INPUT_INTERVAL)
+    @Test fun usesFiveMinuteBarsAndPreservesOriginalSevenVotes() {
+        assertEquals("5m", ShortTermMovementIntelligence.INPUT_INTERVAL)
         val plan = ShortTermMovementIntelligence.analyze(trend(true), 0.02)
         assertNotNull(plan)
         assertEquals("LONG", plan!!.side)
@@ -34,6 +34,7 @@ class ShortTermMovementIntelligenceTest {
         assertTrue(plan.reason.contains("DMI ADX"))
         assertTrue(plan.targetGrossPct >= ShortTermMovementIntelligence.MIN_GROSS_MOVE_PCT)
         assertTrue(plan.targetGrossPct <= ShortTermMovementIntelligence.MAX_GROSS_TARGET_PCT)
+        assertTrue(plan.expectedNetPct >= NetProfitPolicy.MIN_NET_PROFIT_PCT)
         assertEquals(
             plan.targetGrossPct,
             (plan.target / plan.entry - 1.0) * 100.0,
@@ -45,7 +46,8 @@ class ShortTermMovementIntelligenceTest {
         val plan = ShortTermMovementIntelligence.analyze(trend(false), 0.02)
         assertNotNull(plan)
         assertEquals("SHORT", plan!!.side)
-        assertTrue(plan.targetGrossPct in 0.40..0.70)
+        assertTrue(plan.targetGrossPct in 0.40..ShortTermMovementIntelligence.MAX_GROSS_TARGET_PCT)
+        assertTrue(plan.expectedNetPct >= NetProfitPolicy.MIN_NET_PROFIT_PCT)
         assertEquals(plan.targetGrossPct, (1.0 - plan.target / plan.entry) * 100.0, 1e-6)
     }
 
@@ -56,6 +58,18 @@ class ShortTermMovementIntelligenceTest {
         assertNotNull(short)
         assertTrue(long!!.reason.contains("taker buy 68%"))
         assertTrue(short!!.reason.contains("taker buy 32%"))
+    }
+
+    @Test fun fiveMinuteImpulseBelowHalfPercentIsRejected() {
+        val bars = trend(true).toMutableList()
+        val last = bars.last()
+        val close = last.open * 1.0049
+        bars[bars.lastIndex] = last.copy(
+            high = close + 0.01,
+            low = last.open - 0.01,
+            close = close
+        )
+        assertNull(ShortTermMovementIntelligence.analyze(bars, 0.02))
     }
 
     @Test fun flatMarketAndUntradeableSpreadDoNotCreateSignals() {
