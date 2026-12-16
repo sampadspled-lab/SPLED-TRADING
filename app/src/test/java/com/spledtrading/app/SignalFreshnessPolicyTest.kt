@@ -18,6 +18,13 @@ class SignalFreshnessPolicyTest {
         assertFalse(SignalFreshnessPolicy.isFresh(now+1L,now))
         assertFalse(SignalFreshnessPolicy.isFresh(0L,now))
     }
+    @Test fun oneMinuteSignalsExpireFasterThanFiveMinuteSignals(){
+        val now=3_000_000L
+        assertEquals(90_000L,SignalFreshnessPolicy.maxSignalAgeMsForTimeframe(1))
+        assertTrue(SignalFreshnessPolicy.isFreshForTimeframe(now-60_000L,now,1))
+        assertFalse(SignalFreshnessPolicy.isFreshForTimeframe(now-90_001L,now,1))
+        assertTrue(SignalFreshnessPolicy.isFreshForTimeframe(now-4L*60L*1000L,now,5))
+    }
     @Test fun signalKeyIsStablePerSymbolAndClosedCandle(){
         assertEquals("BTCUSDT|12345",SignalFreshnessPolicy.signalKey(" btcusdt ",12345L))
         assertNotEquals(SignalFreshnessPolicy.signalKey("BTCUSDT",12345L),SignalFreshnessPolicy.signalKey("BTCUSDT",12346L))
