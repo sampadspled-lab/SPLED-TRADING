@@ -74,6 +74,24 @@ class AdvancedMarketIntelligenceTest {
         assertTrue(result.summary.contains("base 3m setup retained"))
     }
 
+    @Test fun contextPenaltyDoesNotReplaceOriginalBaseScore() {
+        val base = Signal(
+            symbol = "TESTUSDT",
+            side = "LONG",
+            score = 64.0,
+            entry = 100.0,
+            target = 100.4,
+            stop = 99.5,
+            stopPct = 0.5,
+            targetGrossPct = 0.4,
+            reason = "base setup"
+        )
+        val contextRanked = base.copy(score = 58.0)
+
+        assertEquals(58.0, contextRanked.score, 1e-9)
+        assertEquals(64.0, contextRanked.baseScore, 1e-9)
+    }
+
     @Test fun orderBookImbalanceIsBoundedAndRejectsInvalidDepth() {
         assertEquals(0.5, OrderBookNotional(30.0, 10.0).imbalance()!!, 1e-9)
         assertEquals(-0.5, OrderBookNotional(10.0, 30.0).imbalance()!!, 1e-9)
