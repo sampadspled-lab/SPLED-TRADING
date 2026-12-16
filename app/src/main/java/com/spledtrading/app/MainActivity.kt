@@ -419,6 +419,17 @@ private object BinancePublic {
         onProgress: (completed: Int, total: Int) -> Unit = { _, _ -> }
     ): ScanResult = withContext(Dispatchers.IO) {
         scanMutex.withLock {
+        val clockRequestStartedAt = System.currentTimeMillis()
+        val clockPayload = JSONObject(get("/fapi/v1/time"))
+        val clockResponseReceivedAt = System.currentTimeMillis()
+        if (!BinanceServerClock.synchronize(
+                clockPayload.optLong("serverTime", 0L),
+                clockRequestStartedAt,
+                clockResponseReceivedAt
+            )
+        ) {
+            throw IllegalStateException("Binance server clock sample is invalid or too slow; scan skipped")
+        }
         val info = JSONObject(get("/fapi/v1/exchangeInfo")).getJSONArray("symbols")
         val tickers = JSONArray(get("/fapi/v1/ticker/24hr"))
         val books = JSONArray(get("/fapi/v1/ticker/bookTicker"))
@@ -704,6 +715,7 @@ private object BinancePublic {
         }.getOrDefault(emptyMap())
         onProgress(scanTotal, scanTotal)
         val now = System.currentTimeMillis()
+        val exchangeNow = BinanceServerClock.nowMs()
         val verified = mutableListOf<Signal>()
         for (signal in candidates) {
             val livePrice = livePrices[signal.symbol]
@@ -712,12 +724,12 @@ private object BinancePublic {
             val bookQuote = freshBookQuotes[signal.symbol] ?: bookQuotes[signal.symbol]
             val entryQuote = bookQuote?.entryQuotePrice(signal.side)
             val premiumFresh = premium != null && premium.updatedAt > 0L &&
-                now - premium.updatedAt in 0L..30_000L && premium.nextFundingTimeMs > now
+                now - premium.updatedAt in 0L..30_000L && premium.nextFundingTimeMs > exchangeNow
             val directionIntact = livePrice != null && markPrice != null && entryQuote != null &&
                 WrongWayTradeGuard.liveDirectionIntact(signal.side, signal.entry, livePrice, markPrice, entryQuote)
             val basicAccepted = livePrice != null && markPrice != null && premiumFresh &&
                 bookQuote != null && bookQuote.isFresh(now) && entryQuote != null && premiumFresh &&
-                SignalFreshnessPolicy.isFreshForTimeframe(signal.sourceCandleCloseTimeMs, now, signal.timeframeMinutes) &&
+                SignalFreshnessPolicy.isFreshForTimeframe(signal.sourceCandleCloseTimeMs, exchangeNow, signal.timeframeMinutes) &&
                 SignalFreshnessPolicy.isEntryDriftAcceptable(signal.entry, livePrice) &&
                 SignalFreshnessPolicy.isEntryDriftAcceptable(signal.entry, entryQuote) &&
                 SignalFreshnessPolicy.isPriceInsidePlan(signal.side, livePrice, signal.stop, signal.target) &&
@@ -802,7 +814,7 @@ private object BinancePublic {
 
     private fun closedCandles(raw: JSONArray): JSONArray {
         val out = JSONArray()
-        val now = System.currentTimeMillis()
+        val now = BinanceServerClock.nowMs()
         for (i in 0 until raw.length()) {
             val candle = raw.optJSONArray(i) ?: continue
             val closeTime = candle.optLong(6, 0L)
@@ -830,7 +842,7 @@ private object BinancePublic {
         val candles = parseCandles(bars)
         val plan = ShortTermMovementIntelligence.analyze(candles, spreadPct, timeframeMinutes) ?: return null
         val closeTime = bars.getJSONArray(bars.length() - 1).optLong(6, 0L)
-        if (!SignalFreshnessPolicy.isCandleClosed(closeTime, System.currentTimeMillis())) return null
+        if (!SignalFreshnessPolicy.isCandleClosed(closeTime, BinanceServerClock.nowMs())) return null
         return Signal(
             symbol = symbol,
             side = plan.side,
@@ -961,16 +973,19 @@ private class PaperEngine private constructor(context: Context) {
         val starts = mutableListOf<Long>()
         positions.filter { it.symbol == symbol }.forEach { p ->
             val dueAt = p.nextFundingTimeMs
-            if (dueAt > 0L && nowMs >= dueAt + 15_000L && p.openedAt <= dueAt &&
+            val openedAtExchange = BinanceServerClock.toExchangeTime(p.openedAt)
+            if (dueAt > 0L && nowMs >= dueAt + 15_000L && openedAtExchange <= dueAt &&
                 p.lastFundingSettledAtMs < dueAt) {
-                starts.add(maxOf(p.openedAt, p.lastFundingSettledAtMs + 1L))
+                starts.add(maxOf(openedAtExchange, p.lastFundingSettledAtMs + 1L))
             }
         }
         history.filter { it.symbol == symbol }.forEach { t ->
             val dueAt = t.nextFundingTimeMs
-            if (dueAt > 0L && nowMs >= dueAt + 15_000L && t.openedAt <= dueAt &&
-                t.closedAt >= dueAt && t.lastFundingSettledAtMs < dueAt) {
-                starts.add(maxOf(t.openedAt, t.lastFundingSettledAtMs + 1L))
+            val openedAtExchange = BinanceServerClock.toExchangeTime(t.openedAt)
+            val closedAtExchange = BinanceServerClock.toExchangeTime(t.closedAt)
+            if (dueAt > 0L && nowMs >= dueAt + 15_000L && openedAtExchange <= dueAt &&
+                closedAtExchange >= dueAt && t.lastFundingSettledAtMs < dueAt) {
+                starts.add(maxOf(openedAtExchange, t.lastFundingSettledAtMs + 1L))
             }
         }
         return starts.minOrNull()
@@ -989,8 +1004,8 @@ private class PaperEngine private constructor(context: Context) {
             var delta = 0.0
             var lastApplied = p.lastFundingSettledAtMs
             ordered.forEach { event ->
-                if (event.fundingTimeMs > lastApplied && event.fundingTimeMs >= p.openedAt &&
-                    event.fundingTimeMs <= System.currentTimeMillis()) {
+                if (event.fundingTimeMs > lastApplied && event.fundingTimeMs >= BinanceServerClock.toExchangeTime(p.openedAt) &&
+                    event.fundingTimeMs <= BinanceServerClock.nowMs()) {
                     val cashflow = FundingSettlementPolicy.cashflowUsdt(p.side, p.qty, event.markPrice, event.fundingRate)
                     if (cashflow != null) { delta += cashflow; lastApplied = event.fundingTimeMs; applied++ }
                 }
@@ -1006,8 +1021,8 @@ private class PaperEngine private constructor(context: Context) {
             var delta = 0.0
             var lastApplied = t.lastFundingSettledAtMs
             ordered.forEach { event ->
-                if (event.fundingTimeMs > lastApplied && event.fundingTimeMs >= t.openedAt &&
-                    event.fundingTimeMs <= t.closedAt) {
+                if (event.fundingTimeMs > lastApplied && event.fundingTimeMs >= BinanceServerClock.toExchangeTime(t.openedAt) &&
+                    event.fundingTimeMs <= BinanceServerClock.toExchangeTime(t.closedAt)) {
                     val qty = t.notionalUsdt / t.entry
                     val cashflow = FundingSettlementPolicy.cashflowUsdt(t.side, qty, event.markPrice, event.fundingRate)
                     if (cashflow != null) { delta += cashflow; lastApplied = event.fundingTimeMs; applied++ }
@@ -1026,11 +1041,11 @@ private class PaperEngine private constructor(context: Context) {
 
     @Synchronized fun fundingReconciliationPending(nowMs: Long): Boolean =
         positions.any { p -> p.strategyEpoch == StrategyEpoch.ID &&
-            p.nextFundingTimeMs > 0L && p.openedAt <= p.nextFundingTimeMs &&
+            p.nextFundingTimeMs > 0L && BinanceServerClock.toExchangeTime(p.openedAt) <= p.nextFundingTimeMs &&
             nowMs >= p.nextFundingTimeMs + 15_000L && p.lastFundingSettledAtMs < p.nextFundingTimeMs } ||
         history.any { t -> t.strategyEpoch == StrategyEpoch.ID &&
-            t.nextFundingTimeMs > 0L && t.openedAt <= t.nextFundingTimeMs &&
-            t.closedAt >= t.nextFundingTimeMs && nowMs >= t.nextFundingTimeMs + 15_000L &&
+            t.nextFundingTimeMs > 0L && BinanceServerClock.toExchangeTime(t.openedAt) <= t.nextFundingTimeMs &&
+            BinanceServerClock.toExchangeTime(t.closedAt) >= t.nextFundingTimeMs && nowMs >= t.nextFundingTimeMs + 15_000L &&
             t.lastFundingSettledAtMs < t.nextFundingTimeMs }
 
     @Synchronized fun enter(signals: List<Signal>) {
@@ -1041,7 +1056,7 @@ private class PaperEngine private constructor(context: Context) {
         for (s in signals) {
             if (current.size >= MAX_OPEN_POSITIONS) break
             val signalKey = SignalFreshnessPolicy.signalKey(s.symbol, s.sourceCandleCloseTimeMs) ?: continue
-            if (s.nextFundingTimeMs <= System.currentTimeMillis()) continue
+            if (s.nextFundingTimeMs <= BinanceServerClock.nowMs()) continue
             // Context adjustments only reorder the shortlist; they must not introduce
             // a new hard veto for a candidate that passed the unchanged base engine.
             if (signalKey in processedSignalKeys || s.baseScore < 60.0 || s.symbol in used) continue
@@ -1290,20 +1305,20 @@ class TradingForegroundService : Service() {
                                 lastPositionMarkAt[symbol] = now
                                 paper.updatePrices(mapOf(symbol to premium.markPrice))
                             }
-                            val fundingStart = paper.fundingCatchUpStartMs(symbol, now)
+                            val fundingStart = paper.fundingCatchUpStartMs(symbol, BinanceServerClock.nowMs())
                             if (fundingStart != null && now >= (fundingRetryAfterMs[symbol] ?: 0L) &&
                                 fundingSyncInFlight.add(symbol)
                             ) {
                                 serviceScope.launch {
                                     try {
                                         val settlements = BinancePublic.fetchFundingSettlements(
-                                            symbol, fundingStart, System.currentTimeMillis()
+                                            symbol, fundingStart, BinanceServerClock.nowMs()
                                         )
                                         val applied = paper.applyFundingSettlements(
                                             symbol, settlements, premium.nextFundingTimeMs
                                         )
                                         if (applied > 0 && paper.fundingCatchUpStartMs(
-                                                symbol, System.currentTimeMillis()
+                                                symbol, BinanceServerClock.nowMs()
                                             ) == null
                                         ) {
                                             fundingRetryAfterMs.remove(symbol)
@@ -1662,7 +1677,7 @@ private fun SpledApp(engine: PaperEngine) {
                                 item {
                                     val validation = engine.forwardValidationStats()
                                     val netAccountPnl = engine.currentStrategyNetPnl()
-                                    val fundingPending = engine.fundingReconciliationPending(System.currentTimeMillis())
+                                    val fundingPending = engine.fundingReconciliationPending(BinanceServerClock.nowMs())
                                     val sampleGate = !fundingPending && validation.trades >= 100 &&
                                         validation.long.trades >= 30 && validation.short.trades >= 30 &&
                                         (validation.profitFactor ?: 0.0) >= 1.20 &&
