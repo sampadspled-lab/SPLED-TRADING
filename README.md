@@ -21,7 +21,7 @@ Android technical market-analysis and paper-trading app for Binance USDⓈ-M USD
 - ATR, Wilder ADX/+DI/-DI, taker-buy volume, ATR expansion, structural swing room and wrong-way checks remain.
 - Up to 12 preliminary candidates receive optional 15-minute and 1-hour trend context, BOS/liquidity-sweep structure, 5/10/20-bar taker-flow delta, relative strength versus BTC, open-interest change snapshots and order-book depth imbalance.
 - 15m/1h trend, BOS/liquidity, taker flow, BTC relative strength, OI and book depth are ranking context. A final paper entry additionally requires a fresh executable quote, fresh mark/index/funding schedule, intact direction, structure and risk checks.
-- Advanced-context requests are bounded to four concurrent candidates; the shortlist is capped at 12 so optional enrichment cannot keep the 1-minute signals waiting. The 1-minute scan is bounded to four concurrent requests over 100 candidates.
+- The 5-minute universe scan is bounded to 12 concurrent requests and the parallel 1-minute scan to six concurrent requests over 100 candidates. Optional advanced-context requests remain bounded to four concurrent candidates with a 12-candidate shortlist.
 
 ## Multi-horizon ranking
 
