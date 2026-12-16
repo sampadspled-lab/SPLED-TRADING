@@ -75,11 +75,13 @@ internal object OpportunityRankingPolicy {
         if (closes.any { !it.isFinite() || it <= 0.0 }) return false
         val fast = ema(closes, 8)
         val slow = ema(closes, 21)
-        val priorFast = ema(closes.dropLast(2), 8)
+        val priorSlow = ema(closes.dropLast(2), 21)
         val last = closes.last()
+        if (!fast.isFinite() || !slow.isFinite() || !priorSlow.isFinite()) return false
         return when (side) {
-            "LONG" -> fast > slow && fast >= priorFast && last >= slow
-            "SHORT" -> fast < slow && fast <= priorFast && last <= slow
+            // Fast EMA may soften during a pullback; the slower trend must remain intact.
+            "LONG" -> fast > slow && slow >= priorSlow && last >= slow
+            "SHORT" -> fast < slow && slow <= priorSlow && last <= slow
             else -> false
         }
     }
