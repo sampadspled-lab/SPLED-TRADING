@@ -854,7 +854,7 @@ private object BinancePublic {
             }
             if (actualNetAtTarget + 1e-9 < NetProfitPolicy.ABSOLUTE_MIN_NET_PROFIT_PCT) {
                 rejectionReasons["Live execution · net target below 0.40% after current costs"] =
-                    (rejectionReasons["Live execution · net target below 0.30% after current costs"] ?: 0) + 1
+                    (rejectionReasons["Live execution · net target below 0.40% after current costs"] ?: 0) + 1
                 continue
             }
             val stopPct = abs(entryFill - signal.stop) / entryFill * 100.0
@@ -1103,7 +1103,9 @@ private class PaperEngine private constructor(context: Context) {
 
     @Synchronized fun updatePrices(prices: Map<String, Double>) {
         positions = positions.map { p -> p.copy(lastPrice = prices[p.symbol] ?: p.lastPrice) }
-        manage()
+        // Evaluate only positions whose mark price was refreshed in this update. Other
+        // symbols may still have an old cached mark and must not be time-exited on it.
+        manage(prices.keys)
         persist()
     }
 
@@ -1248,11 +1250,15 @@ private class PaperEngine private constructor(context: Context) {
         return gross - p.entryCost - exitFee + p.fundingPnlUsdt
     }
 
-    private fun manage() {
+    private fun manage(updatedSymbols: Set<String>) {
         val survivors = mutableListOf<PaperPosition>()
         val closed = mutableListOf<ClosedTrade>()
         val nowMs = System.currentTimeMillis()
         for (p in positions) {
+            if (p.symbol !in updatedSymbols) {
+                survivors.add(p)
+                continue
+            }
             val peak = if (p.side == "LONG") max(p.peakPrice, p.lastPrice) else min(p.peakPrice, p.lastPrice)
             val minimumProfitTarget = NetProfitPolicy.marketPriceForNetTarget(
                 p.side, p.entry, NetProfitPolicy.MIN_NET_PROFIT_PCT, p.feeRate, p.slipRate
