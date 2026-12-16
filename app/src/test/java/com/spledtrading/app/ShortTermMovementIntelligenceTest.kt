@@ -75,7 +75,7 @@ class ShortTermMovementIntelligenceTest {
         val bars = trend(true).toMutableList()
         for (i in bars.lastIndex - 2..bars.lastIndex) {
             val previous = bars[i]
-            val close = previous.open * 1.0040
+            val close = previous.open * 1.0049
             bars[i] = previous.copy(
                 high = close + 0.02,
                 low = previous.open - 0.01,
