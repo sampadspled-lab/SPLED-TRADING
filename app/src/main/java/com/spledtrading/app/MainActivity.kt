@@ -122,7 +122,10 @@ data class PaperPosition(
     val riskInr: Double, val stop: Double, val target: Double, val openedAt: Long,
     val entryCost: Double, val feeRate: Double, val slipRate: Double,
     var lastPrice: Double, var peakPrice: Double, var targetReached: Boolean = false,
-    val strategyEpoch: String = StrategyEpoch.LEGACY_ID
+    val strategyEpoch: String = StrategyEpoch.LEGACY_ID,
+    val nextFundingTimeMs: Long = 0L,
+    val lastFundingSettledAtMs: Long = 0L,
+    val fundingPnlUsdt: Double = 0.0
 )
 data class ClosedTrade(
     val symbol: String, val side: String, val entry: Double, val exit: Double,
@@ -130,7 +133,10 @@ data class ClosedTrade(
     /** Opening timestamp and notional are required for version-scoped validation metrics. */
     val openedAt: Long = 0L,
     val notionalUsdt: Double = 0.0,
-    val strategyEpoch: String = StrategyEpoch.LEGACY_ID
+    val strategyEpoch: String = StrategyEpoch.LEGACY_ID,
+    val fundingPnlUsdt: Double = 0.0,
+    val lastFundingSettledAtMs: Long = 0L,
+    val nextFundingTimeMs: Long = 0L
 )
 data class FuturesPremium(
     val markPrice: Double,
@@ -278,6 +284,36 @@ private object BinancePublic {
                 }
             }
         }
+    }
+
+    /** Exact fundingTime, fundingRate and settlement markPrice from Binance history. */
+    fun fetchFundingSettlements(symbol: String, startTimeMs: Long, endTimeMs: Long): List<FundingSettlement> {
+        require(symbol.matches(Regex("^[A-Z0-9_]+$"))) { "Invalid symbol" }
+        require(startTimeMs > 0L && endTimeMs >= startTimeMs) { "Invalid funding history window" }
+        val records = mutableListOf<FundingSettlement>()
+        var cursor = startTimeMs
+        var pages = 0
+        while (cursor <= endTimeMs && pages < 100) {
+            val rows = JSONArray(get("/fapi/v1/fundingRate?symbol=" + symbol + "&startTime=" + cursor + "&endTime=" + endTimeMs + "&limit=1000"))
+            if (rows.length() == 0) break
+            val batch = (0 until rows.length()).mapNotNull { index ->
+                val row = rows.getJSONObject(index)
+                val rate = row.optString("fundingRate").toDoubleOrNull() ?: return@mapNotNull null
+                val mark = row.optString("markPrice").toDoubleOrNull() ?: return@mapNotNull null
+                val time = row.optLong("fundingTime", 0L)
+                if (time <= 0L || mark <= 0.0 || !rate.isFinite()) null
+                else FundingSettlement(row.optString("symbol"), time, rate, mark)
+            }.sortedBy { it.fundingTimeMs }
+            if (batch.isEmpty()) break
+            records.addAll(batch)
+            val lastTime = batch.last().fundingTimeMs
+            if (lastTime < cursor) throw IllegalStateException("Funding history pagination did not advance")
+            if (rows.length() < 1000) break
+            cursor = lastTime + 1L
+            pages++
+        }
+        if (pages >= 100 && cursor <= endTimeMs) throw IllegalStateException("Funding history catch-up exceeded page limit")
+        return records.distinctBy { it.fundingTimeMs }.sortedBy { it.fundingTimeMs }
     }
 
     suspend fun fetchCandles(symbol: String, interval: String): List<OhlcCandle> = withContext(Dispatchers.IO) {
