@@ -852,7 +852,7 @@ private class PaperEngine private constructor(context: Context) {
     }
 
     private val prefs = context.applicationContext.getSharedPreferences("spled_paper_v1", Context.MODE_PRIVATE)
-    private val validationStartedAtMs: Long = prefs.getLong("forward_validation_started_at_2911_next5m", 0L)
+    private val validationStartedAtMs: Long = prefs.getLong("forward_validation_started_at_2912_multihorizon", 0L)
         .takeIf { it > 0L } ?: System.currentTimeMillis().also {
             prefs.edit().putLong("forward_validation_started_at_2911_next5m", it).apply()
         }
@@ -1557,7 +1557,7 @@ private fun SpledApp(engine: PaperEngine) {
                     Spacer(Modifier.width(11.dp))
                     Column(Modifier.weight(1f)) {
                         Text("SPLED TRADING", fontSize = 19.sp, fontWeight = FontWeight.Black, color = Color.White)
-                        Text("USDⓈ-M FUTURES INTELLIGENCE · by Sampad · v2.9.11", fontSize = 9.sp, color = Gold)
+                        Text("USDⓈ-M FUTURES INTELLIGENCE · by Sampad · v2.9.12", fontSize = 9.sp, color = Gold)
                     }
                     Column(horizontalAlignment = Alignment.End) {
                         Text(if (running && feedLive) "● PAPER LIVE" else if (running) "● FEED WAIT" else "● PAUSED", color = if (running && feedLive) Green else Muted, fontSize = 10.sp, fontWeight = FontWeight.Bold)
