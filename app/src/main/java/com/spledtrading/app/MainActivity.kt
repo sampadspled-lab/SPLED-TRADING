@@ -88,7 +88,7 @@ private val Red = Color(0xFFFF7380)
 private val Muted = Color(0xFF9AABC8)
 private const val START_CAPITAL = 350_000.0
 private const val SLOT_CAP = 50_000.0
-private const val FX_USDT_INR_ESTIMATE = 1.0
+private const val USDT_TO_USD_ESTIMATE = 1.0
 private const val MAX_OPEN_POSITIONS = 5
 private const val MAX_SINGLE_TRADE_RISK_FRACTION = 0.005
 private const val MAX_AGGREGATE_RISK_FRACTION = 0.02
@@ -126,8 +126,8 @@ data class Signal(
 )
 data class PaperPosition(
     val id: String, val slot: Int, val symbol: String, val side: String,
-    val entry: Double, val qty: Double, val exposureInr: Double, val collateralInr: Double,
-    val riskInr: Double, val stop: Double, val target: Double, val openedAt: Long,
+    val entry: Double, val qty: Double, val exposureUsdt: Double, val collateralUsdt: Double,
+    val riskUsdt: Double, val stop: Double, val target: Double, val openedAt: Long,
     val entryCost: Double, val feeRate: Double, val slipRate: Double,
     var lastPrice: Double, var peakPrice: Double, var targetReached: Boolean = false,
     val strategyEpoch: String = StrategyEpoch.LEGACY_ID,
@@ -958,8 +958,8 @@ private class PaperEngine private constructor(context: Context) {
     private fun persist() {
         val p = JSONArray()
         positions.forEach { x -> p.put(JSONObject().put("id",x.id).put("slot",x.slot).put("symbol",x.symbol)
-            .put("side",x.side).put("entry",x.entry).put("qty",x.qty).put("exposure",x.exposureInr)
-            .put("collateral",x.collateralInr).put("risk",x.riskInr).put("stop",x.stop).put("target",x.target)
+            .put("side",x.side).put("entry",x.entry).put("qty",x.qty).put("exposure",x.exposureUsdt)
+            .put("collateral",x.collateralUsdt).put("risk",x.riskUsdt).put("stop",x.stop).put("target",x.target)
             .put("opened",x.openedAt).put("entryCost",x.entryCost).put("fee",x.feeRate).put("slip",x.slipRate)
             .put("last",x.lastPrice).put("peak",x.peakPrice).put("targetReached",x.targetReached)
             .put("strategyEpoch",x.strategyEpoch).put("nextFundingTimeMs",x.nextFundingTimeMs)
@@ -1085,15 +1085,15 @@ private class PaperEngine private constructor(context: Context) {
             val target = NetProfitPolicy.marketPriceForNetTarget(
                 s.side, entry, s.targetNetPct, fee, slip
             ) ?: continue
-            val qty = exposure / (entry * FX_USDT_INR_ESTIMATE)
+            val qty = exposure / (entry * USDT_TO_USD_ESTIMATE)
             if (SignalFreshnessPolicy.riskAmount(entry, s.stop, s.side, qty) == null) continue
             val adverseStopFill = if (s.side == "LONG") s.stop * (1.0 - slip) else s.stop * (1.0 + slip)
             val lossDistance = if (s.side == "LONG") entry - adverseStopFill else adverseStopFill - entry
             if (!lossDistance.isFinite() || lossDistance <= 0.0) continue
-            val stopExitFee = adverseStopFill * qty * FX_USDT_INR_ESTIMATE * fee
-            val risk = lossDistance * qty * FX_USDT_INR_ESTIMATE + exposure * fee + stopExitFee
+            val stopExitFee = adverseStopFill * qty * USDT_TO_USD_ESTIMATE * fee
+            val risk = lossDistance * qty * USDT_TO_USD_ESTIMATE + exposure * fee + stopExitFee
             if (!risk.isFinite() || risk > singleTradeRiskLimit) continue
-            if (current.sumOf { it.riskInr } + risk > aggregateRiskLimit) continue
+            if (current.sumOf { it.riskUsdt } + risk > aggregateRiskLimit) continue
             current.add(PaperPosition(UUID.randomUUID().toString(),slot,s.symbol,s.side,entry,qty,exposure,
                 collateral,risk,s.stop,target,System.currentTimeMillis(),exposure*fee,fee,slip,
                 s.markPrice,s.markPrice,false,StrategyEpoch.ID,s.nextFundingTimeMs,0L,0.0,
@@ -1110,9 +1110,9 @@ private class PaperEngine private constructor(context: Context) {
         val estimatedExit = if (p.side == "LONG") p.lastPrice * (1.0 - p.slipRate)
             else p.lastPrice * (1.0 + p.slipRate)
         val gross = (if (p.side == "LONG") estimatedExit - p.entry else p.entry - estimatedExit) *
-            p.qty * FX_USDT_INR_ESTIMATE
-        val exitNotionalInr = estimatedExit * p.qty * FX_USDT_INR_ESTIMATE
-        val exitFee = exitNotionalInr * p.feeRate
+            p.qty * USDT_TO_USD_ESTIMATE
+        val exitNotionalUsd = estimatedExit * p.qty * USDT_TO_USD_ESTIMATE
+        val exitFee = exitNotionalUsd * p.feeRate
         return gross - p.entryCost - exitFee + p.fundingPnlUsdt
     }
 
@@ -1135,8 +1135,8 @@ private class PaperEngine private constructor(context: Context) {
                 val exit = if (updated.side == "LONG") updated.lastPrice * (1.0 - updated.slipRate)
                     else updated.lastPrice * (1.0 + updated.slipRate)
                 val gross = (if (updated.side == "LONG") exit - updated.entry else updated.entry - exit) *
-                    updated.qty * FX_USDT_INR_ESTIMATE
-                val exitNotional = exit * updated.qty * FX_USDT_INR_ESTIMATE
+                    updated.qty * USDT_TO_USD_ESTIMATE
+                val exitNotional = exit * updated.qty * USDT_TO_USD_ESTIMATE
                 val exitFee = exitNotional * updated.feeRate
                 closed.add(ClosedTrade(
                     updated.symbol, updated.side, updated.entry, exit,
@@ -1172,10 +1172,17 @@ private class PaperEngine private constructor(context: Context) {
         history.filter { it.strategyEpoch == StrategyEpoch.ID }.sumOf { it.pnl } +
             positions.filter { it.strategyEpoch == StrategyEpoch.ID }.sumOf { mark(it) }
     fun dailyPnl(): Double {
-        val start = java.text.SimpleDateFormat("yyyyMMdd",Locale.US).format(Date())
-        return history.filter { java.text.SimpleDateFormat("yyyyMMdd",Locale.US).format(Date(it.closedAt)) == start }.sumOf { it.pnl } + unrealised()
+        val calendar = java.util.Calendar.getInstance()
+        calendar.set(java.util.Calendar.HOUR_OF_DAY, 0)
+        calendar.set(java.util.Calendar.MINUTE, 0)
+        calendar.set(java.util.Calendar.SECOND, 0)
+        calendar.set(java.util.Calendar.MILLISECOND, 0)
+        val dayStartMs = calendar.timeInMillis
+        val closedToday = history.filter { it.closedAt >= dayStartMs }.sumOf { it.pnl }
+        val openedTodayUnrealised = positions.filter { it.openedAt >= dayStartMs }.sumOf { mark(it) }
+        return closedToday + openedTodayUnrealised
     }
-    fun openRisk(): Double = positions.sumOf { it.riskInr }
+    fun openRisk(): Double = positions.sumOf { it.riskUsdt }
     @Synchronized fun reset() { positions = emptyList(); history = emptyList(); tradesToday = 0; processedSignalKeys.clear(); persist() }
 }
 
@@ -1739,7 +1746,7 @@ private fun SpledApp(engine: PaperEngine) {
                                         Row(Modifier.fillMaxWidth().padding(vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
                                             Text("%02d".format(slot), color = Gold, fontWeight = FontWeight.Bold, modifier = Modifier.width(30.dp))
                                             Column(Modifier.weight(1f)) { Text(p?.symbol ?: "Available", color = Color.White, fontWeight = FontWeight.SemiBold); Text(if (p == null) "Waiting for qualified setup" else "${p.side} · Entry ${price(p.entry)}", color = Muted, fontSize = 9.sp) }
-                                            if (p != null) Text(inr(markPosition(p)), color = if (markPosition(p) >= 0) Green else Red, fontSize = 11.sp)
+                                            if (p != null) Text(moneyUsd(markPosition(p)), color = if (markPosition(p) >= 0) Green else Red, fontSize = 11.sp)
                                         }
                                         if (slot < 5) HorizontalDivider(color = Panel2)
                                     }
@@ -1747,15 +1754,15 @@ private fun SpledApp(engine: PaperEngine) {
                                 item { PremiumCard("OPEN POSITIONS", "Paper positions only") {
                                     if (engine.positions.isEmpty()) Text("No open simulated positions.", color = Muted, fontSize = 11.sp)
                                     engine.positions.forEach { p ->
-                                        Row(verticalAlignment = Alignment.CenterVertically) { Column(Modifier.weight(1f)) { Text("${p.symbol} · ${p.side}", color = Color.White, fontWeight = FontWeight.Bold); Text("Entry ${price(p.entry)} · Last ${price(p.lastPrice)} · ${p.timeframeMinutes}m source · ETA ${"%.1f".format(p.estimatedMinutesToTarget)}m", color = Muted, fontSize = 10.sp) }; Text(inr(markPosition(p)), color = if (markPosition(p) >= 0) Green else Red) }
-                                        Text("Notional ${usd(p.exposureInr)} · Funding ${usd(p.fundingPnlUsdt)} · Stop ${price(p.stop)} · Target ${price(p.target)} · Risk ${usd(p.riskInr)}", color = Muted, fontSize = 9.sp)
+                                        Row(verticalAlignment = Alignment.CenterVertically) { Column(Modifier.weight(1f)) { Text("${p.symbol} · ${p.side}", color = Color.White, fontWeight = FontWeight.Bold); Text("Entry ${price(p.entry)} · Last ${price(p.lastPrice)} · ${p.timeframeMinutes}m source · ETA ${"%.1f".format(p.estimatedMinutesToTarget)}m", color = Muted, fontSize = 10.sp) }; Text(moneyUsd(markPosition(p)), color = if (markPosition(p) >= 0) Green else Red) }
+                                        Text("Notional ${usd(p.exposureUsdt)} · Funding ${usd(p.fundingPnlUsdt)} · Stop ${price(p.stop)} · Target ${price(p.target)} · Risk ${usd(p.riskUsdt)}", color = Muted, fontSize = 9.sp)
                                         TextButton(onClick = { engine.close(p) }) { Text("Close paper position", color = Gold) }
                                         HorizontalDivider(color = Panel2)
                                     }
                                 } }
                                 item { PremiumCard("TRADE HISTORY", "Completed virtual trades") {
                                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) { TextButton(onClick = { showHistory = !showHistory }) { Text(if (showHistory) "Hide history" else "Show history") }; TextButton(onClick = { engine.reset() }) { Text("Reset wallet") } }
-                                    if (showHistory) engine.history.take(50).forEach { t -> Row(Modifier.fillMaxWidth().padding(vertical = 5.dp), verticalAlignment = Alignment.CenterVertically) { Column(Modifier.weight(1f)) { Text("${t.symbol} · ${t.side}", color = Color.White, fontSize = 11.sp); Text("${t.timeframeMinutes}m source · ETA ${"%.1f".format(t.estimatedMinutesToTarget)}m · actual hold ${"%.1f".format(((t.closedAt-t.openedAt).coerceAtLeast(0L))/60_000.0)}m · ${t.reason}", color = Muted, fontSize = 9.sp) }; Text(inr(t.pnl), color = if (t.pnl >= 0) Green else Red, fontWeight = FontWeight.Bold) } }
+                                    if (showHistory) engine.history.take(50).forEach { t -> Row(Modifier.fillMaxWidth().padding(vertical = 5.dp), verticalAlignment = Alignment.CenterVertically) { Column(Modifier.weight(1f)) { Text("${t.symbol} · ${t.side}", color = Color.White, fontSize = 11.sp); Text("${t.timeframeMinutes}m source · ETA ${"%.1f".format(t.estimatedMinutesToTarget)}m · actual hold ${"%.1f".format(((t.closedAt-t.openedAt).coerceAtLeast(0L))/60_000.0)}m · ${t.reason}", color = Muted, fontSize = 9.sp) }; Text(moneyUsd(t.pnl), color = if (t.pnl >= 0) Green else Red, fontWeight = FontWeight.Bold) } }
                                 } }
                             }
                             3 -> {
@@ -1926,10 +1933,10 @@ private fun MetricCard(label:String,value:String,modifier:Modifier=Modifier,posi
         }
     }
 }
-private fun inr(n:Double):String = "$"+DecimalFormat("#,##0.00").format(n)
+private fun moneyUsd(n:Double):String = "$"+DecimalFormat("#,##0.00").format(n)
 private fun usd(n:Double):String = "$"+DecimalFormat("#,##0.00").format(n)
 private fun price(n:Double):String = DecimalFormat("0.########").format(n)
 private fun markPosition(p:PaperPosition):Double {
     val netPct = NetProfitPolicy.netReturnPct(p.side, p.entry, p.lastPrice, p.feeRate, p.slipRate) ?: return 0.0
-    return p.exposureInr * netPct / 100.0 + p.fundingPnlUsdt
+    return p.exposureUsdt * netPct / 100.0 + p.fundingPnlUsdt
 }
