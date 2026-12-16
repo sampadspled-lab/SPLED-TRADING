@@ -33,6 +33,7 @@ Android technical market-analysis and paper-trading app for Binance USDⓈ-M USD
 ## Fixed entry, exits and fees
 
 - Each accepted signal shows one fixed executable entry using the appropriate bid/ask plus residual slippage. Paper positions use that same entry.
+- Paper exit decisions use mark price: structural stop first, otherwise planned target touch closes the position. The recorded net P&L still includes all fees, slippage and reconciled funding, so a target touch is not automatically reported as a winning trade.
 - Structural room and measured movement capacity cap the gross target (maximum 1.20%); the engine solves the exit price for at least 0.40% net reward after the 0.075% round-trip fee and estimated slippage, with extension up to 0.70% net only when supported.
 - Structural invalidation determines the stop. The final executable quote must still offer at least 1.30 net reward/risk.
 - Maximum quoted spread is 0.08%; signal age is capped at 300 seconds and entry drift at 0.10%.
