@@ -33,7 +33,7 @@ internal object ShortTermMovementIntelligence {
 
     private const val MIN_STOP_PCT = 0.05
     private const val MAX_STOP_PCT = 0.80
-    private const val FIVE_MINUTE_MIN_DIRECTIONAL_VOTES = 5
+    private const val FIVE_MINUTE_MIN_DIRECTIONAL_VOTES = 4
     private const val FIVE_MINUTE_DIRECTIONAL_VOTE_MARGIN = 2
     private const val ONE_MINUTE_MIN_DIRECTIONAL_VOTES = 4
     private const val ONE_MINUTE_DIRECTIONAL_VOTE_MARGIN = 1
@@ -148,6 +148,10 @@ internal object ShortTermMovementIntelligence {
         val breakoutConfirmed = if (isLong) bullishBreakout && relativeVolume >= 1.10
             else bearishBreakout && relativeVolume >= 1.10
 
+        if (timeframeMinutes == 5 &&
+            !hasIndependentDirectionalConfirmation(dmiAligned, takerFlowAligned, breakoutConfirmed)
+        ) return reject("5m setup lacks independent DMI, taker-flow or volume-breakout confirmation")
+
         val extraConfluence = (if (dmiAligned) 5.0 else 0.0) +
             (if (takerFlowAligned) 4.0 else 0.0) +
             (if (volatilityExpanding) 3.0 else 0.0) +
@@ -245,6 +249,12 @@ internal object ShortTermMovementIntelligence {
             reason = reason
         )
     }
+
+    internal fun hasIndependentDirectionalConfirmation(
+        dmiAligned: Boolean,
+        takerFlowAligned: Boolean,
+        breakoutConfirmed: Boolean
+    ): Boolean = dmiAligned || takerFlowAligned || breakoutConfirmed
 
     /** One-minute votes are accepted only with completed 5m trend alignment; the primary 5m path keeps the stronger consensus floor. */
     internal fun selectDirection(
