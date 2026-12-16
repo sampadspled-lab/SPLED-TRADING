@@ -30,6 +30,26 @@ class OpportunityRankingPolicyTest {
         assertNull(OpportunityRankingPolicy.estimateTimeToTarget(0.4, 0.1, 0.2, 0))
     }
 
+    @Test fun oneMinuteTriggerCanUseOrderlyFiveMinutePullbackAboveSlowEma() {
+        var price = 100.0
+        val bars = (0 until 60).map { index ->
+            val open = price
+            price += if (index == 59) -0.04 else 0.12
+            OhlcCandle(open, maxOf(open, price) + 0.02, minOf(open, price) - 0.02, price, 1_000.0)
+        }
+        val closes = bars.map { it.close }
+        val fast = emaForTest(closes, 8)
+        assertTrue(closes.last() < fast)
+        assertTrue(OpportunityRankingPolicy.isFiveMinuteTrendAligned(bars, "LONG"))
+    }
+
+    private fun emaForTest(values: List<Double>, period: Int): Double {
+        val alpha = 2.0 / (period + 1.0)
+        var result = values.take(period).average()
+        for (i in period until values.size) result = values[i] * alpha + result * (1.0 - alpha)
+        return result
+    }
+
     @Test fun oneMinuteDirectionRequiresMatchingFiveMinuteTrend() {
         var price = 100.0
         val rising = (0 until 40).map {
