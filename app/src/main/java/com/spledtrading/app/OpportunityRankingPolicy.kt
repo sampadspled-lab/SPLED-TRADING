@@ -78,8 +78,8 @@ internal object OpportunityRankingPolicy {
         val priorFast = ema(closes.dropLast(2), 8)
         val last = closes.last()
         return when (side) {
-            "LONG" -> fast > slow && fast >= priorFast && last >= fast
-            "SHORT" -> fast < slow && fast <= priorFast && last <= fast
+            "LONG" -> fast > slow && fast >= priorFast && last >= slow
+            "SHORT" -> fast < slow && fast <= priorFast && last <= slow
             else -> false
         }
     }
