@@ -114,7 +114,13 @@ data class Signal(
     val fundingRate: Double = 0.0,
     val nextFundingTimeMs: Long = 0L,
     val spreadPct: Double = 0.0,
-    val targetNetPct: Double = NetProfitPolicy.MIN_NET_PROFIT_PCT
+    val targetNetPct: Double = NetProfitPolicy.MIN_NET_PROFIT_PCT,
+    val timeframeMinutes: Int = 5,
+    val expectedMovePerMinutePct: Double = 0.0,
+    val estimatedMinutesToTarget: Double = Double.NaN,
+    val speedLabel: String = "—",
+    val rankingScore: Double = score,
+    val netRewardRisk: Double = 0.0
 )
 data class PaperPosition(
     val id: String, val slot: Int, val symbol: String, val side: String,
@@ -125,7 +131,9 @@ data class PaperPosition(
     val strategyEpoch: String = StrategyEpoch.LEGACY_ID,
     val nextFundingTimeMs: Long = 0L,
     val lastFundingSettledAtMs: Long = 0L,
-    val fundingPnlUsdt: Double = 0.0
+    val fundingPnlUsdt: Double = 0.0,
+    val timeframeMinutes: Int = 5,
+    val estimatedMinutesToTarget: Double = 0.0
 )
 data class ClosedTrade(
     val symbol: String, val side: String, val entry: Double, val exit: Double,
@@ -136,7 +144,9 @@ data class ClosedTrade(
     val strategyEpoch: String = StrategyEpoch.LEGACY_ID,
     val fundingPnlUsdt: Double = 0.0,
     val lastFundingSettledAtMs: Long = 0L,
-    val nextFundingTimeMs: Long = 0L
+    val nextFundingTimeMs: Long = 0L,
+    val timeframeMinutes: Int = 5,
+    val estimatedMinutesToTarget: Double = 0.0
 )
 data class FuturesPremium(
     val markPrice: Double,
@@ -161,6 +171,8 @@ private object BinancePublic {
     private const val MAX_CONCURRENT_SYMBOL_ANALYSIS = 8
     private const val MAX_ADVANCED_CONTEXT_SYMBOLS = 40
     private const val MAX_CONCURRENT_ADVANCED_CONTEXT = 4
+    private const val MAX_ONE_MINUTE_ANALYSIS_SYMBOLS = 100
+    private const val MAX_CONCURRENT_ONE_MINUTE_ANALYSIS = 4
     private data class SymbolScanOutcome(
         val signal: Signal?,
         val analysed: Boolean,
@@ -468,7 +480,9 @@ private object BinancePublic {
             if (px.isFinite() && px > 0.0) prices[row.optString("symbol")] = px
         }
         onUniverseReady(prices.toMap())
-        val scanTotal = minOf(ranked.size, MAX_DEEP_ANALYSIS_SYMBOLS)
+        val baseScanTotal = minOf(ranked.size, MAX_DEEP_ANALYSIS_SYMBOLS)
+        val oneMinuteScanTotal = minOf(ranked.size, MAX_ONE_MINUTE_ANALYSIS_SYMBOLS)
+        val scanTotal = baseScanTotal + oneMinuteScanTotal
         onProgress(0, scanTotal)
         val rateLimited = AtomicBoolean(false)
         val completed = AtomicInteger(0)
@@ -483,7 +497,7 @@ private object BinancePublic {
                         val symbol = ticker.optString("symbol")
                         try {
                             val bars = closedCandles(JSONArray(
-                                get("/fapi/v1/klines?symbol=$symbol&interval=${ShortTermMovementIntelligence.INPUT_INTERVAL}&limit=100")
+                                get("/fapi/v1/klines?symbol=$symbol&interval=${ShortTermMovementIntelligence.INPUT_INTERVAL}&limit=99")
                             ))
                             val analysed = bars.length() >= 30
                             val spread = bookQuotes[symbol]?.spreadPct() ?: Double.NaN
@@ -493,7 +507,7 @@ private object BinancePublic {
                                 signal = signal,
                                 analysed = analysed,
                                 rejection = if (signal == null) "No short-term momentum / gross-move / spread / structural-risk setup" else null,
-                                candles = candles.takeIf { signal != null }
+                                candles = candles
                             )
                         } catch (e: BinanceRateLimitException) {
                             rateLimited.set(true)
@@ -510,34 +524,92 @@ private object BinancePublic {
             }.awaitAll()
         }
 
-        val analysedCount = outcomes.count { it.analysed }
-        val candlesBySymbol = outcomes.mapNotNull { outcome ->
-            val symbol = outcome.signal?.symbol ?: return@mapNotNull null
-            outcome.candles?.let { symbol to it }
-        }.toMap()
-        for (outcome in outcomes) {
-            outcome.rejection?.let { reason ->
-                rejectionReasons[reason] = (rejectionReasons[reason] ?: 0) + 1
-            }
-            val signal = outcome.signal ?: continue
+        // Keep the 5m background trend for every scanned symbol so one-minute triggers
+        // are only eligible when their higher-timeframe direction agrees.
+        val candlesBySymbol = ranked.take(MAX_DEEP_ANALYSIS_SYMBOLS)
+            .zip(outcomes)
+            .mapNotNull { (ticker, outcome) ->
+                outcome.candles?.let { ticker.optString("symbol") to it }
+            }.toMap()
+
+        val oneMinuteCompleted = AtomicInteger(0)
+        val oneMinuteOutcomes = coroutineScope {
+            val gate = Semaphore(permits = MAX_CONCURRENT_ONE_MINUTE_ANALYSIS)
+            ranked.take(MAX_ONE_MINUTE_ANALYSIS_SYMBOLS).map { ticker ->
+                async {
+                    val outcome = gate.withPermit {
+                        val symbol = ticker.optString("symbol")
+                        if (rateLimited.get()) {
+                            return@withPermit SymbolScanOutcome(null, false, "Binance rate limit · 1m quick scan paused")
+                        }
+                        val fiveMinuteBars = candlesBySymbol[symbol].orEmpty()
+                        if (fiveMinuteBars.size < 25) {
+                            return@withPermit SymbolScanOutcome(null, false, "5m direction context unavailable")
+                        }
+                        try {
+                            val oneMinuteBars = closedCandles(JSONArray(
+                                get("/fapi/v1/klines?symbol=$symbol&interval=1m&limit=99")
+                            ))
+                            val spread = bookQuotes[symbol]?.spreadPct() ?: Double.NaN
+                            val fastSignal = buildShortTermSignal(symbol, oneMinuteBars, spread, 1)
+                            val aligned = fastSignal?.takeIf {
+                                OpportunityRankingPolicy.isFiveMinuteTrendAligned(fiveMinuteBars, it.side)
+                            }
+                            SymbolScanOutcome(
+                                signal = aligned,
+                                analysed = oneMinuteBars.length() >= 30,
+                                rejection = when {
+                                    fastSignal == null -> "No 1m net-movement / structural setup"
+                                    aligned == null -> "1m trigger opposed to completed 5m trend"
+                                    else -> null
+                                }
+                            )
+                        } catch (e: BinanceRateLimitException) {
+                            rateLimited.set(true)
+                            SymbolScanOutcome(null, false, "Binance rate limit · 1m quick scan paused")
+                        } catch (e: kotlinx.coroutines.CancellationException) {
+                            throw e
+                        } catch (e: Exception) {
+                            SymbolScanOutcome(null, false, "1m market data unavailable · ${e.javaClass.simpleName}")
+                        }
+                    }
+                    onProgress(baseScanTotal + oneMinuteCompleted.incrementAndGet(), scanTotal)
+                    outcome
+                }
+            }.awaitAll()
+        }
+
+        val analysedCount = outcomes.count { it.analysed } + oneMinuteOutcomes.count { it.analysed }
+        fun addRegimeAdjustedSignal(signal: Signal) {
             val btcHeadwind = (btcRegime == "BULL" && signal.side == "SHORT") ||
                 (btcRegime == "BEAR" && signal.side == "LONG")
             val btcTailwind = (btcRegime == "BULL" && signal.side == "LONG") ||
                 (btcRegime == "BEAR" && signal.side == "SHORT")
             val adjustedScore = (signal.score + (if (btcTailwind) 2.0 else 0.0) -
                 (if (btcHeadwind) 3.0 else 0.0)).coerceIn(0.0, 98.0)
+            val preliminaryNetRisk = signal.targetNetPct / (signal.stopPct + 0.15).coerceAtLeast(0.05)
             signals.add(signal.copy(
                 score = adjustedScore,
-                reason = signal.reason + " · BTC 3m $btcRegime" +
+                rankingScore = OpportunityRankingPolicy.rankScore(
+                    adjustedScore, preliminaryNetRisk, signal.targetNetPct,
+                    signal.spreadPct, signal.estimatedMinutesToTarget
+                ),
+                reason = signal.reason + " · BTC 5m $btcRegime" +
                     if (btcHeadwind) " (counter-trend)" else ""
             ))
+        }
+        for (outcome in outcomes + oneMinuteOutcomes) {
+            outcome.rejection?.let { reason ->
+                rejectionReasons[reason] = (rejectionReasons[reason] ?: 0) + 1
+            }
+            outcome.signal?.let(::addRegimeAdjustedSignal)
         }
 
         // Add independent higher-timeframe / structure / flow / OI / depth context to a
         // bounded shortlist. All of these are soft ranking inputs; unavailable data keeps
         // the original 3m candidate intact, so the added intelligence cannot create a
         // new hard gate or hide valid opportunities.
-        val preliminaryCandidates = signals.sortedByDescending { it.score }
+        val preliminaryCandidates = signals.sortedByDescending { it.rankingScore }
         val contextCandidates = preliminaryCandidates.take(MAX_ADVANCED_CONTEXT_SYMBOLS)
         val contextSignals = coroutineScope {
             val gate = Semaphore(permits = MAX_CONCURRENT_ADVANCED_CONTEXT)
@@ -575,8 +647,14 @@ private object BinancePublic {
             }.awaitAll()
         }
         val enrichedBySymbol = contextCandidates.zip(contextSignals).associate { it.first.symbol to it.second }
-        val candidates = preliminaryCandidates.map { enrichedBySymbol[it.symbol] ?: it }
-            .sortedByDescending { it.score }
+        val candidates = preliminaryCandidates.map { signal ->
+            val enriched = enrichedBySymbol[signal.symbol] ?: signal
+            val preliminaryNetRisk = enriched.targetNetPct / (enriched.stopPct + 0.15).coerceAtLeast(0.05)
+            enriched.copy(rankingScore = OpportunityRankingPolicy.rankScore(
+                enriched.score, preliminaryNetRisk, enriched.targetNetPct,
+                enriched.spreadPct, enriched.estimatedMinutesToTarget
+            ))
+        }.sortedByDescending { it.rankingScore }
         // Verify every preliminary candidate; the old top-20 cap hid lower-ranked valid setups.
         val livePrices = if (candidates.isEmpty()) emptyMap() else
             runCatching { fetchPrices(candidates.map { it.symbol }) }.getOrDefault(emptyMap())
@@ -666,6 +744,10 @@ private object BinancePublic {
                     (rejectionReasons["Live structural stop or target invalid"] ?: 0) + 1
                 continue
             }
+            val rankingScore = OpportunityRankingPolicy.rankScore(
+                signal.score, netRewardRisk, actualNetAtTarget,
+                verifiedSpread, signal.estimatedMinutesToTarget
+            )
             verified.add(signal.copy(
                 entry = entryFill,
                 target = target,
@@ -675,14 +757,18 @@ private object BinancePublic {
                 indexPrice = premium?.indexPrice ?: live,
                 fundingRate = premium?.fundingRate ?: 0.0,
                 nextFundingTimeMs = premium?.nextFundingTimeMs ?: 0L,
-                spreadPct = verifiedSpread
+                spreadPct = verifiedSpread,
+                rankingScore = rankingScore,
+                netRewardRisk = netRewardRisk
             ))
-            if (verified.size >= 10) break
         }
         prices.putAll(livePrices)
         val trackedSymbols = ranked.take(250).map { it.optString("symbol") }.toSet()
         val trackedPremiums = allPremiums.filterKeys { it in trackedSymbols }
-        ScanResult(verified, prices, allowed.size, analysedCount, rejectionReasons, trackedPremiums)
+        val topVerified = verified.sortedByDescending { it.rankingScore }
+            .distinctBy { it.symbol }
+            .take(10)
+        ScanResult(topVerified, prices, allowed.size, analysedCount, rejectionReasons, trackedPremiums)
         }
     }
 
@@ -708,10 +794,12 @@ private object BinancePublic {
             }.getOrNull()
         }
 
-    private fun buildShortTermSignal(symbol: String, bars: JSONArray, spreadPct: Double): Signal? {
+    private fun buildShortTermSignal(
+        symbol: String, bars: JSONArray, spreadPct: Double, timeframeMinutes: Int
+    ): Signal? {
         if (bars.length() < 30) return null
         val candles = parseCandles(bars)
-        val plan = ShortTermMovementIntelligence.analyze(candles, spreadPct) ?: return null
+        val plan = ShortTermMovementIntelligence.analyze(candles, spreadPct, timeframeMinutes) ?: return null
         val closeTime = bars.getJSONArray(bars.length() - 1).optLong(6, 0L)
         if (!SignalFreshnessPolicy.isCandleClosed(closeTime, System.currentTimeMillis())) return null
         return Signal(
@@ -726,7 +814,16 @@ private object BinancePublic {
             reason = plan.reason,
             sourceCandleCloseTimeMs = closeTime,
             spreadPct = plan.spreadPct,
-            targetNetPct = plan.expectedNetPct
+            targetNetPct = plan.expectedNetPct,
+            timeframeMinutes = timeframeMinutes,
+            expectedMovePerMinutePct = plan.expectedMovePerMinutePct,
+            estimatedMinutesToTarget = plan.estimatedMinutesToTarget,
+            speedLabel = plan.speedLabel,
+            rankingScore = OpportunityRankingPolicy.rankScore(
+                plan.score,
+                plan.expectedNetPct / (plan.stopPct + 0.15).coerceAtLeast(0.05),
+                plan.expectedNetPct, plan.spreadPct, plan.estimatedMinutesToTarget
+            )
         )
     }
 
