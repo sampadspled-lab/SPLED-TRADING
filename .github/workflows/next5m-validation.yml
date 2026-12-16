@@ -97,11 +97,11 @@ jobs:
           grep -q 'PAPER EVIDENCE FLOOR' app/src/main/java/com/spledtrading/app/MainActivity.kt
           grep -q 'Not a win probability' app/src/main/java/com/spledtrading/app/MainActivity.kt
           grep -q 'PaperExitDecisionPolicy.decide' app/src/main/java/com/spledtrading/app/MainActivity.kt
-          grep -Fq 'getLong("forward_validation_started_at_2913_multihorizon", 0L)' app/src/main/java/com/spledtrading/app/MainActivity.kt
-          grep -Fq 'putLong("forward_validation_started_at_2913_multihorizon", it)' app/src/main/java/com/spledtrading/app/MainActivity.kt
+          grep -Fq 'getLong("forward_validation_started_at_2915_high_confluence", 0L)' app/src/main/java/com/spledtrading/app/MainActivity.kt
+          grep -Fq 'putLong("forward_validation_started_at_2915_high_confluence", it)' app/src/main/java/com/spledtrading/app/MainActivity.kt
           grep -Fq 'cumulative_realised_usdt' app/src/main/java/com/spledtrading/app/MainActivity.kt
           grep -q 'RealisedPnlLedgerPolicy.addClosedTrades' app/src/main/java/com/spledtrading/app/MainActivity.kt
-          if grep -q 'forward_validation_started_at_2912_multihorizon' app/src/main/java/com/spledtrading/app/MainActivity.kt; then echo 'Stale 2.9.12 validation epoch key detected'; exit 1; fi
+          if grep -q 'forward_validation_started_at_2913_multihorizon' app/src/main/java/com/spledtrading/app/MainActivity.kt; then echo 'Stale pre-2.9.15 validation epoch key detected'; exit 1; fi
           grep -q 'estimatedMinutesToTarget' app/src/main/java/com/spledtrading/app/MainActivity.kt
           grep -q 'rankingScore' app/src/main/java/com/spledtrading/app/MainActivity.kt
           grep -q 'MIN_GROSS_MOVE_PCT = 0.40' app/src/main/java/com/spledtrading/app/ShortTermMovementIntelligence.kt
@@ -111,6 +111,7 @@ jobs:
           grep -q 'MAX_SIGNAL_AGE_MS=5L\*60L\*1000L' app/src/main/java/com/spledtrading/app/SignalFreshnessPolicy.kt
           grep -q 'MAX_ENTRY_DRIFT_PCT=0.10' app/src/main/java/com/spledtrading/app/SignalFreshnessPolicy.kt
           grep -q 'StrategyEpoch.ID' app/src/main/java/com/spledtrading/app/MainActivity.kt
+          grep -Fq 'spled-2.9.15-high-confluence-net-v1' app/src/main/java/com/spledtrading/app/ForwardValidationAnalyzer.kt
           grep -q 'SPECIAL_USE' app/src/main/AndroidManifest.xml
           grep -q 'targetGrossPct' app/src/main/java/com/spledtrading/app/MainActivity.kt
           grep -q 'private fun directionalMovement' app/src/main/java/com/spledtrading/app/ShortTermMovementIntelligence.kt
