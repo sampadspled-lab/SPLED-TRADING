@@ -738,8 +738,19 @@ private object BinancePublic {
     }
 }
 
-private class PaperEngine(context: Context) {
-    private val prefs = context.getSharedPreferences("spled_paper_v1", Context.MODE_PRIVATE)
+private class PaperEngine private constructor(context: Context) {
+    companion object {
+        @Volatile private var shared: PaperEngine? = null
+        fun get(context: Context): PaperEngine {
+            val current = shared
+            if (current != null) return current
+            return synchronized(this) {
+                shared ?: PaperEngine(context.applicationContext).also { shared = it }
+            }
+        }
+    }
+
+    private val prefs = context.applicationContext.getSharedPreferences("spled_paper_v1", Context.MODE_PRIVATE)
     private val validationStartedAtMs: Long = prefs.getLong("forward_validation_started_at_2911_next5m", 0L)
         .takeIf { it > 0L } ?: System.currentTimeMillis().also {
             prefs.edit().putLong("forward_validation_started_at_2911_next5m", it).apply()
@@ -766,7 +777,9 @@ private class PaperEngine(context: Context) {
             o.getDouble("risk"),o.getDouble("stop"),o.getDouble("target"),o.getLong("opened"),
             o.getDouble("entryCost"),o.getDouble("fee"),o.getDouble("slip"),
             o.getDouble("last"),o.getDouble("peak"),o.optBoolean("targetReached"),
-            o.optString("strategyEpoch", StrategyEpoch.LEGACY_ID)) }
+            o.optString("strategyEpoch", StrategyEpoch.LEGACY_ID),
+            o.optLong("nextFundingTimeMs", 0L), o.optLong("lastFundingSettledAtMs", 0L),
+            o.optDouble("fundingPnlUsdt", 0.0)) }
     }.getOrDefault(emptyList())
 
     private fun loadHistory(): List<ClosedTrade> = runCatching {
@@ -775,10 +788,12 @@ private class PaperEngine(context: Context) {
             o.getString("symbol"),o.getString("side"),o.getDouble("entry"),o.getDouble("exit"),
             o.getDouble("pnl"),o.getString("reason"),o.getLong("closed"),
             o.optLong("opened", 0L), o.optDouble("notionalUsdt", 0.0),
-            o.optString("strategyEpoch", StrategyEpoch.LEGACY_ID)) }
+            o.optString("strategyEpoch", StrategyEpoch.LEGACY_ID),
+            o.optDouble("fundingPnlUsdt", 0.0), o.optLong("lastFundingSettledAtMs", 0L),
+            o.optLong("nextFundingTimeMs", 0L)) }
     }.getOrDefault(emptyList())
 
-    fun reloadFromDisk() {
+    @Synchronized fun reloadFromDisk() {
         positions = loadPositions()
         history = loadHistory()
         tradesToday = prefs.getInt("tradesToday", 0)
@@ -791,25 +806,27 @@ private class PaperEngine(context: Context) {
             .put("collateral",x.collateralInr).put("risk",x.riskInr).put("stop",x.stop).put("target",x.target)
             .put("opened",x.openedAt).put("entryCost",x.entryCost).put("fee",x.feeRate).put("slip",x.slipRate)
             .put("last",x.lastPrice).put("peak",x.peakPrice).put("targetReached",x.targetReached)
-            .put("strategyEpoch",x.strategyEpoch)) }
+            .put("strategyEpoch",x.strategyEpoch).put("nextFundingTimeMs",x.nextFundingTimeMs)
+            .put("lastFundingSettledAtMs",x.lastFundingSettledAtMs).put("fundingPnlUsdt",x.fundingPnlUsdt)) }
         val h = JSONArray()
         history.take(300).forEach { x -> h.put(JSONObject().put("symbol",x.symbol).put("side",x.side)
             .put("entry",x.entry).put("exit",x.exit).put("pnl",x.pnl).put("reason",x.reason)
             .put("closed",x.closedAt).put("opened",x.openedAt).put("notionalUsdt",x.notionalUsdt)
-            .put("strategyEpoch",x.strategyEpoch)) }
+            .put("strategyEpoch",x.strategyEpoch).put("fundingPnlUsdt",x.fundingPnlUsdt)
+            .put("lastFundingSettledAtMs",x.lastFundingSettledAtMs).put("nextFundingTimeMs",x.nextFundingTimeMs)) }
         prefs.edit().putString("positions",p.toString()).putString("history",h.toString())
             .putInt("tradesToday",tradesToday)
             .putString("processed_signal_keys", processedSignalKeys.toList().takeLast(2_000).joinToString("\n"))
             .apply()
     }
 
-    fun updatePrices(prices: Map<String, Double>) {
+    @Synchronized fun updatePrices(prices: Map<String, Double>) {
         positions = positions.map { p -> p.copy(lastPrice = prices[p.symbol] ?: p.lastPrice) }
         manage()
         persist()
     }
 
-    fun enter(signals: List<Signal>) {
+    @Synchronized fun enter(signals: List<Signal>) {
         val used = positions.map { it.symbol }.toMutableSet()
         val current = positions.toMutableList()
         val aggregateRiskLimit = START_CAPITAL * MAX_AGGREGATE_RISK_FRACTION
@@ -817,6 +834,7 @@ private class PaperEngine(context: Context) {
         for (s in signals) {
             if (current.size >= MAX_OPEN_POSITIONS) break
             val signalKey = SignalFreshnessPolicy.signalKey(s.symbol, s.sourceCandleCloseTimeMs) ?: continue
+            if (s.nextFundingTimeMs <= System.currentTimeMillis()) continue
             // Context adjustments only reorder the shortlist; they must not introduce
             // a new hard veto for a candidate that passed the unchanged base engine.
             if (signalKey in processedSignalKeys || s.baseScore < 60.0 || s.symbol in used) continue
@@ -841,7 +859,7 @@ private class PaperEngine(context: Context) {
             if (current.sumOf { it.riskInr } + risk > aggregateRiskLimit) continue
             current.add(PaperPosition(UUID.randomUUID().toString(),slot,s.symbol,s.side,entry,qty,exposure,
                 collateral,risk,s.stop,target,System.currentTimeMillis(),exposure*fee,fee,slip,
-                s.markPrice,s.markPrice,false,StrategyEpoch.ID))
+                s.markPrice,s.markPrice,false,StrategyEpoch.ID,s.nextFundingTimeMs,0L,0.0))
             used.add(s.symbol)
             processedSignalKeys.add(signalKey)
             tradesToday++
@@ -857,7 +875,7 @@ private class PaperEngine(context: Context) {
             p.qty * FX_USDT_INR_ESTIMATE
         val exitNotionalInr = estimatedExit * p.qty * FX_USDT_INR_ESTIMATE
         val exitFee = exitNotionalInr * p.feeRate
-        return gross - p.entryCost - exitFee
+        return gross - p.entryCost - exitFee + p.fundingPnlUsdt
     }
 
     private fun manage() {
@@ -884,7 +902,8 @@ private class PaperEngine(context: Context) {
                 closed.add(ClosedTrade(
                     updated.symbol, updated.side, updated.entry, exit,
                     gross - updated.entryCost - exitFee, reason, System.currentTimeMillis(),
-                    updated.openedAt, updated.entry * updated.qty, updated.strategyEpoch
+                    updated.openedAt, updated.entry * updated.qty, updated.strategyEpoch,
+                    updated.fundingPnlUsdt, updated.lastFundingSettledAtMs, updated.nextFundingTimeMs
                 ))
             } else {
                 survivors.add(updated)
@@ -894,13 +913,14 @@ private class PaperEngine(context: Context) {
         positions = survivors
     }
 
-        fun close(p: PaperPosition) {
+    @Synchronized fun close(p: PaperPosition) {
         val exit = if (p.side == "LONG") p.lastPrice * (1.0 - p.slipRate)
             else p.lastPrice * (1.0 + p.slipRate)
         val pnl = mark(p)
         history = listOf(ClosedTrade(
             p.symbol, p.side, p.entry, exit, pnl, "Manual paper close", System.currentTimeMillis(),
-            p.openedAt, p.entry * p.qty, p.strategyEpoch
+            p.openedAt, p.entry * p.qty, p.strategyEpoch,
+            p.fundingPnlUsdt, p.lastFundingSettledAtMs, p.nextFundingTimeMs
         )) + history
         positions = positions.filterNot { it.id == p.id }
         persist()
@@ -912,7 +932,7 @@ private class PaperEngine(context: Context) {
         return history.filter { java.text.SimpleDateFormat("yyyyMMdd",Locale.US).format(Date(it.closedAt)) == start }.sumOf { it.pnl } + unrealised()
     }
     fun openRisk(): Double = positions.sumOf { it.riskInr }
-    fun reset() { positions = emptyList(); history = emptyList(); tradesToday = 0; processedSignalKeys.clear(); persist() }
+    @Synchronized fun reset() { positions = emptyList(); history = emptyList(); tradesToday = 0; processedSignalKeys.clear(); persist() }
 }
 
 /** Real Android foreground worker for VIRTUAL paper trading. No exchange orders or credentials. */
