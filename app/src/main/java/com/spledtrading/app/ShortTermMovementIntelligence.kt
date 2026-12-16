@@ -157,7 +157,7 @@ internal object ShortTermMovementIntelligence {
         val targetGrossPct = abs(target / price - 1.0) * 100.0
         if (!targetGrossPct.isFinite() || targetGrossPct > maxGrossTargetPct + 1e-6) return null
 
-        val stopBars = candles.takeLast(8)
+        val stopBars = candles.takeLast(4)
         val structuralStop = if (isLong) {
             stopBars.minOf { it.low } - recentAtr * 0.05
         } else {
