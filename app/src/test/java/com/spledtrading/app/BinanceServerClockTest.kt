@@ -30,7 +30,7 @@ class BinanceServerClockTest {
         ))
         assertFalse(BinanceServerClock.isSynchronized())
         assertFalse(BinanceServerClock.synchronize(
-            serverTimeMs = 2_000_000L,
+            serverTimeMs = 100_000_000L,
             requestStartedAtMs = 1_000_000L,
             responseReceivedAtMs = 1_000_100L
         ))
