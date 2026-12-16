@@ -5,7 +5,7 @@ Android technical market-analysis and paper-trading app for Binance USDⓈ-M USD
 ## Source lineage and scope
 
 - 2.9.16 is an audit update on the separate manual-trading evidence branch, based on the 2.9.13 signal engine.
-- The 2.9.13 strategy epoch is isolated from all prior paper history; older trades are not counted as evidence for this strategy.
+- The 2.9.16 strategy epoch is isolated from all prior paper history; older trades are not counted as evidence for this strategy.
 - No ML model is used. The scanner uses public Binance USDⓈ-M data only.
 - Live exchange account authentication and order placement are not implemented; REAL mode is read-only.
 - USDⓈ-M USDT perpetuals only. No ML. Public market data only.
@@ -17,7 +17,7 @@ Android technical market-analysis and paper-trading app for Binance USDⓈ-M USD
 - 1-minute analysis starts as soon as each top-ranked symbol's completed 5-minute context is ready, in parallel with the remaining 5-minute universe scan. It no longer waits for all 500 5-minute requests. One-minute direction uses a 4/7 vote floor with a one-vote edge, but must still align with the completed 5-minute EMA8/EMA21 trend and pass the wrong-way, structural, cost and final executable checks. Five-minute direction remains stricter at 5/7 with a two-vote edge. The 1-minute impulse floor adapts to ATR (minimum 0.04%).
 - Both horizons use the same structural stop, cost-aware target, live quote, spread, signal-age and net reward/risk checks. Duplicate same-symbol setups are reduced to the single highest-ranked executable opportunity.
 - Each signal displays an estimated time-to-target and ranking score. The ETA is a momentum/ATR heuristic, not a probability and not a time-based exit. The visible technical score is a confluence score, not a win probability; no calibrated hit-rate is currently available. Paper records store the estimate and actual holding time so later evidence can calibrate it.
-- Original seven votes remain: EMA, RSI slope, momentum, MACD, relative volume, candle strength/breakout and VWAP. Direction now requires at least 5/7 votes and a two-vote edge over the opposite side; relative volume is non-directional, so the higher threshold prevents it from carrying weak directional evidence.
+- Original seven votes remain: EMA, RSI slope, momentum, MACD, relative volume, candle strength/breakout and VWAP. Primary 5m direction requires 5/7 votes and a two-vote edge. Faster 1m direction allows 4/7 with a one-vote edge only because its candidate must also align with the completed 5m EMA trend and pass all remaining direction, structure, cost and live execution checks.
 - ATR, Wilder ADX/+DI/-DI, taker-buy volume, ATR expansion, structural swing room and wrong-way checks remain.
 - Up to 12 preliminary candidates receive optional 15-minute and 1-hour trend context, BOS/liquidity-sweep structure, 5/10/20-bar taker-flow delta, relative strength versus BTC, open-interest change snapshots and order-book depth imbalance.
 - 15m/1h trend, BOS/liquidity, taker flow, BTC relative strength, OI and book depth are ranking context. A final paper entry additionally requires a fresh executable quote, fresh mark/index/funding schedule, intact direction, structure and risk checks.
