@@ -1,10 +1,10 @@
-# SPLED TRADING 2.9.15 — USDⓈ-M Futures
+# SPLED TRADING 2.9.16 — USDⓈ-M Futures
 
 Android technical market-analysis and paper-trading app for Binance USDⓈ-M USDT perpetual contracts.
 
 ## Source lineage and scope
 
-- 2.9.15 is an audit update on the separate manual-trading evidence branch, based on the 2.9.13 signal engine.
+- 2.9.16 is an audit update on the separate manual-trading evidence branch, based on the 2.9.13 signal engine.
 - The 2.9.13 strategy epoch is isolated from all prior paper history; older trades are not counted as evidence for this strategy.
 - No ML model is used. The scanner uses public Binance USDⓈ-M data only.
 - Live exchange account authentication and order placement are not implemented; REAL mode is read-only.
@@ -14,7 +14,7 @@ Android technical market-analysis and paper-trading app for Binance USDⓈ-M USD
 ## Signal and market intelligence
 
 - The scanner analyses up to 500 eligible liquid USDT-M contracts on completed 5-minute bars and runs a separate 1-minute quick scan on the top 100 most active/liquid candidates. The 500-contract universe is ranked by normalized quote turnover, 24-hour range, recent movement and observed spread quality; liquidity and execution quality carry more weight than an outsized 24-hour pump.
-- 1-minute triggers require the completed 5-minute EMA8/EMA21 trend to remain intact; an orderly pullback can qualify while price remains on the valid side of the slow EMA, rather than requiring it to sit beyond the fast EMA. The 1-minute impulse floor adapts to ATR (minimum 0.04%). Five-minute setups use an ATR-scaled 0.10% floor and can qualify on confirmed three-bar directional pressure instead of requiring one 0.50% body candle.
+- 1-minute analysis starts as soon as each top-ranked symbol's completed 5-minute context is ready, in parallel with the remaining 5-minute universe scan. It no longer waits for all 500 5-minute requests. One-minute direction uses a 4/7 vote floor with a one-vote edge, but must still align with the completed 5-minute EMA8/EMA21 trend and pass the wrong-way, structural, cost and final executable checks. Five-minute direction remains stricter at 5/7 with a two-vote edge. The 1-minute impulse floor adapts to ATR (minimum 0.04%).
 - Both horizons use the same structural stop, cost-aware target, live quote, spread, signal-age and net reward/risk checks. Duplicate same-symbol setups are reduced to the single highest-ranked executable opportunity.
 - Each signal displays an estimated time-to-target and ranking score. The ETA is a momentum/ATR heuristic, not a probability and not a time-based exit. The visible technical score is a confluence score, not a win probability; no calibrated hit-rate is currently available. Paper records store the estimate and actual holding time so later evidence can calibrate it.
 - Original seven votes remain: EMA, RSI slope, momentum, MACD, relative volume, candle strength/breakout and VWAP. Direction now requires at least 5/7 votes and a two-vote edge over the opposite side; relative volume is non-directional, so the higher threshold prevents it from carrying weak directional evidence.
@@ -34,16 +34,16 @@ Android technical market-analysis and paper-trading app for Binance USDⓈ-M USD
 
 - Each accepted signal shows one fixed executable entry using the appropriate bid/ask plus residual slippage. Paper positions use that same entry.
 - Paper exit decisions use mark price: structural stop first, otherwise planned target touch closes the position. The recorded net P&L still includes all fees, slippage and reconciled funding, so a target touch is not automatically reported as a winning trade.
-- Structural room and measured movement capacity cap the gross target (maximum 1.20%); the engine solves the exit price for at least 0.40% net reward after the 0.15% round-trip fee and estimated slippage, with extension up to 0.70% net only when supported.
+- Structural room and measured movement capacity cap the gross target (maximum 1.20%). The preferred net reward is 0.40%; when nearby structure limits the move, the engine may publish a smaller target only if it remains at least 0.30% net after the 0.15% round-trip fee and estimated slippage. Extension up to 0.70% net is allowed only when supported.
 - Structural invalidation determines the stop. The final executable quote must still offer at least 1.30 net reward/risk.
-- Maximum quoted spread is 0.08%; signal age is capped at 90 seconds for 1m and 300 seconds for 5m. Entry drift is scaled by target and timeframe (hard cap 0.20% for 1m and 0.30% for 5m); current bid/ask, mark, target, structural stop and net R:R are rechecked before publishing.
+- Maximum quoted spread is 0.08%; signal age is capped at 180 seconds for 1m and 300 seconds for 5m. The relaxed 1m age is still bounded by live last/mark/quote drift, current price remaining between stop and target, direction-intact and fresh order-book checks. Entry drift is scaled by target and timeframe (hard cap 0.20% for 1m and 0.30% for 5m); current bid/ask, mark, target, structural stop and net R:R are rechecked before publishing.
 
 ## Forward paper validation
 
 - Open and closed paper records retain their entry-time funding schedule, settlement timestamps and funding cashflows. Realised/unrealised P&L includes entry/exit fees, estimated slippage and reconciled Binance funding settlements.
-- Validation metrics exclude legacy history and use a dedicated 2.9.15 high-confluence strategy epoch; pre-2.9.15 paper outcomes are excluded from this strategy's evidence.
+- Validation metrics exclude legacy history and use a dedicated 2.9.16 parallel-1m/adaptive-net strategy epoch; pre-2.9.16 paper outcomes are excluded from this strategy's evidence.
 - The Markets screen shows a scan funnel from eligible contracts and 1m/5m bars analysed through raw plans, deduplicated setups, live executable setups and published signals. Exact rejection reasons are persisted for both manual and background Auto Paper scans. The portfolio shows separate 1m/5m performance, LONG/SHORT results, ETA versus actual holding time, mean ETA error, drawdown, open P&L and strategy-only net account P&L.
-- The paper evidence floor requires at least 100 closed trades in each of four cells (1m LONG, 1m SHORT, 5m LONG, 5m SHORT; at least 400 total), positive net expectancy in every cell, and a 95% Wilson lower bound above 50% in every cell. The 2.9.15 validation epoch is separate from 2.9.13/2.9.14 results. It also requires positive net expectancy, profit factor ≥1.10 in each horizon, overall profit factor ≥1.20, closed-trade drawdown ≤5%, positive strategy-only account P&L, and fully reconciled funding. The Wilson calculation assumes independent outcomes; clustered trades can overstate certainty. A pass is not live-trading approval.
+- The paper evidence floor requires at least 100 closed trades in each of four cells (1m LONG, 1m SHORT, 5m LONG, 5m SHORT; at least 400 total), positive net expectancy in every cell, and a 95% Wilson lower bound above 50% in every cell. The 2.9.16 validation epoch is separate from 2.9.13/2.9.14/2.9.15 results. It also requires positive net expectancy, profit factor ≥1.10 in each horizon, overall profit factor ≥1.20, closed-trade drawdown ≤5%, positive strategy-only account P&L, and fully reconciled funding. The Wilson calculation assumes independent outcomes; clustered trades can overstate certainty. A pass is not live-trading approval.
 - Drawdown uses closed trades only; current total account P&L includes open P&L at the latest mark but is not an intratrade peak-to-trough drawdown series. USDT values are displayed using a 1:1 USD estimate.
 - These metrics are evidence for review, not an automatic real-trading approval.
 
