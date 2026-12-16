@@ -7,8 +7,8 @@ import kotlin.math.sqrt
 
 /** Cost model shared by signal planning, paper fills and take-profit evaluation. */
 internal object NetProfitPolicy {
-    const val ROUND_TRIP_FEE_PCT = 0.075
-    const val FEE_PER_SIDE_RATE = 0.000375
+    const val ROUND_TRIP_FEE_PCT = 0.15
+    const val FEE_PER_SIDE_RATE = 0.00075
     const val BASE_SLIPPAGE_PER_SIDE_RATE = 0.0005
     const val MAX_SPREAD_PCT = 0.08
     const val MIN_NET_PROFIT_PCT = 0.40
