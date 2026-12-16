@@ -187,8 +187,8 @@ internal object ShortTermMovementIntelligence {
         ) ?: return reject("cannot price a net target")
         if (maxReachNetPct < NetProfitPolicy.ABSOLUTE_MIN_NET_PROFIT_PCT) return reject("movement capacity cannot clear absolute net fees/slippage floor")
 
-        // Prefer a 0.40% net target; allow a structurally constrained 0.30% net floor
-        // and extend up to 0.70% only when the measured movement envelope supports it.
+        // Enforce at least 0.40% net after fees and estimated slippage; reject insufficient structure.
+        // Extend up to 0.70% only when the measured movement envelope supports it.
         val expectedNet = min(NetProfitPolicy.STRETCH_NET_PROFIT_PCT, maxReachNetPct)
         if (expectedNet < NetProfitPolicy.ABSOLUTE_MIN_NET_PROFIT_PCT) return reject("expected net return below absolute minimum")
         val target = NetProfitPolicy.marketPriceForNetTarget(
