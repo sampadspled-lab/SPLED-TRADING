@@ -502,7 +502,7 @@ private object BinancePublic {
                             val analysed = bars.length() >= 30
                             val spread = bookQuotes[symbol]?.spreadPct() ?: Double.NaN
                             val candles = parseCandles(bars)
-                            val signal = buildShortTermSignal(symbol, bars, spread)
+                            val signal = buildShortTermSignal(symbol, bars, spread, 5)
                             SymbolScanOutcome(
                                 signal = signal,
                                 analysed = analysed,
@@ -689,7 +689,7 @@ private object BinancePublic {
                 WrongWayTradeGuard.liveDirectionIntact(signal.side, signal.entry, livePrice, markPrice, entryQuote)
             val basicAccepted = livePrice != null && markPrice != null && premiumFresh &&
                 bookQuote != null && bookQuote.isFresh(now) && entryQuote != null && premiumFresh &&
-                SignalFreshnessPolicy.isFresh(signal.sourceCandleCloseTimeMs, now) &&
+                SignalFreshnessPolicy.isFreshForTimeframe(signal.sourceCandleCloseTimeMs, now, signal.timeframeMinutes) &&
                 SignalFreshnessPolicy.isEntryDriftAcceptable(signal.entry, livePrice) &&
                 SignalFreshnessPolicy.isEntryDriftAcceptable(signal.entry, entryQuote) &&
                 SignalFreshnessPolicy.isPriceInsidePlan(signal.side, livePrice, signal.stop, signal.target) &&
