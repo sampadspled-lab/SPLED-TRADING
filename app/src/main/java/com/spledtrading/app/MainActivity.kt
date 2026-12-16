@@ -1362,9 +1362,22 @@ class TradingForegroundService : Service() {
                             .getString("chart_symbol", "BTCUSDT") ?: "BTCUSDT"
                         startTickerMonitor((paper.positions.map { it.symbol } + chartSymbol + result.prices.keys).distinct())
                         val note = "Virtual active · ${result.discovered} eligible · ${result.analysed} analysed · ${result.signals.size} fresh signals · ${paper.positions.size}/$MAX_OPEN_POSITIONS positions · protective stops on"
+                        val funnelJson = JSONObject()
+                            .put("eligible", result.funnel.eligibleContracts)
+                            .put("fiveMinuteBars", result.funnel.fiveMinuteBarsAnalysed)
+                            .put("oneMinuteBars", result.funnel.oneMinuteBarsAnalysed)
+                            .put("fiveMinutePlans", result.funnel.fiveMinutePlans)
+                            .put("oneMinutePlans", result.funnel.oneMinutePlans)
+                            .put("uniqueSetups", result.funnel.uniqueSetups)
+                            .put("executable", result.funnel.liveExecutableSetups)
+                            .put("published", result.funnel.publishedSignals)
+                        val rejectionJson = JSONObject()
+                        result.rejectionReasons.forEach { (reason, count) -> rejectionJson.put(reason, count) }
                         getSharedPreferences("spled_bg_status", MODE_PRIVATE).edit()
                             .putString("status", note).putLong("updated", System.currentTimeMillis())
                             .putInt("discovered", result.discovered).putInt("analysed", result.analysed)
+                            .putString("scan_funnel", funnelJson.toString())
+                            .putString("scan_rejections", rejectionJson.toString())
                             .putLong("scan_updated", System.currentTimeMillis()).putBoolean("running", true).apply()
                         val nm = getSystemService(NotificationManager::class.java)
                         nm.notify(NOTIFICATION_ID, notification(note))
@@ -1571,6 +1584,7 @@ private fun SpledApp(engine: PaperEngine) {
     var candles by remember { mutableStateOf(emptyList<OhlcCandle>()) }
     var chartError by remember { mutableStateOf("") }
     var rejectionReasons by remember { mutableStateOf(emptyMap<String, Int>()) }
+    var scanFunnel by remember { mutableStateOf<ScanFunnel?>(null) }
     val scope = rememberCoroutineScope()
     var selectedPage by remember { mutableIntStateOf(0) }
 
@@ -1597,6 +1611,7 @@ private fun SpledApp(engine: PaperEngine) {
             discovered = result.discovered
             analysed = result.analysed
             rejectionReasons = result.rejectionReasons
+            scanFunnel = result.funnel
             trackedSymbols = result.prices.keys.toList()
             engine.updatePrices(result.futuresPremiums.mapValues { it.value.markPrice })
             if (running && mode == "VIRTUAL") engine.enter(signals)
@@ -1622,6 +1637,29 @@ private fun SpledApp(engine: PaperEngine) {
             scanTotal = bgPrefs.getInt("scan_total", scanTotal)
             tickerState = bgPrefs.getString("ticker_state", tickerState) ?: tickerState
             fundingStatus = bgPrefs.getString("funding_status", "Funding settlement monitor · active") ?: "Funding settlement monitor · active"
+            val savedFunnel = runCatching {
+                JSONObject(bgPrefs.getString("scan_funnel", "{}") ?: "{}")
+            }.getOrNull()
+            if (savedFunnel != null && savedFunnel.length() > 0) {
+                scanFunnel = ScanFunnel(
+                    eligibleContracts = savedFunnel.optInt("eligible"),
+                    fiveMinuteBarsAnalysed = savedFunnel.optInt("fiveMinuteBars"),
+                    oneMinuteBarsAnalysed = savedFunnel.optInt("oneMinuteBars"),
+                    fiveMinutePlans = savedFunnel.optInt("fiveMinutePlans"),
+                    oneMinutePlans = savedFunnel.optInt("oneMinutePlans"),
+                    uniqueSetups = savedFunnel.optInt("uniqueSetups"),
+                    liveExecutableSetups = savedFunnel.optInt("executable"),
+                    publishedSignals = savedFunnel.optInt("published")
+                )
+            }
+            val savedRejections = runCatching {
+                JSONObject(bgPrefs.getString("scan_rejections", "{}") ?: "{}")
+            }.getOrNull()
+            if (savedRejections != null && savedRejections.length() > 0) {
+                rejectionReasons = buildMap {
+                    savedRejections.keys().forEach { key -> put(key, savedRejections.optInt(key)) }
+                }
+            }
             val nowMs = System.currentTimeMillis()
             val liveTickAt = bgPrefs.getLong("last_tick", 0L)
             val priceJson = runCatching { JSONObject(bgPrefs.getString("live_prices", "{}") ?: "{}") }.getOrNull()
@@ -1801,9 +1839,24 @@ private fun SpledApp(engine: PaperEngine) {
                                     }
                                 }
                                 item { SignalPanel(signals) }
-                                item { PremiumCard("REJECTION DIAGNOSTICS", "Why candidates did not qualify") {
+                                item { PremiumCard("SCAN FUNNEL", "Track exactly where signals are lost") {
+                                    val funnel = scanFunnel
+                                    if (funnel == null) {
+                                        Text("Run a scan to populate the candidate funnel.", color = Muted, fontSize = 11.sp)
+                                    } else {
+                                        Text("Eligible ${funnel.eligibleContracts} · 5m analysed ${funnel.fiveMinuteBarsAnalysed} · 1m analysed ${funnel.oneMinuteBarsAnalysed}", color = Muted, fontSize = 10.sp)
+                                        Text("5m plans ${funnel.fiveMinutePlans} · 1m plans ${funnel.oneMinutePlans} · unique ${funnel.uniqueSetups}", color = Muted, fontSize = 10.sp)
+                                        Text("Live executable ${funnel.liveExecutableSetups} · published ${funnel.publishedSignals}", color = if (funnel.publishedSignals > 0) Green else Gold, fontSize = 11.sp, fontWeight = FontWeight.Bold)
+                                    }
+                                } }
+                                item { PremiumCard("REJECTION DIAGNOSTICS", "Exact reasons candidates did not qualify") {
                                     if (rejectionReasons.isEmpty()) Text("Run a scan to populate diagnostics.", color = Muted, fontSize = 11.sp)
-                                    rejectionReasons.forEach { (reason, count) -> Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) { Text(reason, color = Muted, fontSize = 10.sp, modifier = Modifier.weight(1f)); Text(count.toString(), color = Color.White, fontSize = 10.sp) } }
+                                    rejectionReasons.toList().sortedByDescending { it.second }.take(12).forEach { (reason, count) ->
+                                        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                                            Text(reason, color = Muted, fontSize = 10.sp, modifier = Modifier.weight(1f))
+                                            Text(count.toString(), color = Color.White, fontSize = 10.sp)
+                                        }
+                                    }
                                 } }
                             }
                             2 -> {
