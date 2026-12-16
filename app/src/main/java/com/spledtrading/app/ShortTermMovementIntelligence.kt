@@ -35,10 +35,20 @@ internal object ShortTermMovementIntelligence {
     private const val MAX_STOP_PCT = 0.80
     private const val MIN_DIRECTIONAL_VOTES = 4
 
-    fun analyze(candles: List<OhlcCandle>, spreadPct: Double, timeframeMinutes: Int = 5): ShortTermMovementPlan? {
-        if (timeframeMinutes != 1 && timeframeMinutes != 5) return null
-        if (candles.size < 30 || !candles.all(::validCandle)) return null
-        val exitSlippage = NetProfitPolicy.effectiveSlippageRate(spreadPct) ?: return null
+    fun analyze(
+        candles: List<OhlcCandle>,
+        spreadPct: Double,
+        timeframeMinutes: Int = 5,
+        onReject: (String) -> Unit = {}
+    ): ShortTermMovementPlan? {
+        fun reject(reason: String): ShortTermMovementPlan? {
+            onReject(reason)
+            return null
+        }
+        if (timeframeMinutes != 1 && timeframeMinutes != 5) return reject("unsupported timeframe")
+        if (candles.size < 30) return reject("fewer than 30 completed candles")
+        if (!candles.all(::validCandle)) return reject("invalid OHLCV candle data")
+        val exitSlippage = NetProfitPolicy.effectiveSlippageRate(spreadPct) ?: return reject("spread exceeds executable limit or is missing")
 
         val closes = candles.map { it.close }
         val last = candles.last()
@@ -55,7 +65,7 @@ internal object ShortTermMovementIntelligence {
         val relativeVolume = if (volumeBase > 0.0) last.volume / volumeBase else 1.0
         val recentAtr = atr(candles.takeLast(15))
         val atrPct = recentAtr / price * 100.0
-        if (!atrPct.isFinite() || atrPct !in 0.015..5.0) return null
+        if (!atrPct.isFinite() || atrPct !in 0.015..5.0) return reject("ATR outside tradable volatility band")
 
         val priorBars = candles.dropLast(1).takeLast(6)
         val priorHigh = priorBars.maxOf { it.high }
@@ -94,16 +104,29 @@ internal object ShortTermMovementIntelligence {
         val side = when {
             longVotes >= MIN_DIRECTIONAL_VOTES && longVotes >= shortVotes + 1 -> "LONG"
             shortVotes >= MIN_DIRECTIONAL_VOTES && shortVotes >= longVotes + 1 -> "SHORT"
-            else -> return null
+            else -> return reject("directional votes did not separate LONG/SHORT")
         }
         val isLong = side == "LONG"
         val directionalImpulsePct = (last.close / last.open - 1.0) * 100.0
-        if (!directionalImpulsePct.isFinite()) return null
-        val requiredImpulsePct = if (timeframeMinutes == 1) max(0.08, atrPct * 0.35)
-            else MIN_DIRECTIONAL_IMPULSE_PCT
-        if (isLong && directionalImpulsePct < requiredImpulsePct) return null
-        if (!isLong && directionalImpulsePct > -requiredImpulsePct) return null
-        if (!WrongWayTradeGuard.assess(candles, side).accepted) return null
+        if (!directionalImpulsePct.isFinite()) return reject("invalid latest-candle impulse")
+        // Do not demand a single unusually large candle. A controlled continuation
+        // across the last three completed bars is also valid when the close confirms it.
+        val requiredImpulsePct = if (timeframeMinutes == 1) max(0.04, atrPct * 0.18)
+            else max(0.10, atrPct * 0.22)
+        val lastBarConfirms = if (isLong) directionalImpulsePct >= requiredImpulsePct * 0.55
+            else directionalImpulsePct <= -requiredImpulsePct * 0.55
+        val recentMoveConfirms = if (isLong) {
+            momentumPct >= requiredImpulsePct * 1.25 && closeLocation >= 0.54 &&
+                (emaFast >= emaSlow || bullishBreakout)
+        } else {
+            momentumPct <= -requiredImpulsePct * 1.25 && closeLocation <= 0.46 &&
+                (emaFast <= emaSlow || bearishBreakout)
+        }
+        if (!lastBarConfirms && !recentMoveConfirms) {
+            return reject("no fresh directional impulse across last bar or three-bar pressure")
+        }
+        val wrongWay = WrongWayTradeGuard.assess(candles, side)
+        if (!wrongWay.accepted) return reject("wrong-way guard: ${wrongWay.reason}")
 
         // Additional, mostly-soft confirmations: trend strength, order-flow proxy and
         // expanding volatility. None are mandatory when the exchange kline omits flow data.
@@ -130,7 +153,7 @@ internal object ShortTermMovementIntelligence {
             atrPct * 3.8,
             max(shortRangePct * 1.10, abs(momentumPct) * 1.80)
         )
-        if (!grossCapacity.isFinite() || grossCapacity < MIN_GROSS_MOVE_PCT) return null
+        if (!grossCapacity.isFinite() || grossCapacity < MIN_GROSS_MOVE_PCT) return reject("insufficient measured movement capacity")
 
         // Estimate the furthest plausible gross move, then convert the selected net target
         // back into a market price after both-side fees and estimated exit slippage.
@@ -140,31 +163,31 @@ internal object ShortTermMovementIntelligence {
             (takerFlowAligned || relativeVolume >= 1.20)
         if (nearbyStructureRoom != null &&
             nearbyStructureRoom < MIN_GROSS_MOVE_PCT + 0.025 && !breakoutHasPressure
-        ) return null
+        ) return reject("opposing structure too close for net target")
         val structureLimitedTarget = if (nearbyStructureRoom != null)
             nearbyStructureRoom - 0.025 else capacityTarget
         val maxGrossTargetPct = min(capacityTarget, structureLimitedTarget)
-        if (!maxGrossTargetPct.isFinite() || maxGrossTargetPct < MIN_GROSS_MOVE_PCT) return null
+        if (!maxGrossTargetPct.isFinite() || maxGrossTargetPct < MIN_GROSS_MOVE_PCT) return reject("structural room below minimum target")
 
         val maxReachPrice = if (isLong) price * (1.0 + maxGrossTargetPct / 100.0)
             else price * (1.0 - maxGrossTargetPct / 100.0)
         val maxReachNetPct = NetProfitPolicy.netReturnPct(
             side, price, maxReachPrice, NetProfitPolicy.FEE_PER_SIDE_RATE, exitSlippage
-        ) ?: return null
-        if (maxReachNetPct < NetProfitPolicy.MIN_NET_PROFIT_PCT) return null
+        ) ?: return reject("cannot price a net target")
+        if (maxReachNetPct < NetProfitPolicy.MIN_NET_PROFIT_PCT) return reject("movement capacity cannot clear net fees/slippage floor")
 
         // Keep the first protected net target at 0.40%; allow extension only when structure
         // and the measured movement envelope support it, up to the 0.70% stretch target.
         val expectedNet = min(NetProfitPolicy.STRETCH_NET_PROFIT_PCT, maxReachNetPct)
-        if (expectedNet < NetProfitPolicy.MIN_NET_PROFIT_PCT) return null
+        if (expectedNet < NetProfitPolicy.MIN_NET_PROFIT_PCT) return reject("expected net return below minimum")
         val target = NetProfitPolicy.marketPriceForNetTarget(
             side, price, expectedNet, NetProfitPolicy.FEE_PER_SIDE_RATE, exitSlippage
-        ) ?: return null
+        ) ?: return reject("net target price calculation failed")
         val targetGrossPct = abs(target / price - 1.0) * 100.0
-        if (!targetGrossPct.isFinite() || targetGrossPct > maxGrossTargetPct + 1e-6) return null
+        if (!targetGrossPct.isFinite() || targetGrossPct > maxGrossTargetPct + 1e-6) return reject("net target exceeds structural room")
         val timeEstimate = OpportunityRankingPolicy.estimateTimeToTarget(
             targetGrossPct, atrPct, momentumPct, timeframeMinutes
-        ) ?: return null
+        ) ?: return reject("time-to-target estimate unavailable")
 
         val stopBars = candles.takeLast(4)
         val structuralStop = if (isLong) {
@@ -173,7 +196,7 @@ internal object ShortTermMovementIntelligence {
             stopBars.maxOf { it.high } + recentAtr * 0.05
         }
         val stopPct = abs(price - structuralStop) / price * 100.0
-        if (!stopPct.isFinite() || stopPct !in MIN_STOP_PCT..MAX_STOP_PCT) return null
+        if (!stopPct.isFinite() || stopPct !in MIN_STOP_PCT..MAX_STOP_PCT) return reject("structural stop outside allowed risk band")
 
         val baseVotes = if (isLong) longVotes else shortVotes
         val volumeBonus = min(6.0, max(0.0, (relativeVolume - 1.0) * 3.0))
