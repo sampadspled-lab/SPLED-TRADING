@@ -14,14 +14,14 @@ Android technical market-analysis and paper-trading app for Binance USDⓈ-M USD
 ## Signal and market intelligence
 
 - The scanner analyses up to 500 eligible liquid USDT-M contracts on completed 5-minute bars and runs a separate 1-minute quick scan on the top 100 most active/liquid candidates. The 500-contract universe is ranked by normalized quote turnover, 24-hour range, recent movement and observed spread quality; liquidity and execution quality carry more weight than an outsized 24-hour pump.
-- 1-minute triggers are only eligible when the completed 5-minute EMA8/EMA21 trend and close direction agree; their impulse floor adapts to 1-minute ATR (minimum 0.04%). Five-minute setups use an ATR-scaled 0.10% impulse floor and can qualify on confirmed three-bar directional pressure instead of requiring a single 0.50% body candle.
+- 1-minute triggers require the completed 5-minute EMA8/EMA21 trend to remain intact; an orderly pullback can qualify while price remains on the valid side of the slow EMA, rather than requiring it to sit beyond the fast EMA. The 1-minute impulse floor adapts to ATR (minimum 0.04%). Five-minute setups use an ATR-scaled 0.10% floor and can qualify on confirmed three-bar directional pressure instead of requiring one 0.50% body candle.
 - Both horizons use the same structural stop, cost-aware target, live quote, spread, signal-age and net reward/risk checks. Duplicate same-symbol setups are reduced to the single highest-ranked executable opportunity.
 - Each signal displays an estimated time-to-target and ranking score. The ETA is a momentum/ATR heuristic, not a probability and not a time-based exit. Paper records store the estimate and actual holding time so later evidence can calibrate it.
 - Original seven votes remain: EMA, RSI slope, momentum, MACD, relative volume, candle strength/breakout and VWAP.
 - ATR, Wilder ADX/+DI/-DI, taker-buy volume, ATR expansion, structural swing room and wrong-way checks remain.
-- Up to 40 preliminary candidates receive 15-minute and 1-hour trend context, BOS/liquidity-sweep structure, 5/10/20-bar taker-flow delta, relative strength versus BTC, open-interest change snapshots and order-book depth imbalance.
+- Up to 12 preliminary candidates receive optional 15-minute and 1-hour trend context, BOS/liquidity-sweep structure, 5/10/20-bar taker-flow delta, relative strength versus BTC, open-interest change snapshots and order-book depth imbalance.
 - 15m/1h trend, BOS/liquidity, taker flow, BTC relative strength, OI and book depth are ranking context. A final paper entry additionally requires a fresh executable quote, fresh mark/index/funding schedule, intact direction, structure and risk checks.
-- Advanced requests are bounded to four concurrent shortlisted candidates; 1-minute quick analysis is bounded to four concurrent requests over 100 candidates.
+- Advanced-context requests are bounded to four concurrent candidates; the shortlist is capped at 12 so optional enrichment cannot keep the 1-minute signals waiting. The 1-minute scan is bounded to four concurrent requests over 100 candidates.
 
 ## Multi-horizon ranking
 
@@ -36,13 +36,13 @@ Android technical market-analysis and paper-trading app for Binance USDⓈ-M USD
 - Paper exit decisions use mark price: structural stop first, otherwise planned target touch closes the position. The recorded net P&L still includes all fees, slippage and reconciled funding, so a target touch is not automatically reported as a winning trade.
 - Structural room and measured movement capacity cap the gross target (maximum 1.20%); the engine solves the exit price for at least 0.40% net reward after the 0.15% round-trip fee and estimated slippage, with extension up to 0.70% net only when supported.
 - Structural invalidation determines the stop. The final executable quote must still offer at least 1.30 net reward/risk.
-- Maximum quoted spread is 0.08%; signal age is capped at 300 seconds and entry drift at 0.10%.
+- Maximum quoted spread is 0.08%; signal age is capped at 90 seconds for 1m and 300 seconds for 5m. Entry drift is scaled by target and timeframe (hard cap 0.20% for 1m and 0.30% for 5m); current bid/ask, mark, target, structural stop and net R:R are rechecked before publishing.
 
 ## Forward paper validation
 
 - Open and closed paper records retain their entry-time funding schedule, settlement timestamps and funding cashflows. Realised/unrealised P&L includes entry/exit fees, estimated slippage and reconciled Binance funding settlements.
 - Validation metrics exclude legacy history and use a dedicated 2.9.13 multi-horizon strategy ID.
-- The portfolio displays total and separate 1m/5m closed-trade counts, win rate, average net return, profit factor, LONG/SHORT results, ETA versus actual holding time, mean ETA error, closed-trade drawdown, open P&L and strategy-only net account P&L.
+- The Markets screen shows a scan funnel from eligible contracts and 1m/5m bars analysed through raw plans, deduplicated setups, live executable setups and published signals. Exact rejection reasons are persisted for both manual and background Auto Paper scans. The portfolio shows separate 1m/5m performance, LONG/SHORT results, ETA versus actual holding time, mean ETA error, drawdown, open P&L and strategy-only net account P&L.
 - The evidence indicator requires at least 100 closed trades, at least 30 trades per side, at least 20 trades in each horizon with at least 5 LONG and 5 SHORT in each, positive net expectancy and profit factor ≥1.10 within each horizon, overall profit factor ≥1.20, closed-trade drawdown ≤5% and positive strategy-only account P&L. A pass is not live-trading approval.
 - Drawdown uses closed trades only; current total account P&L includes open P&L at the latest mark but is not an intratrade peak-to-trough drawdown series. USDT values are displayed using a 1:1 USD estimate.
 - These metrics are evidence for review, not an automatic real-trading approval.
