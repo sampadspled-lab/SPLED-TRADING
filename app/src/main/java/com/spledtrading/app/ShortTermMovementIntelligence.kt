@@ -181,12 +181,12 @@ internal object ShortTermMovementIntelligence {
         val maxReachNetPct = NetProfitPolicy.netReturnPct(
             side, price, maxReachPrice, NetProfitPolicy.FEE_PER_SIDE_RATE, exitSlippage
         ) ?: return reject("cannot price a net target")
-        if (maxReachNetPct < NetProfitPolicy.MIN_NET_PROFIT_PCT) return reject("movement capacity cannot clear net fees/slippage floor")
+        if (maxReachNetPct < NetProfitPolicy.ABSOLUTE_MIN_NET_PROFIT_PCT) return reject("movement capacity cannot clear absolute net fees/slippage floor")
 
         // Keep the first protected net target at 0.40%; allow extension only when structure
         // and the measured movement envelope support it, up to the 0.70% stretch target.
         val expectedNet = min(NetProfitPolicy.STRETCH_NET_PROFIT_PCT, maxReachNetPct)
-        if (expectedNet < NetProfitPolicy.MIN_NET_PROFIT_PCT) return reject("expected net return below minimum")
+        if (expectedNet < NetProfitPolicy.ABSOLUTE_MIN_NET_PROFIT_PCT) return reject("expected net return below absolute minimum")
         val target = NetProfitPolicy.marketPriceForNetTarget(
             side, price, expectedNet, NetProfitPolicy.FEE_PER_SIDE_RATE, exitSlippage
         ) ?: return reject("net target price calculation failed")
