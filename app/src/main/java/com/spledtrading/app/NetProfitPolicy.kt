@@ -12,6 +12,8 @@ internal object NetProfitPolicy {
     const val BASE_SLIPPAGE_PER_SIDE_RATE = 0.0005
     const val MAX_SPREAD_PCT = 0.08
     const val MIN_NET_PROFIT_PCT = 0.40
+    /** Lower structural target accepted only when net of fees, spread and estimated slippage. */
+    const val ABSOLUTE_MIN_NET_PROFIT_PCT = 0.30
     const val STRETCH_NET_PROFIT_PCT = 0.70
 
     fun effectiveSlippageRate(spreadPct: Double): Double? {
