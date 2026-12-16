@@ -9,7 +9,9 @@ class ForwardValidationAnalyzerTest {
         pnl: Double,
         openedAt: Long,
         notional: Double = 10_000.0,
-        closedAt: Long = openedAt + 60_000L
+        closedAt: Long = openedAt + 60_000L,
+        timeframeMinutes: Int = 5,
+        estimatedMinutesToTarget: Double = 0.0
     ) = ClosedTrade(
         symbol = "TESTUSDT",
         side = side,
@@ -20,7 +22,9 @@ class ForwardValidationAnalyzerTest {
         closedAt = closedAt,
         openedAt = openedAt,
         notionalUsdt = notional,
-        strategyEpoch = StrategyEpoch.ID
+        strategyEpoch = StrategyEpoch.ID,
+        timeframeMinutes = timeframeMinutes,
+        estimatedMinutesToTarget = estimatedMinutesToTarget
     )
 
     @Test fun calculatesNetExpectancyWinRateProfitFactorAndSideBreakdown() {
@@ -88,6 +92,34 @@ class ForwardValidationAnalyzerTest {
         )
         assertEquals(1, stats.trades)
         assertEquals(100.0, stats.winRatePct!!, 1e-9)
+    }
+
+    @Test fun reportsSeparateOneAndFiveMinuteNetResultsAndEtaCalibration() {
+        val stats = ForwardValidationAnalyzer.calculate(
+            history = listOf(
+                trade("LONG", 100.0, 1_000L, closedAt = 181_000L, timeframeMinutes = 1, estimatedMinutesToTarget = 2.0),
+                trade("SHORT", -50.0, 200_000L, closedAt = 560_000L, timeframeMinutes = 1, estimatedMinutesToTarget = 4.0),
+                trade("LONG", 25.0, 600_000L, closedAt = 2_400_000L, timeframeMinutes = 5, estimatedMinutesToTarget = 10.0),
+                trade("SHORT", -25.0, 2_500_000L, closedAt = 2_800_000L, timeframeMinutes = 5, estimatedMinutesToTarget = 20.0)
+            ),
+            validationStartedAtMs = 1_000L,
+            startingCapitalUsdt = 350_000.0
+        )
+
+        assertEquals(2, stats.oneMinute.trades)
+        assertEquals(50.0, stats.oneMinute.winRatePct!!, 1e-9)
+        assertEquals(0.25, stats.oneMinute.averageNetPct!!, 1e-9)
+        assertEquals(2.0, stats.oneMinute.profitFactor!!, 1e-9)
+        assertEquals(3.0, stats.oneMinute.averageEstimatedTargetMinutes!!, 1e-9)
+        assertEquals(4.5, stats.oneMinute.averageActualHoldingMinutes!!, 1e-9)
+        assertEquals(1.5, stats.oneMinute.meanAbsoluteEtaErrorMinutes!!, 1e-9)
+
+        assertEquals(2, stats.fiveMinute.trades)
+        assertEquals(0.0, stats.fiveMinute.averageNetPct!!, 1e-9)
+        assertEquals(1.0, stats.fiveMinute.profitFactor!!, 1e-9)
+        assertEquals(15.0, stats.fiveMinute.averageEstimatedTargetMinutes!!, 1e-9)
+        assertEquals(17.5, stats.fiveMinute.averageActualHoldingMinutes!!, 1e-9)
+        assertEquals(17.5, stats.fiveMinute.meanAbsoluteEtaErrorMinutes!!, 1e-9)
     }
 
     @Test fun noSampleNeverManufacturesZeroWinRateOrProfitFactor() {
