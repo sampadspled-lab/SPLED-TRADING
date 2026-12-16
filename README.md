@@ -1,10 +1,12 @@
-# SPLED TRADING 2.9.8 — USDⓈ-M Futures
+# SPLED TRADING 2.9.9 — USDⓈ-M Futures
 
 Android technical market-analysis and paper-trading app for Binance USDⓈ-M USDT perpetual contracts.
 
 ## Source baseline and scope
 
-- This upgrade starts exclusively from the 2.9.7 source on `upgrade/run-47839754978-next5m`, baseline commit `96adcac496fe98da7d18ec7d04dfaad4fe5100d5`.
+- Upgrade lineage starts exclusively from the 2.9.7 source on `upgrade/run-47839754978-next5m`, baseline commit `96adcac496fe98da7d18ec7d04dfaad4fe5100d5`.
+- 2.9.8 added soft 15m/1h, structure, flow, relative-strength, OI and order-book context.
+- 2.9.9 adds version-scoped forward paper validation metrics.
 - No 3.6.x, 3.7.x, or unrelated application source is mixed into this upgrade.
 - USDⓈ-M USDT perpetuals only. No ML.
 - Public market data only; no exchange credentials are needed for analysis.
@@ -12,25 +14,33 @@ Android technical market-analysis and paper-trading app for Binance USDⓈ-M USD
 
 ## Signal and market intelligence
 
-- The base scanner keeps its completed 3-minute technical engine and examines up to 500 eligible contracts ranked by turnover and movement.
+- Base scanner keeps its completed 3-minute technical engine and examines up to 500 eligible contracts ranked by turnover and movement.
 - Original seven votes remain: EMA, RSI slope, momentum, MACD, relative volume, candle strength/breakout and VWAP.
-- ATR, Wilder ADX/+DI/-DI, taker-buy volume, ATR expansion, structural swing room and wrong-way checks remain visible in the signal reasoning.
-- A bounded shortlist of up to 40 preliminary candidates receives additional 15-minute and 1-hour trend context, BOS/liquidity-sweep structure, 5/10/20-bar taker-flow delta, relative strength versus BTC, open-interest change snapshots, and order-book depth imbalance.
-- These additional layers adjust candidate ranking only. Missing feeds and conflicting context do not create new hard vetoes; the existing executable-quote, freshness, structural-stop and risk safeguards remain.
-- Extra market-data calls are bounded to four concurrent shortlisted candidates to avoid expanding the 500-symbol scan into an unbounded request burst.
+- ATR, Wilder ADX/+DI/-DI, taker-buy volume, ATR expansion, structural swing room and wrong-way checks remain.
+- A bounded shortlist of up to 40 preliminary candidates receives 15-minute and 1-hour trend context, BOS/liquidity-sweep structure, 5/10/20-bar taker-flow delta, relative strength versus BTC, open-interest change snapshots and order-book depth imbalance.
+- These additional layers adjust ranking only. Missing feeds and conflicting context do not create new hard vetoes; existing executable-quote, freshness, structural-stop and risk safeguards remain.
+- Extra market-data calls are bounded to four concurrent shortlisted candidates.
 
 ## Fixed entry, exits and cost model
 
-- Each accepted live-analysis card contains one fixed executable entry based on the correct bid/ask side plus residual slippage. The paper position uses that same entry.
-- The target adapts to movement capacity and opposing market structure, within the 0.40%–0.70% gross target band.
-- Structural invalidation determines the stop; risk and position-size limits remain in force.
+- Each accepted signal card contains one fixed executable entry based on the correct bid/ask side plus residual slippage. Paper positions use that same entry.
+- Target adapts to movement capacity and opposing market structure, within the 0.40%–0.70% gross target band.
+- Structural invalidation determines the stop; risk and position-size limits remain active.
 - Fee model: 0.075% for the complete round trip. Estimated execution slippage and observed spread are accounted for separately.
 - BTC regime and advanced market context are soft score modifiers, not direction-only triggers or hard trade filters.
+
+## Forward paper validation
+
+- Closed paper trades now retain entry time and entry notional so results can be measured after fees and estimated slippage.
+- Validation statistics start from a dedicated 2.9.9 epoch; legacy paper history is retained but excluded from the new engine's sample.
+- Portfolio displays closed-trade count, net win rate, average net return per trade, profit factor, closed-trade drawdown and separate LONG/SHORT results.
+- Drawdown is based on closed trades only; open-position adverse excursions are not included.
+- These metrics are evidence for review, not an automatic real-trading approval.
 
 ## Readiness and evidence
 
 - A successful compile or synthetic unit test does not prove live trading accuracy.
-- No calibrated win probability or win-rate claim is made. Real-money confidence requires a cost-aware, out-of-sample walk-forward replay and forward paper-trading results across multiple market regimes, including LONG and SHORT breakdowns.
+- No calibrated win probability or win-rate claim is made. Real-money confidence requires a cost-aware, out-of-sample walk-forward replay and forward paper results across multiple market regimes, including separate LONG and SHORT performance.
 - Treat the app as analysis/paper-trading support until that validation evidence is available.
 
 ## Validation
