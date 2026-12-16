@@ -11,7 +11,7 @@ import kotlin.math.abs
  */
 internal object BinanceServerClock {
     const val MAX_SAMPLE_LATENCY_MS = 5_000L
-    const val MAX_ABSOLUTE_OFFSET_MS = 120_000L
+    const val MAX_ABSOLUTE_OFFSET_MS = 86_400_000L
 
     @Volatile private var offsetMs: Long = 0L
     @Volatile private var synchronized: Boolean = false
