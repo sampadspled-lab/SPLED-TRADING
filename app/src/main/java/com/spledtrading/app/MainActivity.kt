@@ -182,11 +182,11 @@ private object BinancePublic {
     private val scanMutex = Mutex()
     // 2.9.3 audit: inspect the complete ranked universe while keeping Binance request pressure bounded.
     private const val MAX_DEEP_ANALYSIS_SYMBOLS = 500
-    private const val MAX_CONCURRENT_SYMBOL_ANALYSIS = 8
+    private const val MAX_CONCURRENT_SYMBOL_ANALYSIS = 12
     private const val MAX_ADVANCED_CONTEXT_SYMBOLS = 12
     private const val MAX_CONCURRENT_ADVANCED_CONTEXT = 4
     private const val MAX_ONE_MINUTE_ANALYSIS_SYMBOLS = 100
-    private const val MAX_CONCURRENT_ONE_MINUTE_ANALYSIS = 4
+    private const val MAX_CONCURRENT_ONE_MINUTE_ANALYSIS = 6
     private data class SymbolScanOutcome(
         val signal: Signal?,
         val analysed: Boolean,
