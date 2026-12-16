@@ -78,11 +78,13 @@ jobs:
           grep -q 'directionalVotePolicyRejectsWeakOrSplitConfluence' app/src/test/java/com/spledtrading/app/ShortTermMovementIntelligenceTest.kt
           grep -Fq 'INPUT_INTERVAL = "5m"' app/src/main/java/com/spledtrading/app/ShortTermMovementIntelligence.kt
           grep -Fq 'MIN_DIRECTIONAL_IMPULSE_PCT = 0.10' app/src/main/java/com/spledtrading/app/ShortTermMovementIntelligence.kt
-          grep -Fq 'FIVE_MINUTE_MIN_DIRECTIONAL_VOTES = 5' app/src/main/java/com/spledtrading/app/ShortTermMovementIntelligence.kt
+          grep -Fq 'FIVE_MINUTE_MIN_DIRECTIONAL_VOTES = 4' app/src/main/java/com/spledtrading/app/ShortTermMovementIntelligence.kt
           grep -Fq 'FIVE_MINUTE_DIRECTIONAL_VOTE_MARGIN = 2' app/src/main/java/com/spledtrading/app/ShortTermMovementIntelligence.kt
           grep -Fq 'ONE_MINUTE_MIN_DIRECTIONAL_VOTES = 4' app/src/main/java/com/spledtrading/app/ShortTermMovementIntelligence.kt
           grep -Fq 'ONE_MINUTE_DIRECTIONAL_VOTE_MARGIN = 1' app/src/main/java/com/spledtrading/app/ShortTermMovementIntelligence.kt
-          grep -Fq 'selectDirection(longVotes, shortVotes, timeframeMinutes)' app/src/main/java/com/spledtrading/app/ShortTermMovementIntelligence.kt
+          grep -Fq 'selectDirection(longVotes, shortVotes, timeframeMinutes)'
+          grep -Fq 'hasIndependentDirectionalConfirmation(dmiAligned, takerFlowAligned, breakoutConfirmed)' app/src/main/java/com/spledtrading/app/ShortTermMovementIntelligence.kt
+          grep -q 'fiveMinuteFourVoteCandidateNeedsAnIndependentDirectionalConfirmation' app/src/test/java/com/spledtrading/app/ShortTermMovementIntelligenceTest.kt app/src/main/java/com/spledtrading/app/ShortTermMovementIntelligence.kt
           grep -q 'oneMinuteUsesItsOwnVoteFloorButRequiresHigherTimeframeConfirmation' app/src/test/java/com/spledtrading/app/ShortTermMovementIntelligenceTest.kt
           grep -Fq 'interval=${ShortTermMovementIntelligence.INPUT_INTERVAL}' app/src/main/java/com/spledtrading/app/MainActivity.kt
           grep -Fq 'interval=1m&limit=99' app/src/main/java/com/spledtrading/app/MainActivity.kt
