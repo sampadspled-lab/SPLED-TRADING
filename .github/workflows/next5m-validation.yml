@@ -91,10 +91,10 @@ jobs:
           grep -q 'fiveMinuteEvidence' app/src/main/java/com/spledtrading/app/MainActivity.kt
           grep -q 'PaperExitDecisionPolicy.decide' app/src/main/java/com/spledtrading/app/MainActivity.kt
           grep -Fq 'getLong("forward_validation_started_at_2913_multihorizon", 0L)' app/src/main/java/com/spledtrading/app/MainActivity.kt
-          grep -Fq 'putLong("forward_validation_started_at_2912_multihorizon", it)' app/src/main/java/com/spledtrading/app/MainActivity.kt
+          grep -Fq 'putLong("forward_validation_started_at_2913_multihorizon", it)' app/src/main/java/com/spledtrading/app/MainActivity.kt
           grep -Fq 'cumulative_realised_usdt' app/src/main/java/com/spledtrading/app/MainActivity.kt
           grep -q 'RealisedPnlLedgerPolicy.addClosedTrades' app/src/main/java/com/spledtrading/app/MainActivity.kt
-          if grep -q 'forward_validation_started_at_2912_multihorizon' app/src/main/java/com/spledtrading/app/MainActivity.kt; then echo 'Stale 2.9.11 validation epoch write detected'; exit 1; fi
+          if grep -q 'forward_validation_started_at_2912_multihorizon' app/src/main/java/com/spledtrading/app/MainActivity.kt; then echo 'Stale 2.9.12 validation epoch key detected'; exit 1; fi
           grep -q 'estimatedMinutesToTarget' app/src/main/java/com/spledtrading/app/MainActivity.kt
           grep -q 'rankingScore' app/src/main/java/com/spledtrading/app/MainActivity.kt
           grep -q 'MIN_GROSS_MOVE_PCT = 0.40' app/src/main/java/com/spledtrading/app/ShortTermMovementIntelligence.kt
