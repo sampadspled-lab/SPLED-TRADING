@@ -1,11 +1,11 @@
-# SPLED TRADING 2.9.16 — USDⓈ-M Futures
+# SPLED TRADING 2.9.17 — USDⓈ-M Futures
 
 Android technical market-analysis and paper-trading app for Binance USDⓈ-M USDT perpetual contracts.
 
 ## Source lineage and scope
 
-- 2.9.16 is an audit update on the separate manual-trading evidence branch, based on the 2.9.13 signal engine.
-- The 2.9.16 strategy epoch is isolated from all prior paper history; older trades are not counted as evidence for this strategy.
+- 2.9.17 continues the separate manual-trading evidence branch from 2.9.16, retaining the 2.9.x technical-only signal engine.
+- The 2.9.17 strategy epoch is isolated from all prior paper history; 2.9.16 and older outcomes are not counted as evidence for the updated rules.
 - No ML model is used. The scanner uses public Binance USDⓈ-M data only.
 - Live exchange account authentication and order placement are not implemented; REAL mode is read-only.
 - USDⓈ-M USDT perpetuals only. No ML. Public market data only.
@@ -16,7 +16,7 @@ Android technical market-analysis and paper-trading app for Binance USDⓈ-M USD
 - The scanner analyses up to 500 eligible liquid USDT-M contracts on completed 5-minute bars and runs a separate 1-minute quick scan on the top 100 most active/liquid candidates. The 500-contract universe is ranked by normalized quote turnover, 24-hour range, recent movement and observed spread quality; liquidity and execution quality carry more weight than an outsized 24-hour pump.
 - 1-minute analysis starts as soon as each top-ranked symbol's completed 5-minute context is ready, in parallel with the remaining 5-minute universe scan. It no longer waits for all 500 5-minute requests. One-minute direction uses a 4/7 vote floor with a one-vote edge, but must still align with the completed 5-minute EMA8/EMA21 trend and pass the wrong-way, structural, cost and final executable checks. Five-minute direction uses 4/7 votes with a two-vote edge, but now additionally requires at least one independent aligned confirmation: DMI/ADX, taker-buy/sell pressure, or a volume-confirmed breakout. The 1-minute impulse floor adapts to ATR (minimum 0.04%).
 - Both horizons use the same structural stop, cost-aware target, live quote, spread, signal-age and net reward/risk checks. Duplicate same-symbol setups are reduced to the single highest-ranked executable opportunity.
-- Each signal displays an estimated time-to-target and ranking score. The ETA is a momentum/ATR heuristic, not a probability and not a time-based exit. The visible technical score is a confluence score, not a win probability; no calibrated hit-rate is currently available. Paper records store the estimate and actual holding time so later evidence can calibrate it.
+- Each signal displays an estimated time-to-target and ranking score. ETA is a momentum/ATR heuristic, not a probability or exit trigger; the separate paper-position cap is 15 minutes. The visible technical score is a confluence score, not a win probability; no calibrated hit-rate is currently available. Paper records store estimated and actual holding time for later evaluation.
 - Original seven votes remain: EMA, RSI slope, momentum, MACD, relative volume, candle strength/breakout and VWAP. Primary 5m direction requires a two-vote edge and at least one independent DMI/taker-flow/volume-breakout confirmation. Faster 1m direction allows 4/7 with a one-vote edge only because its candidate must also align with the completed 5m EMA trend and pass all remaining direction, structure, cost and live execution checks.
 - ATR, Wilder ADX/+DI/-DI, taker-buy volume, ATR expansion, structural swing room and wrong-way checks remain.
 - Up to 12 preliminary candidates receive optional 15-minute and 1-hour trend context, BOS/liquidity-sweep structure, 5/10/20-bar taker-flow delta, relative strength versus BTC, open-interest change snapshots and order-book depth imbalance.
@@ -26,15 +26,15 @@ Android technical market-analysis and paper-trading app for Binance USDⓈ-M USD
 ## Multi-horizon ranking
 
 - Candidate ranking prioritises confluence quality, net reward/risk, expected net return and spread quality; estimated target speed provides a secondary efficiency boost. A weak fast setup cannot outrank a materially stronger setup solely because it is faster.
-- The ETA uses recent three-bar directional momentum and ATR scaled by the source timeframe, capped as a display estimate only. It is not a calibrated hit probability. No maximum holding-time exit is imposed; positions close on structural stop or net target.
+- The ETA uses recent three-bar directional momentum and ATR scaled by the source timeframe, capped as a display estimate only. It is not a calibrated hit probability. Paper positions close on structural stop, planned extension target, retracement to the armed +0.40% net floor, or the 15-minute maximum holding time.
 - Binance exchange time is sampled at the start of each scan. Forming-candle exclusion, signal freshness and funding settlement windows use the validated exchange-clock offset; a slow or implausible clock sample causes the scan to fail closed.
 - Advanced relative strength is compared on common Binance kline close timestamps. One-minute candidates use their own one-minute bars and matching BTC one-minute benchmark for structure, taker delta and relative strength; five-minute candidates use their matching five-minute bars.
 
 ## Fixed entry, exits and fees
 
 - Each accepted signal shows one fixed executable entry using the appropriate bid/ask plus residual slippage. Paper positions use that same entry.
-- Paper exit decisions use mark price: structural stop first, otherwise planned target touch closes the position. The recorded net P&L still includes all fees, slippage and reconciled funding, so a target touch is not automatically reported as a winning trade.
-- Structural room and measured movement capacity cap the gross target (maximum 1.20%). The preferred net reward is 0.40%; when nearby structure limits the move, the engine may publish a smaller target only if it remains at least 0.30% net after the 0.15% round-trip fee and estimated slippage. Extension up to 0.70% net is allowed only when supported.
+- Paper exits use mark price. Priority is structural stop, planned extension target, armed +0.40% net profit-floor retracement, then the 15-minute time exit. The floor arms only after price first reaches its net-equivalent level; if the move extends toward +0.70% net, the paper position exits on a retracement to the floor. Actual P&L still includes fees, slippage and reconciled funding, so a mark trigger is not a guaranteed realised return.
+- Structural room and measured movement capacity cap the gross target (maximum 1.20%). Every published plan must clear at least +0.40% net after the 0.15% round-trip fee and estimated slippage; if structure cannot provide that room, the setup is rejected. The extension target can reach +0.70% net only when the measured movement envelope supports it. Paper positions arm the +0.40% net floor on first touch and close on a retracement to that floor.
 - Structural invalidation determines the stop. The final executable quote must still offer at least 1.30 net reward/risk.
 - Maximum quoted spread is 0.08%; signal age is capped at 180 seconds for 1m and 300 seconds for 5m. The relaxed 1m age is still bounded by live last/mark/quote drift, current price remaining between stop and target, direction-intact and fresh order-book checks. Entry drift is scaled by target and timeframe (hard cap 0.20% for 1m and 0.30% for 5m); current bid/ask, mark, target, structural stop and net R:R are rechecked before publishing.
 
@@ -42,15 +42,15 @@ Android technical market-analysis and paper-trading app for Binance USDⓈ-M USD
 
 - The Settings screen has a separate manual-live sizing preview for a ₹12,000 account, 5x maximum leverage, ₹250 per-trade stop-risk ceiling and ₹750 aggregate open-risk ceiling.
 - It sizes the top verified signal using its executable entry, structural stop, the 0.075% per-side fee and estimated stop-exit slippage. It deducts margin already in use and risk from existing manual Binance positions.
-- The user must enter a fresh USDT/INR conversion and current Binance open margin / aggregate stop risk. The preview does not connect to the account, place orders or use the $350,000 paper wallet.
+- The user must enter a fresh USDT/INR conversion and current Binance open margin / aggregate stop risk. The preview does not connect to the account, place or manage live orders, or use the $350,000 paper wallet. The 0.40%-to-0.70% profit-lock logic and 15-minute hard exit apply to paper positions only; live trades remain manual.
 - Quantity is a raw estimate; always round down to the contract's Binance step size and verify current filters, mark price, available balance, liquidation and funding before manually placing an order.
 
 ## Forward paper validation
 
 - Open and closed paper records retain their entry-time funding schedule, settlement timestamps and funding cashflows. Realised/unrealised P&L includes entry/exit fees, estimated slippage and reconciled Binance funding settlements.
-- Validation metrics exclude legacy history and use a dedicated 2.9.16 parallel-1m/adaptive-net strategy epoch; pre-2.9.16 paper outcomes are excluded from this strategy's evidence.
+- Validation metrics use a dedicated 2.9.17 parallel-1m/net-floor/15m-exit strategy epoch; all pre-2.9.17 outcomes are excluded from this strategy's evidence.
 - The Markets screen shows a scan funnel from eligible contracts and 1m/5m bars analysed through raw plans, deduplicated setups, live executable setups and published signals. Exact rejection reasons are persisted for both manual and background Auto Paper scans. The portfolio shows separate 1m/5m performance, LONG/SHORT results, ETA versus actual holding time, mean ETA error, drawdown, open P&L and strategy-only net account P&L.
-- The paper evidence floor requires at least 100 closed trades in each of four cells (1m LONG, 1m SHORT, 5m LONG, 5m SHORT; at least 400 total), positive net expectancy in every cell, and a 95% Wilson lower bound above 50% in every cell. The 2.9.16 validation epoch is separate from 2.9.13/2.9.14/2.9.15 results. It also requires positive net expectancy, profit factor ≥1.10 in each horizon, overall profit factor ≥1.20, closed-trade drawdown ≤5%, positive strategy-only account P&L, and fully reconciled funding. The Wilson calculation assumes independent outcomes; clustered trades can overstate certainty. A pass is not live-trading approval.
+- The paper evidence floor requires at least 100 closed trades in each of four cells (1m LONG, 1m SHORT, 5m LONG, 5m SHORT; at least 400 total), positive net expectancy in every cell, and a 95% Wilson lower bound above 50% in every cell. The 2.9.17 validation epoch is separate from 2.9.13/2.9.14/2.9.15/2.9.16 results. It also requires positive net expectancy, profit factor ≥1.10 in each horizon, overall profit factor ≥1.20, closed-trade drawdown ≤5%, positive strategy-only account P&L, and fully reconciled funding. The Wilson calculation assumes independent outcomes; clustered trades can overstate certainty. A pass is not live-trading approval.
 - Drawdown uses closed trades only; current total account P&L includes open P&L at the latest mark but is not an intratrade peak-to-trough drawdown series. USDT values are displayed using a 1:1 USD estimate.
 - These metrics are evidence for review, not an automatic real-trading approval.
 
