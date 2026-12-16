@@ -113,6 +113,14 @@ jobs:
           grep -Eq 'MAX_ADVERSE_LIVE_MOVE_PCT[[:space:]]*=[[:space:]]*0\.20' app/src/main/java/com/spledtrading/app/WrongWayTradeGuard.kt
           grep -q 'WrongWayTradeGuard.assess' app/src/main/java/com/spledtrading/app/ShortTermMovementIntelligence.kt
           grep -q 'ROUND_TRIP_FEE_PCT = 0.15' app/src/main/java/com/spledtrading/app/NetProfitPolicy.kt
+          grep -q 'allowedEntryDriftScalesWithTimeframeAndTargetSize' app/src/test/java/com/spledtrading/app/SignalFreshnessPolicyTest.kt
+          grep -q 'fiveMinuteContinuationCanQualifyWithoutSingleHalfPercentCandle' app/src/test/java/com/spledtrading/app/ShortTermMovementIntelligenceTest.kt
+          grep -q 'scan_rejections' app/src/main/java/com/spledtrading/app/MainActivity.kt
+          grep -q 'scan_funnel' app/src/main/java/com/spledtrading/app/MainActivity.kt
+          grep -q 'ScanFunnel' app/src/main/java/com/spledtrading/app/MainActivity.kt
+          grep -q 'MAX_ADVANCED_CONTEXT_SYMBOLS = 12' app/src/main/java/com/spledtrading/app/MainActivity.kt
+          grep -q 'maxEntryDriftPctForTimeframe' app/src/main/java/com/spledtrading/app/SignalFreshnessPolicy.kt
+          grep -Fq 'FEE_PER_SIDE_RATE = 0.00075' app/src/main/java/com/spledtrading/app/NetProfitPolicy.kt
           grep -q 'fetchFundingSettlements' app/src/main/java/com/spledtrading/app/MainActivity.kt
           grep -q 'fundingReconciliationPending' app/src/main/java/com/spledtrading/app/MainActivity.kt
           grep -q 'PaperEngine.get(this)' app/src/main/java/com/spledtrading/app/MainActivity.kt
