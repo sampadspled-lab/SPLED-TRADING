@@ -18,7 +18,7 @@ Android technical market-analysis and paper-trading app for Binance USDⓈ-M USD
 - Original seven votes remain: EMA, RSI slope, momentum, MACD, relative volume, candle strength/breakout and VWAP.
 - ATR, Wilder ADX/+DI/-DI, taker-buy volume, ATR expansion, structural swing room and wrong-way checks remain.
 - Up to 40 preliminary candidates receive 15-minute and 1-hour trend context, BOS/liquidity-sweep structure, 5/10/20-bar taker-flow delta, relative strength versus BTC, open-interest change snapshots and order-book depth imbalance.
-- Extra context adjusts ranking only. Missing feeds or conflicting context do not create new hard vetoes; executable-quote, freshness, structural-stop and risk safeguards remain.
+- 15m/1h trend, BOS/liquidity, taker flow, BTC relative strength, OI and book depth are ranking context. A final paper entry additionally requires a fresh executable quote, fresh mark/index/funding schedule, intact direction, structure and risk checks.
 - Advanced requests are bounded to four concurrent shortlisted candidates.
 
 ## Fixed entry, exits and fees
@@ -30,19 +30,19 @@ Android technical market-analysis and paper-trading app for Binance USDⓈ-M USD
 
 ## Forward paper validation
 
-- Closed trades retain opening timestamp and entry notional; realised net P&L includes configured fees and estimated slippage.
+- Open and closed paper records retain their entry-time funding schedule, settlement timestamps and funding cashflows. Realised/unrealised P&L includes entry/exit fees, estimated slippage and reconciled Binance funding settlements.
 - Validation metrics exclude legacy history and use a dedicated 2.9.11 next-5m strategy ID.
 - The portfolio displays closed-trade count, net win rate, average net return, profit factor, closed-trade drawdown, separate LONG/SHORT results, open P&L and total account P&L.
 - Its evidence indicator requires at least 100 closed trades, at least 30 trades per side, profit factor ≥1.20, positive average net return and closed-trade drawdown ≤5%. A pass is not live-trading approval.
-- Drawdown uses closed trades only; open-position excursions are not included.
+- Drawdown uses closed trades only; current total account P&L includes open P&L at the latest mark but is not an intratrade peak-to-trough drawdown series. USDT values are displayed using a 1:1 USD estimate.
 - These metrics are evidence for review, not an automatic real-trading approval.
 
 ## Readiness
 
 - The mark-price WebSocket updates open paper positions while the foreground service is active. Per-position mark freshness is monitored and stale feeds trigger reconnect attempts.
 - The service is declared as a user-started `specialUse` foreground service, avoiding Android 15's six-hour `dataSync` limit. The ongoing notification must stay visible; force-stop and manufacturer battery controls can still interrupt it. Google Play release may require approval for this foreground-service subtype.
-- Funding settlements are not yet charged in paper P&L; current results are therefore not fully net USDⓈ-M Futures accounting.
-- Build success and synthetic tests do not prove live trading accuracy. Readiness still requires funding-complete paper accounting, cost-aware out-of-sample walk-forward replay and forward paper results across multiple regimes, including separate LONG/SHORT performance.
+- Funding cashflows are reconciled from Binance USDⓈ-M funding-rate history using the exchange settlement timestamp, funding rate and settlement mark price. History catch-up is paginated; duplicate settlements are ignored. A due but unconfirmed settlement blocks the paper-evidence indicator instead of silently treating funding as zero.
+- Build success and synthetic tests do not prove live trading accuracy. Readiness still requires a clean, cost-aware out-of-sample walk-forward replay and a sufficiently large forward paper sample across multiple market regimes, with separate LONG/SHORT metrics, realistic liquidation/depth/partial-fill treatment and sustained background-feed testing.
 - Until those blockers are cleared, treat this as an analysis and paper-trading system, not a real-trade-ready approval.
 
 ## Validation
