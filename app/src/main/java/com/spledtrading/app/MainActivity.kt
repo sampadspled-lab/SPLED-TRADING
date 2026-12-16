@@ -1628,6 +1628,21 @@ private fun SpledApp(engine: PaperEngine) {
             analysed = result.analysed
             rejectionReasons = result.rejectionReasons
             scanFunnel = result.funnel
+            val funnelJson = JSONObject()
+                .put("eligible", result.funnel.eligibleContracts)
+                .put("fiveMinuteBars", result.funnel.fiveMinuteBarsAnalysed)
+                .put("oneMinuteBars", result.funnel.oneMinuteBarsAnalysed)
+                .put("fiveMinutePlans", result.funnel.fiveMinutePlans)
+                .put("oneMinutePlans", result.funnel.oneMinutePlans)
+                .put("uniqueSetups", result.funnel.uniqueSetups)
+                .put("executable", result.funnel.liveExecutableSetups)
+                .put("published", result.funnel.publishedSignals)
+            val rejectionJson = JSONObject()
+            result.rejectionReasons.forEach { (reason, count) -> rejectionJson.put(reason, count) }
+            context.getSharedPreferences("spled_bg_status", Context.MODE_PRIVATE).edit()
+                .putString("scan_funnel", funnelJson.toString())
+                .putString("scan_rejections", rejectionJson.toString())
+                .putLong("scan_updated", System.currentTimeMillis()).apply()
             trackedSymbols = result.prices.keys.toList()
             engine.updatePrices(result.futuresPremiums.mapValues { it.value.markPrice })
             if (running && mode == "VIRTUAL") engine.enter(signals)
