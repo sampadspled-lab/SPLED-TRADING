@@ -71,7 +71,7 @@ class AdvancedMarketIntelligenceTest {
         )
 
         assertEquals(0.0, result.scoreAdjustment, 1e-9)
-        assertTrue(result.summary.contains("base 3m setup retained"))
+        assertTrue(result.summary.contains("base setup retained"))
     }
 
     @Test fun contextPenaltyDoesNotReplaceOriginalBaseScore() {
