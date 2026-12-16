@@ -826,6 +826,80 @@ private class PaperEngine private constructor(context: Context) {
         persist()
     }
 
+    @Synchronized fun fundingCatchUpStartMs(symbol: String, nowMs: Long): Long? {
+        val starts = mutableListOf<Long>()
+        positions.filter { it.symbol == symbol }.forEach { p ->
+            val dueAt = p.nextFundingTimeMs
+            if (dueAt > 0L && nowMs >= dueAt + 15_000L && p.openedAt <= dueAt &&
+                p.lastFundingSettledAtMs < dueAt) {
+                starts.add(maxOf(p.openedAt, p.lastFundingSettledAtMs + 1L))
+            }
+        }
+        history.filter { it.symbol == symbol }.forEach { t ->
+            val dueAt = t.nextFundingTimeMs
+            if (dueAt > 0L && nowMs >= dueAt + 15_000L && t.openedAt <= dueAt &&
+                t.closedAt >= dueAt && t.lastFundingSettledAtMs < dueAt) {
+                starts.add(maxOf(t.openedAt, t.lastFundingSettledAtMs + 1L))
+            }
+        }
+        return starts.minOrNull()
+    }
+
+    @Synchronized fun applyFundingSettlements(
+        symbol: String,
+        settlements: List<FundingSettlement>,
+        latestNextFundingTimeMs: Long
+    ): Int {
+        val ordered = settlements.filter { it.symbol == symbol }.sortedBy { it.fundingTimeMs }
+        if (ordered.isEmpty()) return 0
+        var applied = 0
+        positions = positions.map { p ->
+            if (p.symbol != symbol) return@map p
+            var delta = 0.0
+            var lastApplied = p.lastFundingSettledAtMs
+            ordered.forEach { event ->
+                if (event.fundingTimeMs > lastApplied && event.fundingTimeMs >= p.openedAt &&
+                    event.fundingTimeMs <= System.currentTimeMillis()) {
+                    val cashflow = FundingSettlementPolicy.cashflowUsdt(p.side, p.qty, event.markPrice, event.fundingRate)
+                    if (cashflow != null) { delta += cashflow; lastApplied = event.fundingTimeMs; applied++ }
+                }
+            }
+            if (lastApplied == p.lastFundingSettledAtMs) p else p.copy(
+                nextFundingTimeMs = maxOf(p.nextFundingTimeMs, latestNextFundingTimeMs),
+                lastFundingSettledAtMs = lastApplied,
+                fundingPnlUsdt = p.fundingPnlUsdt + delta
+            )
+        }
+        history = history.map { t ->
+            if (t.symbol != symbol) return@map t
+            var delta = 0.0
+            var lastApplied = t.lastFundingSettledAtMs
+            ordered.forEach { event ->
+                if (event.fundingTimeMs > lastApplied && event.fundingTimeMs >= t.openedAt &&
+                    event.fundingTimeMs <= t.closedAt) {
+                    val qty = t.notionalUsdt / t.entry
+                    val cashflow = FundingSettlementPolicy.cashflowUsdt(t.side, qty, event.markPrice, event.fundingRate)
+                    if (cashflow != null) { delta += cashflow; lastApplied = event.fundingTimeMs; applied++ }
+                }
+            }
+            if (lastApplied == t.lastFundingSettledAtMs) t else t.copy(
+                nextFundingTimeMs = maxOf(t.nextFundingTimeMs, latestNextFundingTimeMs),
+                lastFundingSettledAtMs = lastApplied,
+                fundingPnlUsdt = t.fundingPnlUsdt + delta,
+                pnl = t.pnl + delta
+            )
+        }
+        persist()
+        return applied
+    }
+
+    @Synchronized fun fundingReconciliationPending(nowMs: Long): Boolean =
+        positions.any { p -> p.nextFundingTimeMs > 0L && p.openedAt <= p.nextFundingTimeMs &&
+            nowMs >= p.nextFundingTimeMs + 15_000L && p.lastFundingSettledAtMs < p.nextFundingTimeMs } ||
+        history.any { t -> t.nextFundingTimeMs > 0L && t.openedAt <= t.nextFundingTimeMs &&
+            t.closedAt >= t.nextFundingTimeMs && nowMs >= t.nextFundingTimeMs + 15_000L &&
+            t.lastFundingSettledAtMs < t.nextFundingTimeMs }
+
     @Synchronized fun enter(signals: List<Signal>) {
         val used = positions.map { it.symbol }.toMutableSet()
         val current = positions.toMutableList()
