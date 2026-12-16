@@ -27,7 +27,7 @@ class ShortTermMovementIntelligenceTest {
         assertEquals("LONG", ShortTermMovementIntelligence.selectDirection(4, 3, 1))
         assertEquals("SHORT", ShortTermMovementIntelligence.selectDirection(3, 4, 1))
         assertNull(ShortTermMovementIntelligence.selectDirection(3, 2, 1))
-        assertNull(ShortTermMovementIntelligence.selectDirection(4, 3, 5))
+        assertEquals("LONG", ShortTermMovementIntelligence.selectDirection(4, 2, 5))
         assertEquals("LONG", ShortTermMovementIntelligence.selectDirection(5, 3, 5))
         assertNull(ShortTermMovementIntelligence.selectDirection(5, 4, 5))
         assertNull(ShortTermMovementIntelligence.selectDirection(6, 1, 3))
@@ -36,10 +36,26 @@ class ShortTermMovementIntelligenceTest {
     @Test fun directionalVotePolicyRejectsWeakOrSplitConfluence() {
         assertEquals("LONG", ShortTermMovementIntelligence.selectDirection(5, 3))
         assertEquals("SHORT", ShortTermMovementIntelligence.selectDirection(2, 5))
-        assertNull(ShortTermMovementIntelligence.selectDirection(4, 2))
+        assertEquals("LONG", ShortTermMovementIntelligence.selectDirection(4, 2))
+        assertNull(ShortTermMovementIntelligence.selectDirection(4, 3))
         assertNull(ShortTermMovementIntelligence.selectDirection(5, 4))
         assertNull(ShortTermMovementIntelligence.selectDirection(8, 1))
         assertNull(ShortTermMovementIntelligence.selectDirection(-1, 6))
+    }
+
+    @Test fun fiveMinuteFourVoteCandidateNeedsAnIndependentDirectionalConfirmation() {
+        assertTrue(ShortTermMovementIntelligence.hasIndependentDirectionalConfirmation(
+            dmiAligned = true, takerFlowAligned = false, breakoutConfirmed = false
+        ))
+        assertTrue(ShortTermMovementIntelligence.hasIndependentDirectionalConfirmation(
+            dmiAligned = false, takerFlowAligned = true, breakoutConfirmed = false
+        ))
+        assertTrue(ShortTermMovementIntelligence.hasIndependentDirectionalConfirmation(
+            dmiAligned = false, takerFlowAligned = false, breakoutConfirmed = true
+        ))
+        assertFalse(ShortTermMovementIntelligence.hasIndependentDirectionalConfirmation(
+            dmiAligned = false, takerFlowAligned = false, breakoutConfirmed = false
+        ))
     }
 
     @Test fun usesFiveMinuteBarsAndPreservesOriginalSevenVotes() {
