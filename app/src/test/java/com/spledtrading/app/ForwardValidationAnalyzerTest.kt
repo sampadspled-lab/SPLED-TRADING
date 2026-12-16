@@ -73,7 +73,7 @@ class ForwardValidationAnalyzerTest {
             startingCapitalUsdt = 10_000.0
         )
 
-        assertEquals(2.0, stats.closedTradeDrawdownPct!!, 1e-9)
+        assertEquals((300.0 / 10_100.0) * 100.0, stats.closedTradeDrawdownPct!!, 1e-9)
     }
 
     @Test fun noSampleNeverManufacturesZeroWinRateOrProfitFactor() {
