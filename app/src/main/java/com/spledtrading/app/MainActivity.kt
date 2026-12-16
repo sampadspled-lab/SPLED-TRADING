@@ -605,11 +605,11 @@ private object BinancePublic {
             val markPrice = premium?.markPrice ?: livePrice
             val bookQuote = freshBookQuotes[signal.symbol] ?: bookQuotes[signal.symbol]
             val entryQuote = bookQuote?.entryQuotePrice(signal.side)
-            val premiumFresh = premium == null ||
-                (premium.updatedAt > 0L && now - premium.updatedAt in 0L..30_000L)
+            val premiumFresh = premium != null && premium.updatedAt > 0L &&
+                now - premium.updatedAt in 0L..30_000L && premium.nextFundingTimeMs > now
             val directionIntact = livePrice != null && markPrice != null && entryQuote != null &&
                 WrongWayTradeGuard.liveDirectionIntact(signal.side, signal.entry, livePrice, markPrice, entryQuote)
-            val basicAccepted = livePrice != null && markPrice != null &&
+            val basicAccepted = livePrice != null && markPrice != null && premiumFresh &&
                 bookQuote != null && bookQuote.isFresh(now) && entryQuote != null && premiumFresh &&
                 SignalFreshnessPolicy.isFresh(signal.sourceCandleCloseTimeMs, now) &&
                 SignalFreshnessPolicy.isEntryDriftAcceptable(signal.entry, livePrice) &&
@@ -620,7 +620,8 @@ private object BinancePublic {
             if (!basicAccepted) {
                 val rejection = when {
                     !directionIntact -> "Wrong-way live quote reversal"
-                    premium != null && !premiumFresh -> "Stale Futures mark data"
+                    premium == null -> "Missing Futures mark/funding context"
+                    !premiumFresh -> "Stale mark-price or funding schedule"
                     bookQuote == null || !bookQuote.isFresh(now) -> "Missing or stale executable bid/ask"
                     else -> "Signal aged, price drifted, or target already passed"
                 }
@@ -1023,12 +1024,14 @@ class TradingForegroundService : Service() {
     private val liveContractPrices = ConcurrentHashMap<String, LiveTickerPrice>()
     private val liveFuturesPremiums = ConcurrentHashMap<String, FuturesPremium>()
     private val lastPositionMarkAt = ConcurrentHashMap<String, Long>()
+    private val fundingSyncInFlight = ConcurrentHashMap.newKeySet<String>()
+    private val fundingRetryAfterMs = ConcurrentHashMap<String, Long>()
     @Volatile private var lastPricePersistAt: Long = 0L
     @Volatile private var lastPremiumPersistAt: Long = 0L
 
     override fun onCreate() {
         super.onCreate()
-        paper = PaperEngine(this)
+        paper = PaperEngine.get(this)
         createChannel()
     }
 
@@ -1149,6 +1152,42 @@ class TradingForegroundService : Service() {
                                 lastPositionMarkAt[symbol] = now
                                 paper.updatePrices(mapOf(symbol to premium.markPrice))
                             }
+                            val fundingStart = paper.fundingCatchUpStartMs(symbol, now)
+                            if (fundingStart != null && now >= (fundingRetryAfterMs[symbol] ?: 0L) &&
+                                fundingSyncInFlight.add(symbol)
+                            ) {
+                                serviceScope.launch {
+                                    try {
+                                        val settlements = BinancePublic.fetchFundingSettlements(
+                                            symbol, fundingStart, System.currentTimeMillis()
+                                        )
+                                        val applied = paper.applyFundingSettlements(
+                                            symbol, settlements, premium.nextFundingTimeMs
+                                        )
+                                        if (applied > 0 && paper.fundingCatchUpStartMs(
+                                                symbol, System.currentTimeMillis()
+                                            ) == null
+                                        ) {
+                                            fundingRetryAfterMs.remove(symbol)
+                                            getSharedPreferences("spled_bg_status", MODE_PRIVATE).edit()
+                                                .putString("funding_status", "Funding settlements reconciled · " + symbol)
+                                                .apply()
+                                        } else {
+                                            fundingRetryAfterMs[symbol] = System.currentTimeMillis() + 60_000L
+                                            getSharedPreferences("spled_bg_status", MODE_PRIVATE).edit()
+                                                .putString("funding_status", "Funding settlement pending confirmation · " + symbol)
+                                                .apply()
+                                        }
+                                    } catch (e: Exception) {
+                                        fundingRetryAfterMs[symbol] = System.currentTimeMillis() + 60_000L
+                                        getSharedPreferences("spled_bg_status", MODE_PRIVATE).edit()
+                                            .putString("funding_status", "Funding history sync pending · " + (e.message?.take(70) ?: "network issue"))
+                                            .apply()
+                                    } finally {
+                                        fundingSyncInFlight.remove(symbol)
+                                    }
+                                }
+                            }
                             if (now - lastPremiumPersistAt >= 1_000L) {
                                 lastPremiumPersistAt = now
                                 val payload = JSONObject()
@@ -1211,7 +1250,7 @@ class TradingForegroundService : Service() {
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        val engine = PaperEngine(this)
+        val engine = PaperEngine.get(this)
         setContent { SpledApp(engine) }
     }
 }
@@ -1238,7 +1277,7 @@ private fun SpledApp(engine: PaperEngine) {
     var showHistory by remember { mutableStateOf(false) }
     var mode by remember { mutableStateOf("VIRTUAL") }
     var selectedSymbol by remember { mutableStateOf("BTCUSDT") }
-    var interval by remember { mutableStateOf("3m") }
+    var interval by remember { mutableStateOf("5m") }
     var candles by remember { mutableStateOf(emptyList<OhlcCandle>()) }
     var chartError by remember { mutableStateOf("") }
     var rejectionReasons by remember { mutableStateOf(emptyMap<String, Int>()) }
