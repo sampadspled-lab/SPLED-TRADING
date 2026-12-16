@@ -14,7 +14,7 @@ internal object SignalFreshnessPolicy {
     }
     fun isCandleClosed(closeTimeMs:Long,nowMs:Long,safetyLagMs:Long=500L)=closeTimeMs>0L&&closeTimeMs<nowMs-safetyLagMs
     fun isFresh(closeTimeMs:Long,nowMs:Long,maxAgeMs:Long=MAX_SIGNAL_AGE_MS)=closeTimeMs>0L&&closeTimeMs<=nowMs&&nowMs-closeTimeMs<=maxAgeMs
-    fun maxSignalAgeMsForTimeframe(timeframeMinutes:Int):Long = if(timeframeMinutes==1) 90_000L else MAX_SIGNAL_AGE_MS
+    fun maxSignalAgeMsForTimeframe(timeframeMinutes:Int):Long = if(timeframeMinutes==1) 180_000L else MAX_SIGNAL_AGE_MS
     fun isFreshForTimeframe(closeTimeMs:Long,nowMs:Long,timeframeMinutes:Int)=isFresh(closeTimeMs,nowMs,maxSignalAgeMsForTimeframe(timeframeMinutes))
     fun signalKey(symbol:String,closeTimeMs:Long):String?{
         val s=symbol.trim().uppercase();if(s.isBlank()||closeTimeMs<=0L)return null;return "$s|$closeTimeMs"
