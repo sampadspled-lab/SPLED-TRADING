@@ -48,9 +48,9 @@ internal data class ForwardValidationStats(
  * Legacy history and trades without entry-time/notional metadata are intentionally excluded.
  */
 internal object StrategyEpoch {
-    const val ID = "spled-2.9.12-multihorizon-net-v1"
+    const val ID = "spled-2.9.13-multihorizon-net-v2"
     const val LEGACY_ID = "legacy-unversioned"
-    const val LABEL = "2.9.12 MULTI-HORIZON NET"
+    const val LABEL = "2.9.13 MULTI-HORIZON NET"
 }
 
 internal object ForwardValidationAnalyzer {
