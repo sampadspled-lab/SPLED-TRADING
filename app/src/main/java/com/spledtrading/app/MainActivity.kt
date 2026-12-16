@@ -850,8 +850,8 @@ private object BinancePublic {
                 recordRejection("Live execution · net return calculation failed")
                 continue
             }
-            if (actualNetAtTarget + 1e-9 < NetProfitPolicy.MIN_NET_PROFIT_PCT) {
-                rejectionReasons["Live execution · net target below 0.40% after current costs"] =
+            if (actualNetAtTarget + 1e-9 < NetProfitPolicy.ABSOLUTE_MIN_NET_PROFIT_PCT) {
+                rejectionReasons["Live execution · net target below 0.30% after current costs"] =
                     (rejectionReasons["Live execution · net target below 0.40% after current costs"] ?: 0) + 1
                 continue
             }
