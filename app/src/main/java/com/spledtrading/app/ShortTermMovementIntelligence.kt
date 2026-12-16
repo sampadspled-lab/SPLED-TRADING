@@ -188,44 +188,56 @@ internal object ShortTermMovementIntelligence {
 
     private data class DmiResult(val adx: Double, val plusDi: Double, val minusDi: Double)
 
+    /** Wilder-smoothed Directional Movement Index (DMI/ADX). */
     private fun directionalMovement(bars: List<OhlcCandle>, period: Int): DmiResult {
-        if (bars.size < period * 2 + 1) return DmiResult(0.0, 0.0, 0.0)
+        if (bars.size <= period * 2) return DmiResult(0.0, 0.0, 0.0)
+        val trueRanges = mutableListOf<Double>()
+        val plusMoves = mutableListOf<Double>()
+        val minusMoves = mutableListOf<Double>()
+        for (i in 1 until bars.size) {
+            val current = bars[i]
+            val previous = bars[i - 1]
+            val upMove = current.high - previous.high
+            val downMove = previous.low - current.low
+            trueRanges += max(
+                current.high - current.low,
+                max(abs(current.high - previous.close), abs(current.low - previous.close))
+            )
+            plusMoves += if (upMove > downMove && upMove > 0.0) upMove else 0.0
+            minusMoves += if (downMove > upMove && downMove > 0.0) downMove else 0.0
+        }
+
+        var smoothTr = trueRanges.take(period).sum()
+        var smoothPlus = plusMoves.take(period).sum()
+        var smoothMinus = minusMoves.take(period).sum()
         val dxValues = mutableListOf<Double>()
-        var finalPlusDi = 0.0
-        var finalMinusDi = 0.0
-        for (end in period until bars.size) {
-            val start = end - period + 1
-            var trSum = 0.0
-            var plusSum = 0.0
-            var minusSum = 0.0
-            for (i in start..end) {
-                val current = bars[i]
-                val previous = bars[i - 1]
-                val upMove = current.high - previous.high
-                val downMove = previous.low - current.low
-                val plusDm = if (upMove > downMove && upMove > 0.0) upMove else 0.0
-                val minusDm = if (downMove > upMove && downMove > 0.0) downMove else 0.0
-                val tr = max(
-                    current.high - current.low,
-                    max(abs(current.high - previous.close), abs(current.low - previous.close))
-                )
-                trSum += tr
-                plusSum += plusDm
-                minusSum += minusDm
-            }
-            if (trSum <= 1e-12) continue
-            val plusDi = plusSum / trSum * 100.0
-            val minusDi = minusSum / trSum * 100.0
-            val denominator = plusDi + minusDi
-            val dx = if (denominator > 1e-12)
-                abs(plusDi - minusDi) / denominator * 100.0 else 0.0
-            dxValues += dx
-            if (end == bars.lastIndex) {
-                finalPlusDi = plusDi
-                finalMinusDi = minusDi
+
+        fun appendDx() {
+            if (smoothTr <= 1e-12) {
+                dxValues += 0.0
+            } else {
+                val plusDi = smoothPlus / smoothTr * 100.0
+                val minusDi = smoothMinus / smoothTr * 100.0
+                val total = plusDi + minusDi
+                dxValues += if (total > 1e-12) abs(plusDi - minusDi) / total * 100.0 else 0.0
             }
         }
-        return DmiResult(dxValues.takeLast(period).average(), finalPlusDi, finalMinusDi)
+
+        appendDx()
+        for (i in period until trueRanges.size) {
+            smoothTr = smoothTr - smoothTr / period + trueRanges[i]
+            smoothPlus = smoothPlus - smoothPlus / period + plusMoves[i]
+            smoothMinus = smoothMinus - smoothMinus / period + minusMoves[i]
+            appendDx()
+        }
+        if (dxValues.size < period) return DmiResult(0.0, 0.0, 0.0)
+        var adx = dxValues.take(period).average()
+        for (i in period until dxValues.size) {
+            adx = (adx * (period - 1) + dxValues[i]) / period
+        }
+        val finalPlusDi = if (smoothTr > 1e-12) smoothPlus / smoothTr * 100.0 else 0.0
+        val finalMinusDi = if (smoothTr > 1e-12) smoothMinus / smoothTr * 100.0 else 0.0
+        return DmiResult(adx, finalPlusDi, finalMinusDi)
     }
 
     private fun takerBuyRatio(bars: List<OhlcCandle>): Double? {
