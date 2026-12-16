@@ -1897,21 +1897,10 @@ private fun SpledApp(engine: PaperEngine) {
                                     val validation = engine.forwardValidationStats()
                                     val netAccountPnl = engine.currentStrategyNetPnl()
                                     val fundingPending = engine.fundingReconciliationPending(BinanceServerClock.nowMs())
-                                    val oneMinuteEvidence = validation.oneMinute.trades >= 20 &&
-                                        validation.oneMinute.long.trades >= 5 && validation.oneMinute.short.trades >= 5 &&
-                                        (validation.oneMinute.profitFactor ?: 0.0) >= 1.10 &&
-                                        (validation.oneMinute.averageNetPct ?: Double.NEGATIVE_INFINITY) > 0.0
-                                    val fiveMinuteEvidence = validation.fiveMinute.trades >= 20 &&
-                                        validation.fiveMinute.long.trades >= 5 && validation.fiveMinute.short.trades >= 5 &&
-                                        (validation.fiveMinute.profitFactor ?: 0.0) >= 1.10 &&
-                                        (validation.fiveMinute.averageNetPct ?: Double.NEGATIVE_INFINITY) > 0.0
-                                    val sampleGate = !fundingPending && validation.trades >= 100 &&
-                                        validation.long.trades >= 30 && validation.short.trades >= 30 &&
-                                        oneMinuteEvidence && fiveMinuteEvidence &&
-                                        (validation.profitFactor ?: 0.0) >= 1.20 &&
-                                        (validation.averageNetPct ?: Double.NEGATIVE_INFINITY) > 0.0 &&
-                                        (validation.closedTradeDrawdownPct ?: Double.POSITIVE_INFINITY) <= 5.0 &&
-                                        netAccountPnl > 0.0
+                                    val evidenceGate = ForwardEvidenceGatePolicy.evaluate(
+                                        validation, fundingPending, netAccountPnl
+                                    )
+                                    val sampleGate = evidenceGate.passed
                                     PremiumCard("FORWARD PAPER VALIDATION · ${StrategyEpoch.LABEL}",
                                         "New strategy-only sample · earlier strategy trades excluded") {
                                         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -1932,8 +1921,19 @@ private fun SpledApp(engine: PaperEngine) {
                                         Text("1m ETA/actual ${validation.oneMinute.averageEstimatedTargetMinutes?.let { "%.1f".format(it) } ?: "—"}/${validation.oneMinute.averageActualHoldingMinutes?.let { "%.1f".format(it) } ?: "—"} min · mean ETA error ${validation.oneMinute.meanAbsoluteEtaErrorMinutes?.let { "%.1f".format(it) } ?: "—"} min", color = Muted, fontSize = 8.sp)
                                         Text("5m MAIN · ${validation.fiveMinute.trades} trades · WR ${validation.fiveMinute.winRatePct?.let { "%.1f%%".format(it) } ?: "—"} · net ${validation.fiveMinute.averageNetPct?.let { "%+.3f%%".format(it) } ?: "—"} · PF ${validation.fiveMinute.profitFactor?.let { "%.2f".format(it) } ?: "—"}", color = Gold, fontSize = 9.sp)
                                         Text("5m ETA/actual ${validation.fiveMinute.averageEstimatedTargetMinutes?.let { "%.1f".format(it) } ?: "—"}/${validation.fiveMinute.averageActualHoldingMinutes?.let { "%.1f".format(it) } ?: "—"} min · mean ETA error ${validation.fiveMinute.meanAbsoluteEtaErrorMinutes?.let { "%.1f".format(it) } ?: "—"} min", color = Muted, fontSize = 8.sp)
-                                        Text(if (sampleGate) "PAPER EVIDENCE CHECK: PASSED · NOT A LIVE-TRADING APPROVAL" else if (fundingPending) "PAPER EVIDENCE CHECK: BLOCKED · funding settlement is awaiting Binance history confirmation." else "PAPER EVIDENCE CHECK: NOT READY · needs 100 trades, 30 per side, 20 per horizon (at least 5 LONG + 5 SHORT each), positive net expectancy and PF ≥1.10 per horizon.", color = if (sampleGate) Green else Color(0xFFFFD58A), fontSize = 10.sp, fontWeight = FontWeight.Bold)
-                                        Text("P&L includes estimated execution costs and reconciled Binance funding cashflows. USDT is displayed at a 1:1 USD estimate; liquidation, partial-fill and full exchange depth simulation are not yet modelled. Real order placement is disabled.", color = Color(0xFFFFD58A), fontSize = 9.sp)
+                                        evidenceGate.segments.forEach { segment ->
+                                            Text(
+                                                "${segment.label} · ${segment.trades}/100 · wins ${segment.winRatePct?.let { "%.1f%%".format(it) } ?: "—"} · 95% Wilson lower bound ${segment.wilsonLowerBoundPct?.let { "%.1f%%".format(it) } ?: "—"} · avg net ${segment.averageNetPct?.let { "%+.3f%%".format(it) } ?: "—"}",
+                                                color = if (segment.passed) Green else Muted, fontSize = 8.sp
+                                            )
+                                        }
+                                        Text(
+                                            if (sampleGate) "PAPER EVIDENCE FLOOR: PASSED · STILL NOT LIVE-TRADING APPROVAL"
+                                            else "PAPER EVIDENCE FLOOR: NOT MET · " + evidenceGate.unmetReasons.take(3).joinToString(" · "),
+                                            color = if (sampleGate) Green else Color(0xFFFFD58A),
+                                            fontSize = 10.sp, fontWeight = FontWeight.Bold
+                                        )
+                                        Text("The 95% Wilson bound assumes independent trades; clustered market outcomes can overstate certainty. Clean chronological out-of-sample replay, regime checks and intratrade drawdown are still required. Liquidation, partial-fill and full depth impact are not modelled. Real order placement is disabled.", color = Color(0xFFFFD58A), fontSize = 9.sp)
                                     }
                                 }
                                 item { PremiumCard("FIVE POSITION SLOTS", "Maximum five simultaneous virtual positions") {
@@ -1967,7 +1967,7 @@ private fun SpledApp(engine: PaperEngine) {
                                     Text("Base direction uses completed 5-minute bars. 15m/1h trend, BOS/liquidity sweeps, taker-flow, BTC relative strength, OI and order-book depth refine ranking softly.", color = Green, fontSize = 12.sp)
                                     Text("EMA 8/21 · RSI7 slope · MACD · RVOL · VWAP · ATR/ADX/DMI · candle structure · live bid/ask and wrong-way checks.", color = Muted, fontSize = 10.sp)
                                     Spacer(Modifier.height(8.dp))
-                                    Text("Completed 5m directional impulse ≥0.50%; target requires ≥0.40% net after estimated costs. Structural stops and paper risk caps remain active. No win-rate guarantee.", color = Color(0xFFFFD58A), fontSize = 10.sp)
+                                    Text("5m uses ATR-scaled impulse plus confirmed three-bar continuation; 1m triggers must align with the completed 5m trend. The technical score is not a calibrated win probability. Targets require at least 0.40% net after configured fees and estimated slippage; structure and wrong-way checks remain active.", color = Color(0xFFFFD58A), fontSize = 10.sp)
                                 } }
                                 item { SignalPanel(signals) }
                             }
@@ -2056,7 +2056,8 @@ private fun SignalPanel(signals: List<Signal>) {
                     }
                     Column(horizontalAlignment = Alignment.End) {
                         Text(signal.side, color = if (signal.side == "LONG") Green else Color(0xFFFF9C76), fontWeight = FontWeight.Bold)
-                        Text("RANK ${"%.1f".format(signal.rankingScore)} · CONFLUENCE ${signal.score.toInt()}/98", color = Gold, fontSize = 10.sp)
+                        Text("RANK ${"%.1f".format(signal.rankingScore)} · TECH SCORE ${signal.score.toInt()}/98", color = Gold, fontSize = 10.sp)
+                        Text("Not a win probability", color = Muted, fontSize = 7.sp)
                     }
                 }
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
