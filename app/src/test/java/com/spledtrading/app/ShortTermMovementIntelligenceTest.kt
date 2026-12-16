@@ -88,6 +88,19 @@ class ShortTermMovementIntelligenceTest {
         assertEquals("LONG", plan!!.side)
     }
 
+    @Test fun planFailureExplainsTheExactFirstRejectingGate() {
+        val reasons = mutableListOf<String>()
+        val plan = ShortTermMovementIntelligence.analyze(
+            candles = trend(true),
+            spreadPct = 0.121,
+            timeframeMinutes = 5,
+            onReject = { reasons += it }
+        )
+        assertNull(plan)
+        assertEquals(1, reasons.size)
+        assertTrue(reasons.single().contains("spread"))
+    }
+
     @Test fun flatMarketAndUntradeableSpreadDoNotCreateSignals() {
         assertNull(ShortTermMovementIntelligence.analyze(trend(true), 0.121))
         val flat = List(50) {
