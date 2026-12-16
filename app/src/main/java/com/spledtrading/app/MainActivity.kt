@@ -95,7 +95,9 @@ private const val MAX_AGGREGATE_RISK_FRACTION = 0.02
 
 data class OhlcCandle(
     val open: Double, val high: Double, val low: Double, val close: Double, val volume: Double,
-    val takerBuyVolume: Double? = null
+    val takerBuyVolume: Double? = null,
+    /** Binance kline close timestamp in exchange milliseconds. */
+    val closeTimeMs: Long = 0L
 )
 data class Signal(
     val symbol: String, val side: String, val score: Double,
@@ -651,6 +653,8 @@ private object BinancePublic {
                                 fifteenMinuteBars = snapshot.fifteenMinuteBars,
                                 oneHourBars = snapshot.oneHourBars,
                                 btcBaseTimeframeBars = matchingBtcBars,
+                                baseTimeframeMinutes = signal.timeframeMinutes,
+                                btcBaseTimeframeMinutes = signal.timeframeMinutes,
                                 openInterestChangePct = snapshot.openInterestChangePct,
                                 orderBook = snapshot.orderBook
                             )
@@ -813,7 +817,8 @@ private object BinancePublic {
             runCatching {
                 OhlcCandle(
                     k.getDouble(1), k.getDouble(2), k.getDouble(3), k.getDouble(4), k.getDouble(5),
-                    k.optDouble(9, Double.NaN).takeIf { it.isFinite() }
+                    k.optDouble(9, Double.NaN).takeIf { it.isFinite() },
+                    k.optLong(6, 0L)
                 )
             }.getOrNull()
         }
