@@ -460,16 +460,31 @@ private object BinancePublic {
             }
         }
 
-        val ranked = (0 until tickers.length()).map { tickers.getJSONObject(it) }
-            .filter { it.optString("symbol") in allowed && it.optDouble("quoteVolume") >= 1_000_000.0 }
-            .sortedByDescending {
-                val lastPrice = it.optDouble("lastPrice")
-                val dailyMove = kotlin.math.abs(it.optDouble("priceChangePercent")).coerceIn(0.0, 60.0)
-                val dailyRange = if (lastPrice > 0.0)
-                    ((it.optDouble("highPrice") - it.optDouble("lowPrice")) / lastPrice * 100.0).coerceIn(0.0, 60.0)
-                    else 0.0
-                val turnover = kotlin.math.ln1p(it.optDouble("quoteVolume").coerceAtLeast(0.0))
-                dailyMove * 0.45 + dailyRange * 0.35 + turnover * 0.20
+        val eligibleTickers = (0 until tickers.length()).map { tickers.getJSONObject(it) }
+            .filter {
+                it.optString("symbol") in allowed &&
+                    it.optDouble("quoteVolume").isFinite() &&
+                    it.optDouble("quoteVolume") >= 1_000_000.0
+            }
+        val maximumUniverseTurnover = eligibleTickers.maxOfOrNull {
+            it.optDouble("quoteVolume")
+        }?.coerceAtLeast(1.0) ?: 1.0
+        val ranked = eligibleTickers
+            .sortedByDescending { row ->
+                val symbol = row.optString("symbol")
+                val lastPrice = row.optDouble("lastPrice")
+                val dailyMove = row.optDouble("priceChangePercent")
+                val dailyRange = if (lastPrice.isFinite() && lastPrice > 0.0) {
+                    ((row.optDouble("highPrice") - row.optDouble("lowPrice")) / lastPrice * 100.0)
+                        .coerceAtLeast(0.0)
+                } else 0.0
+                ContractUniverseRankingPolicy.score(
+                    quoteVolume = row.optDouble("quoteVolume"),
+                    maxQuoteVolume = maximumUniverseTurnover,
+                    dailyRangePct = dailyRange,
+                    dailyMovePct = dailyMove,
+                    spreadPct = bookQuotes[symbol]?.spreadPct()
+                )
             }
             .take(500)
 
