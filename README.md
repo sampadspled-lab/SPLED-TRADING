@@ -1,10 +1,10 @@
-# SPLED TRADING 2.9.14 — USDⓈ-M Futures
+# SPLED TRADING 2.9.15 — USDⓈ-M Futures
 
 Android technical market-analysis and paper-trading app for Binance USDⓈ-M USDT perpetual contracts.
 
 ## Source lineage and scope
 
-- 2.9.14 is an audit update on the separate manual-trading evidence branch, based on the 2.9.13 signal engine.
+- 2.9.15 is an audit update on the separate manual-trading evidence branch, based on the 2.9.13 signal engine.
 - The 2.9.13 strategy epoch is isolated from all prior paper history; older trades are not counted as evidence for this strategy.
 - No ML model is used. The scanner uses public Binance USDⓈ-M data only.
 - Live exchange account authentication and order placement are not implemented; REAL mode is read-only.
@@ -17,7 +17,7 @@ Android technical market-analysis and paper-trading app for Binance USDⓈ-M USD
 - 1-minute triggers require the completed 5-minute EMA8/EMA21 trend to remain intact; an orderly pullback can qualify while price remains on the valid side of the slow EMA, rather than requiring it to sit beyond the fast EMA. The 1-minute impulse floor adapts to ATR (minimum 0.04%). Five-minute setups use an ATR-scaled 0.10% floor and can qualify on confirmed three-bar directional pressure instead of requiring one 0.50% body candle.
 - Both horizons use the same structural stop, cost-aware target, live quote, spread, signal-age and net reward/risk checks. Duplicate same-symbol setups are reduced to the single highest-ranked executable opportunity.
 - Each signal displays an estimated time-to-target and ranking score. The ETA is a momentum/ATR heuristic, not a probability and not a time-based exit. The visible technical score is a confluence score, not a win probability; no calibrated hit-rate is currently available. Paper records store the estimate and actual holding time so later evidence can calibrate it.
-- Original seven votes remain: EMA, RSI slope, momentum, MACD, relative volume, candle strength/breakout and VWAP.
+- Original seven votes remain: EMA, RSI slope, momentum, MACD, relative volume, candle strength/breakout and VWAP. Direction now requires at least 5/7 votes and a two-vote edge over the opposite side; relative volume is non-directional, so the higher threshold prevents it from carrying weak directional evidence.
 - ATR, Wilder ADX/+DI/-DI, taker-buy volume, ATR expansion, structural swing room and wrong-way checks remain.
 - Up to 12 preliminary candidates receive optional 15-minute and 1-hour trend context, BOS/liquidity-sweep structure, 5/10/20-bar taker-flow delta, relative strength versus BTC, open-interest change snapshots and order-book depth imbalance.
 - 15m/1h trend, BOS/liquidity, taker flow, BTC relative strength, OI and book depth are ranking context. A final paper entry additionally requires a fresh executable quote, fresh mark/index/funding schedule, intact direction, structure and risk checks.
@@ -41,9 +41,9 @@ Android technical market-analysis and paper-trading app for Binance USDⓈ-M USD
 ## Forward paper validation
 
 - Open and closed paper records retain their entry-time funding schedule, settlement timestamps and funding cashflows. Realised/unrealised P&L includes entry/exit fees, estimated slippage and reconciled Binance funding settlements.
-- Validation metrics exclude legacy history and use a dedicated 2.9.13 multi-horizon strategy ID; 2.9.14 changes only the evidence gate and its presentation, not the strategy epoch.
+- Validation metrics exclude legacy history and use a dedicated 2.9.13 multi-horizon strategy ID; 2.9.14 hardened the evidence gate and 2.9.15 tightened directional-vote consensus. The next strategy epoch must be reset before collecting new forward evidence, so pre-2.9.15 paper outcomes are not treated as evidence for the tightened rule set.
 - The Markets screen shows a scan funnel from eligible contracts and 1m/5m bars analysed through raw plans, deduplicated setups, live executable setups and published signals. Exact rejection reasons are persisted for both manual and background Auto Paper scans. The portfolio shows separate 1m/5m performance, LONG/SHORT results, ETA versus actual holding time, mean ETA error, drawdown, open P&L and strategy-only net account P&L.
-- The paper evidence floor requires at least 100 closed trades in each of four cells (1m LONG, 1m SHORT, 5m LONG, 5m SHORT; at least 400 total), positive net expectancy in every cell, and a 95% Wilson lower bound above 50% in every cell. It also requires positive net expectancy, profit factor ≥1.10 in each horizon, overall profit factor ≥1.20, closed-trade drawdown ≤5%, positive strategy-only account P&L, and fully reconciled funding. The Wilson calculation assumes independent outcomes; clustered trades can overstate certainty. A pass is not live-trading approval.
+- The paper evidence floor requires at least 100 closed trades in each of four cells (1m LONG, 1m SHORT, 5m LONG, 5m SHORT; at least 400 total), positive net expectancy in every cell, and a 95% Wilson lower bound above 50% in every cell. Because 2.9.15 tightens the entry rule, its forward-validation epoch must be distinct from 2.9.13/2.9.14 results. It also requires positive net expectancy, profit factor ≥1.10 in each horizon, overall profit factor ≥1.20, closed-trade drawdown ≤5%, positive strategy-only account P&L, and fully reconciled funding. The Wilson calculation assumes independent outcomes; clustered trades can overstate certainty. A pass is not live-trading approval.
 - Drawdown uses closed trades only; current total account P&L includes open P&L at the latest mark but is not an intratrade peak-to-trough drawdown series. USDT values are displayed using a 1:1 USD estimate.
 - These metrics are evidence for review, not an automatic real-trading approval.
 
