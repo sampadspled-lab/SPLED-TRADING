@@ -164,7 +164,7 @@ internal object ShortTermMovementIntelligence {
             ?: " · taker flow n/a"
         val reason = "ATR %.3f%% · RSI7 %.1f (slope %+.2f) · EMA8/21 · MACD".format(atrPct, rsiNow, rsiSlope) +
             " · base votes $baseVotes/7 · DMI ADX %.1f".format(dmi.adx) +
-            if (dmiAligned) " aligned" else " neutral" +
+            (if (dmiAligned) " aligned" else " neutral") +
             flowText +
             " · RVOL %.2fx".format(relativeVolume) +
             " · ATR expansion %.2fx".format(recentAtrExpansion) +
