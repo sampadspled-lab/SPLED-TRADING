@@ -93,21 +93,24 @@ private const val MAX_OPEN_POSITIONS = 5
 private const val MAX_SINGLE_TRADE_RISK_FRACTION = 0.005
 private const val MAX_AGGREGATE_RISK_FRACTION = 0.02
 
-data class OhlcCandle(val open: Double, val high: Double, val low: Double, val close: Double, val volume: Double)
+data class OhlcCandle(
+    val open: Double, val high: Double, val low: Double, val close: Double, val volume: Double,
+    val takerBuyVolume: Double? = null
+)
 data class Signal(
-    val symbol: String, val side: String, val score: Double, val entry: Double,
-    val target: Double, val stop: Double, val stopPct: Double, val reason: String,
-    val pullbackEntry: Double = entry, val confirmationPrice: Double = entry,
-    val rangeLow: Double = entry, val rangeHigh: Double = entry,
-    val rangeHorizonMinutes: Int = 0,
-    val executionPrice: Double = entry,
+    val symbol: String, val side: String, val score: Double,
+    /** Single fixed executable entry, including current bid/ask and residual slippage. */
+    val entry: Double,
+    val target: Double,
+    val stop: Double,
+    val stopPct: Double,
+    val targetGrossPct: Double,
+    val reason: String,
     val sourceCandleCloseTimeMs: Long = 0L,
     val markPrice: Double = entry,
     val indexPrice: Double = entry,
     val fundingRate: Double = 0.0,
     val nextFundingTimeMs: Long = 0L,
-    val openInterestChange5mPct: Double? = null,
-    val takerBuySellRatio: Double? = null,
     val spreadPct: Double = 0.0,
     val targetNetPct: Double = NetProfitPolicy.MIN_NET_PROFIT_PCT
 )
@@ -262,8 +265,11 @@ private object BinancePublic {
         val raw = JSONArray(get("/fapi/v1/klines?symbol=$symbol&interval=$interval&limit=72"))
         (0 until raw.length()).map { i ->
             val k = raw.getJSONArray(i)
-            OhlcCandle(k.getString(1).toDouble(), k.getString(2).toDouble(),
-                k.getString(3).toDouble(), k.getString(4).toDouble(), k.getString(5).toDouble())
+            OhlcCandle(
+                k.getString(1).toDouble(), k.getString(2).toDouble(),
+                k.getString(3).toDouble(), k.getString(4).toDouble(), k.getString(5).toDouble(),
+                k.optDouble(9, Double.NaN).takeIf { it.isFinite() }
+            )
         }
     }
 
@@ -305,9 +311,13 @@ private object BinancePublic {
         val ranked = (0 until tickers.length()).map { tickers.getJSONObject(it) }
             .filter { it.optString("symbol") in allowed && it.optDouble("quoteVolume") >= 1_000_000.0 }
             .sortedByDescending {
-                val move = kotlin.math.abs(it.optDouble("priceChangePercent"))
-                val liquidity = kotlin.math.ln1p(it.optDouble("quoteVolume").coerceAtLeast(0.0))
-                move * 0.70 + liquidity * 0.30
+                val lastPrice = it.optDouble("lastPrice")
+                val dailyMove = kotlin.math.abs(it.optDouble("priceChangePercent"))
+                val dailyRange = if (lastPrice > 0.0)
+                    ((it.optDouble("highPrice") - it.optDouble("lowPrice")) / lastPrice * 100.0).coerceIn(0.0, 60.0)
+                    else 0.0
+                val turnover = kotlin.math.ln1p(it.optDouble("quoteVolume").coerceAtLeast(0.0))
+                dailyMove * 0.45 + dailyRange * 0.35 + turnover * 0.20
             }
             .take(500)
 
@@ -486,7 +496,10 @@ private object BinancePublic {
         if (bars.length() < 30) return null
         val candles = (0 until bars.length()).map { i ->
             val k = bars.getJSONArray(i)
-            OhlcCandle(k.getDouble(1), k.getDouble(2), k.getDouble(3), k.getDouble(4), k.getDouble(5))
+            OhlcCandle(
+                k.getDouble(1), k.getDouble(2), k.getDouble(3), k.getDouble(4), k.getDouble(5),
+                k.optDouble(9, Double.NaN).takeIf { it.isFinite() }
+            )
         }
         val plan = ShortTermMovementIntelligence.analyze(candles, spreadPct) ?: return null
         val closeTime = bars.getJSONArray(bars.length() - 1).optLong(6, 0L)
