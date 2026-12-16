@@ -4,7 +4,7 @@ on:
   workflow_dispatch:
   push:
     branches:
-      - upgrade/run-47839754978-next5m
+      - audit/2.9.11-next5m-net-validation
     paths:
       - 'app/**'
       - 'build.gradle.kts'
@@ -25,10 +25,10 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 50
     steps:
-      - name: Checkout upgrade branch
+      - name: Checkout audited 2.9.11 branch
         uses: actions/checkout@v4
         with:
-          ref: upgrade/run-47839754978-next5m
+          ref: audit/2.9.11-next5m-net-validation
 
       - name: Set up JDK 17
         uses: actions/setup-java@v4
@@ -61,11 +61,18 @@ jobs:
           test -s app/src/test/java/com/spledtrading/app/NetProfitPolicyTest.kt
           test -s app/src/test/java/com/spledtrading/app/SignalFreshnessPolicyTest.kt
           test -s app/src/test/java/com/spledtrading/app/WrongWayTradeGuardTest.kt
-          grep -Fq 'INPUT_INTERVAL = "3m"' app/src/main/java/com/spledtrading/app/ShortTermMovementIntelligence.kt
+          grep -Fq 'INPUT_INTERVAL = "5m"' app/src/main/java/com/spledtrading/app/ShortTermMovementIntelligence.kt
+          grep -Fq 'MIN_DIRECTIONAL_IMPULSE_PCT = 0.50' app/src/main/java/com/spledtrading/app/ShortTermMovementIntelligence.kt
           grep -Fq 'interval=${ShortTermMovementIntelligence.INPUT_INTERVAL}' app/src/main/java/com/spledtrading/app/MainActivity.kt
           if grep -q 'interval=1m' app/src/main/java/com/spledtrading/app/MainActivity.kt; then echo 'Legacy one-minute scanner route detected'; exit 1; fi
           grep -q 'MIN_GROSS_MOVE_PCT = 0.40' app/src/main/java/com/spledtrading/app/ShortTermMovementIntelligence.kt
-          grep -q 'MAX_GROSS_TARGET_PCT = 0.70' app/src/main/java/com/spledtrading/app/ShortTermMovementIntelligence.kt
+          grep -q 'MAX_GROSS_TARGET_PCT = 1.20' app/src/main/java/com/spledtrading/app/ShortTermMovementIntelligence.kt
+          grep -q 'MIN_NET_PROFIT_PCT = 0.40' app/src/main/java/com/spledtrading/app/NetProfitPolicy.kt
+          grep -q 'MAX_SPREAD_PCT = 0.08' app/src/main/java/com/spledtrading/app/NetProfitPolicy.kt
+          grep -q 'MAX_SIGNAL_AGE_MS=5L\*60L\*1000L' app/src/main/java/com/spledtrading/app/SignalFreshnessPolicy.kt
+          grep -q 'MAX_ENTRY_DRIFT_PCT=0.10' app/src/main/java/com/spledtrading/app/SignalFreshnessPolicy.kt
+          grep -q 'StrategyEpoch.ID' app/src/main/java/com/spledtrading/app/MainActivity.kt
+          grep -q 'SPECIAL_USE' app/src/main/AndroidManifest.xml
           grep -q 'targetGrossPct' app/src/main/java/com/spledtrading/app/MainActivity.kt
           grep -q 'private fun directionalMovement' app/src/main/java/com/spledtrading/app/ShortTermMovementIntelligence.kt
           grep -q 'private fun takerBuyRatio' app/src/main/java/com/spledtrading/app/ShortTermMovementIntelligence.kt
@@ -74,7 +81,7 @@ jobs:
           grep -Eq 'MAX_ADVERSE_LIVE_MOVE_PCT[[:space:]]*=[[:space:]]*0\.20' app/src/main/java/com/spledtrading/app/WrongWayTradeGuard.kt
           grep -q 'WrongWayTradeGuard.assess' app/src/main/java/com/spledtrading/app/ShortTermMovementIntelligence.kt
           grep -q 'ROUND_TRIP_FEE_PCT = 0.075' app/src/main/java/com/spledtrading/app/NetProfitPolicy.kt
-          echo 'Adaptive 3m source bars, 0.40% gross target and execution guards found.'
+          echo 'Audited 5m impulse engine, fee-aware net targets and background paper guardrails found.'
 
       - name: Run Android unit tests
         shell: bash
@@ -101,7 +108,7 @@ jobs:
       - name: Upload verified APK
         uses: actions/upload-artifact@v4
         with:
-          name: SPLED-TRADING-2.9.7-FIXED-ENTRY-INTELLIGENCE-DEBUG-APK
+          name: SPLED-TRADING-2.9.11-NEXT5M-NET-VALIDATION-DEBUG-APK
           path: app/build/outputs/apk/debug/app-debug.apk
           if-no-files-found: error
           retention-days: 14
@@ -110,7 +117,7 @@ jobs:
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: SPLED-2.9.7-VALIDATION-REPORTS
+          name: SPLED-2.9.11-VALIDATION-REPORTS
           path: |
             unit-test.log
             assemble.log
