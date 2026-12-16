@@ -436,8 +436,8 @@ private object BinancePublic {
             val exitSlipRate = NetProfitPolicy.effectiveSlippageRate(verifiedSpread) ?: continue
             val entryFill = quote.estimatedEntryFillPrice(signal.side, NetProfitPolicy.BASE_SLIPPAGE_PER_SIDE_RATE) ?: continue
             val target = if (signal.side == "LONG")
-                entryFill * (1.0 + ShortTermMovementIntelligence.MIN_GROSS_MOVE_PCT / 100.0)
-            else entryFill * (1.0 - ShortTermMovementIntelligence.MIN_GROSS_MOVE_PCT / 100.0)
+                entryFill * (1.0 + signal.targetGrossPct / 100.0)
+            else entryFill * (1.0 - signal.targetGrossPct / 100.0)
             val actualNetAtTarget = NetProfitPolicy.netReturnPct(
                 signal.side, entryFill, target, NetProfitPolicy.FEE_PER_SIDE_RATE, exitSlipRate
             ) ?: continue
@@ -467,9 +467,14 @@ private object BinancePublic {
                 continue
             }
             verified.add(signal.copy(
-                entry = live, executionPrice = entryFill, target = target, targetNetPct = actualNetAtTarget,
-                stopPct = stopPct, markPrice = mark, indexPrice = premium?.indexPrice ?: live,
-                fundingRate = premium?.fundingRate ?: 0.0, nextFundingTimeMs = premium?.nextFundingTimeMs ?: 0L,
+                entry = entryFill,
+                target = target,
+                targetNetPct = actualNetAtTarget,
+                stopPct = stopPct,
+                markPrice = mark,
+                indexPrice = premium?.indexPrice ?: live,
+                fundingRate = premium?.fundingRate ?: 0.0,
+                nextFundingTimeMs = premium?.nextFundingTimeMs ?: 0L,
                 spreadPct = verifiedSpread
             ))
             if (verified.size >= 10) break
@@ -505,12 +510,18 @@ private object BinancePublic {
         val closeTime = bars.getJSONArray(bars.length() - 1).optLong(6, 0L)
         if (!SignalFreshnessPolicy.isCandleClosed(closeTime, System.currentTimeMillis())) return null
         return Signal(
-            symbol=symbol, side=plan.side, score=plan.score, entry=plan.entry,
-            target=plan.target, stop=plan.stop, stopPct=plan.stopPct, reason=plan.reason,
-            pullbackEntry=plan.pullback, confirmationPrice=plan.confirmation,
-            rangeLow=plan.rangeLow, rangeHigh=plan.rangeHigh, rangeHorizonMinutes=0,
-            executionPrice=plan.entry, sourceCandleCloseTimeMs=closeTime,
-            spreadPct=plan.spreadPct, targetNetPct=plan.expectedNetPct
+            symbol = symbol,
+            side = plan.side,
+            score = plan.score,
+            entry = plan.entry,
+            target = plan.target,
+            stop = plan.stop,
+            stopPct = plan.stopPct,
+            targetGrossPct = plan.targetGrossPct,
+            reason = plan.reason,
+            sourceCandleCloseTimeMs = closeTime,
+            spreadPct = plan.spreadPct,
+            targetNetPct = plan.expectedNetPct
         )
     }
 
@@ -595,8 +606,8 @@ private class PaperEngine(context: Context) {
             val slip = NetProfitPolicy.effectiveSlippageRate(s.spreadPct) ?: continue
             val exposure = SLOT_CAP
             val collateral = exposure
-            // executionPrice already includes the current best ask/bid plus entry-side residual slippage.
-            val entry = s.executionPrice
+            // Signal.entry is the single verified ask/bid entry including residual slippage.
+            val entry = s.entry
             val target = NetProfitPolicy.marketPriceForNetTarget(
                 s.side, entry, s.targetNetPct, fee, slip
             ) ?: continue
@@ -1216,27 +1227,44 @@ private fun ChartPanel(symbol: String, interval: String, candles: List<OhlcCandl
 
 @Composable
 private fun SignalPanel(signals: List<Signal>) {
-    PremiumCard("LIVE SIGNALS", "Adaptive short-term ranking · completed 3m source bars · fresh bid/ask and live direction validation") {
-        if (signals.isEmpty()) Text("No setup passed the ranking threshold. Waiting is a valid decision.", color = Muted, fontSize = 11.sp)
+    PremiumCard("LIVE SIGNALS", "One fixed executable entry · analysis-based target · structural stop") {
+        if (signals.isEmpty()) {
+            Text("No setup has passed the technical and live-price checks yet.", color = Muted, fontSize = 11.sp)
+        }
         signals.take(20).forEach { signal ->
-            Column(Modifier.fillMaxWidth().padding(vertical = 9.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            Column(Modifier.fillMaxWidth().padding(vertical = 10.dp), verticalArrangement = Arrangement.spacedBy(7.dp)) {
                 Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                    Column(Modifier.weight(1f)) { Text(signal.symbol, color = Color.White, fontWeight = FontWeight.Bold); Text(signal.reason, color = Muted, fontSize = 9.sp, maxLines = 3) }
-                    Column(horizontalAlignment = Alignment.End) { Text(signal.side, color = if (signal.side == "LONG") Green else Color(0xFFFF9C76), fontWeight = FontWeight.Bold); Text("CONFLUENCE ${signal.score.toInt()}/99", color = Gold, fontSize = 10.sp) }
-                }
-                Text("ADAPTIVE SHORT-TERM WORKING RANGE", color = Gold, fontSize = 10.sp, fontWeight = FontWeight.Bold)
-                Text("${price(signal.rangeLow)}  —  ${price(signal.rangeHigh)}", color = Color.White, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
-                Text("Signal reference ${price(signal.entry)} · contract fill ${price(signal.executionPrice)} · mark ${price(signal.markPrice)}", color = Muted, fontSize = 9.sp)
-                Text("Funding ${"%.4f".format(signal.fundingRate * 100)}% · Mark ${price(signal.markPrice)}", color = Muted, fontSize = 8.sp)
-                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Column(Modifier.weight(1f)) { Text(if (signal.side == "LONG") "WAIT FOR DIP" else "WAIT FOR RISE", color = Gold, fontSize = 9.sp); Text(price(signal.pullbackEntry), color = Color.White, fontSize = 11.sp) }
-                    Column(Modifier.weight(1f)) { Text(if (signal.side == "LONG") "CONFIRM ABOVE" else "CONFIRM BELOW", color = Green, fontSize = 9.sp); Text(price(signal.confirmationPrice), color = Color.White, fontSize = 11.sp) }
+                    Column(Modifier.weight(1f)) {
+                        Text(signal.symbol, color = Color.White, fontWeight = FontWeight.Bold)
+                        Text(signal.reason, color = Muted, fontSize = 9.sp, maxLines = 4)
+                    }
+                    Column(horizontalAlignment = Alignment.End) {
+                        Text(signal.side, color = if (signal.side == "LONG") Green else Color(0xFFFF9C76), fontWeight = FontWeight.Bold)
+                        Text("CONFLUENCE ${signal.score.toInt()}/98", color = Gold, fontSize = 10.sp)
+                    }
                 }
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Column(Modifier.weight(1f)) { Text("GROSS TARGET 0.40% · NET EST. ${"%.2f".format(signal.targetNetPct)}%", color = Green, fontSize = 9.sp); Text(price(signal.target), color = Color.White, fontSize = 11.sp) }
-                    Column(Modifier.weight(1f)) { Text("INVALIDATION / STOP", color = Red, fontSize = 9.sp); Text(price(signal.stop), color = Color.White, fontSize = 11.sp) }
+                    Column(Modifier.weight(1f)) {
+                        Text("FIXED ENTRY", color = Gold, fontSize = 9.sp, fontWeight = FontWeight.Bold)
+                        Text(price(signal.entry), color = Color.White, fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
+                    }
+                    Column(Modifier.weight(1f)) {
+                        Text("ANALYSIS TARGET · ${"%.2f".format(signal.targetGrossPct)}% GROSS", color = Green, fontSize = 9.sp)
+                        Text(price(signal.target), color = Color.White, fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
+                    }
+                    Column(Modifier.weight(1f)) {
+                        Text("STRUCTURAL STOP", color = Red, fontSize = 9.sp)
+                        Text(price(signal.stop), color = Color.White, fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
+                    }
                 }
-                Text("3m source bars are not a 3m forecast · 0.40% gross target · net estimate after fee/slippage", color = Muted, fontSize = 8.sp)
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                    Text("Estimated net after fees/slippage", color = Muted, fontSize = 9.sp)
+                    Text("${"%.3f".format(signal.targetNetPct)}%", color = Green, fontSize = 10.sp, fontWeight = FontWeight.SemiBold)
+                }
+                Text(
+                    "Entry is the verified executable quote. No alternate dip/confirmation entry. Target follows movement capacity and nearby swing structure.",
+                    color = Muted, fontSize = 8.sp
+                )
             }
             HorizontalDivider(color = Panel2)
         }
