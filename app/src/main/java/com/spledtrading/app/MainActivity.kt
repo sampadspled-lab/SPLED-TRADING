@@ -145,11 +145,22 @@ private object BinancePublic {
     // 2.9.3 audit: inspect the complete ranked universe while keeping Binance request pressure bounded.
     private const val MAX_DEEP_ANALYSIS_SYMBOLS = 500
     private const val MAX_CONCURRENT_SYMBOL_ANALYSIS = 8
+    private const val MAX_ADVANCED_CONTEXT_SYMBOLS = 40
+    private const val MAX_CONCURRENT_ADVANCED_CONTEXT = 4
     private data class SymbolScanOutcome(
         val signal: Signal?,
         val analysed: Boolean,
-        val rejection: String? = null
+        val rejection: String? = null,
+        val candles: List<OhlcCandle>? = null
     )
+    private data class OpenInterestObservation(val value: Double, val timestampMs: Long)
+    private data class AdvancedMarketSnapshot(
+        val fifteenMinuteBars: List<OhlcCandle>,
+        val oneHourBars: List<OhlcCandle>,
+        val openInterestChangePct: Double?,
+        val orderBook: OrderBookNotional?
+    )
+    private val openInterestSnapshots = ConcurrentHashMap<String, OpenInterestObservation>()
 
     // Reuse HTTP connections instead of negotiating a new connection for each candle request.
     private val restClient = OkHttpClient.Builder()
@@ -273,6 +284,78 @@ private object BinancePublic {
         }
     }
 
+    private fun <T> optionalMarketData(block: () -> T): T? {
+        return try {
+            block()
+        } catch (e: BinanceRateLimitException) {
+            throw e
+        } catch (_: Exception) {
+            null
+        }
+    }
+
+    private fun fetchAdvancedMarketSnapshot(symbol: String): AdvancedMarketSnapshot {
+        val fifteenMinuteBars = optionalMarketData {
+            parseCandles(closedCandles(JSONArray(
+                get("/fapi/v1/klines?symbol=$symbol&interval=15m&limit=80")
+            )))
+        }.orEmpty()
+        val oneHourBars = optionalMarketData {
+            parseCandles(closedCandles(JSONArray(
+                get("/fapi/v1/klines?symbol=$symbol&interval=1h&limit=80")
+            )))
+        }.orEmpty()
+
+        val now = System.currentTimeMillis()
+        val currentOpenInterest = optionalMarketData {
+            JSONObject(get("/fapi/v1/openInterest?symbol=$symbol"))
+                .optString("openInterest").toDoubleOrNull()
+                ?.takeIf { it.isFinite() && it > 0.0 }
+                ?: throw IllegalStateException("Invalid open interest")
+        }
+        var openInterestChangePct: Double? = null
+        if (currentOpenInterest != null) {
+            val previous = openInterestSnapshots[symbol]
+            if (previous != null) {
+                val age = now - previous.timestampMs
+                if (age in 30_000L..600_000L) {
+                    openInterestChangePct = FuturesContractPolicy.openInterestChangePct(
+                        previous.value, currentOpenInterest
+                    )
+                }
+                if (age >= 30_000L) {
+                    openInterestSnapshots[symbol] = OpenInterestObservation(currentOpenInterest, now)
+                }
+            } else {
+                openInterestSnapshots[symbol] = OpenInterestObservation(currentOpenInterest, now)
+            }
+        }
+
+        val orderBook = optionalMarketData {
+            val depth = JSONObject(get("/fapi/v1/depth?symbol=$symbol&limit=20"))
+            fun notionalFor(side: String): Double {
+                val levels = depth.optJSONArray(side) ?: return 0.0
+                var total = 0.0
+                for (i in 0 until levels.length()) {
+                    val level = levels.optJSONArray(i) ?: continue
+                    val price = level.optString(0).toDoubleOrNull() ?: continue
+                    val quantity = level.optString(1).toDoubleOrNull() ?: continue
+                    if (price.isFinite() && quantity.isFinite() && price > 0.0 && quantity > 0.0) {
+                        total += price * quantity
+                    }
+                }
+                return total
+            }
+            OrderBookNotional(notionalFor("bids"), notionalFor("asks"))
+        }
+        return AdvancedMarketSnapshot(
+            fifteenMinuteBars = fifteenMinuteBars,
+            oneHourBars = oneHourBars,
+            openInterestChangePct = openInterestChangePct,
+            orderBook = orderBook
+        )
+    }
+
     suspend fun scan(
         onUniverseReady: (Map<String, Double>) -> Unit = {},
         onProgress: (completed: Int, total: Int) -> Unit = { _, _ -> }
@@ -321,18 +404,18 @@ private object BinancePublic {
             }
             .take(500)
 
-        // Broad BTC market regime is only a small ranking modifier, never a directional veto.
-        val btcRegime = runCatching {
-            val btcBars = closedCandles(JSONArray(
+        // BTC is both a soft market-regime input and the relative-strength benchmark.
+        val btcCandles = runCatching {
+            parseCandles(closedCandles(JSONArray(
                 get("/fapi/v1/klines?symbol=BTCUSDT&interval=${ShortTermMovementIntelligence.INPUT_INTERVAL}&limit=80")
-            ))
-            val btcCloses = (0 until btcBars.length()).map { btcBars.getJSONArray(it).getDouble(4) }
-            if (btcCloses.size < 30) "UNKNOWN" else when {
-                ema(btcCloses, 8) > ema(btcCloses, 21) * 1.0002 -> "BULL"
-                ema(btcCloses, 8) < ema(btcCloses, 21) * 0.9998 -> "BEAR"
-                else -> "SIDEWAYS"
-            }
-        }.getOrDefault("UNKNOWN")
+            )))
+        }.getOrDefault(emptyList())
+        val btcCloses = btcCandles.map { it.close }
+        val btcRegime = if (btcCloses.size < 30) "UNKNOWN" else when {
+            ema(btcCloses, 8) > ema(btcCloses, 21) * 1.0002 -> "BULL"
+            ema(btcCloses, 8) < ema(btcCloses, 21) * 0.9998 -> "BEAR"
+            else -> "SIDEWAYS"
+        }
         val signals = mutableListOf<Signal>()
         val rejectionReasons = mutableMapOf<String, Int>()
         val prices = mutableMapOf<String, Double>()
@@ -360,11 +443,13 @@ private object BinancePublic {
                             ))
                             val analysed = bars.length() >= 30
                             val spread = bookQuotes[symbol]?.spreadPct() ?: Double.NaN
+                            val candles = parseCandles(bars)
                             val signal = buildShortTermSignal(symbol, bars, spread)
                             SymbolScanOutcome(
-                                signal,
-                                analysed,
-                                if (signal == null) "No short-term momentum / gross-move / spread / structural-risk setup" else null
+                                signal = signal,
+                                analysed = analysed,
+                                rejection = if (signal == null) "No short-term momentum / gross-move / spread / structural-risk setup" else null,
+                                candles = candles.takeIf { signal != null }
                             )
                         } catch (e: BinanceRateLimitException) {
                             rateLimited.set(true)
@@ -382,6 +467,10 @@ private object BinancePublic {
         }
 
         val analysedCount = outcomes.count { it.analysed }
+        val candlesBySymbol = outcomes.mapNotNull { outcome ->
+            val symbol = outcome.signal?.symbol ?: return@mapNotNull null
+            outcome.candles?.let { symbol to it }
+        }.toMap()
         for (outcome in outcomes) {
             outcome.rejection?.let { reason ->
                 rejectionReasons[reason] = (rejectionReasons[reason] ?: 0) + 1
@@ -400,8 +489,51 @@ private object BinancePublic {
             ))
         }
 
+        // Add independent higher-timeframe / structure / flow / OI / depth context to a
+        // bounded shortlist. All of these are soft ranking inputs; unavailable data keeps
+        // the original 3m candidate intact, so the added intelligence cannot create a
+        // new hard gate or hide valid opportunities.
+        val preliminaryCandidates = signals.sortedByDescending { it.score }
+        val contextCandidates = preliminaryCandidates.take(MAX_ADVANCED_CONTEXT_SYMBOLS)
+        val contextSignals = coroutineScope {
+            val gate = Semaphore(permits = MAX_CONCURRENT_ADVANCED_CONTEXT)
+            contextCandidates.map { signal ->
+                async(Dispatchers.IO) {
+                    gate.withPermit {
+                        if (rateLimited.get()) return@withPermit signal
+                        val sourceBars = candlesBySymbol[signal.symbol].orEmpty()
+                        if (sourceBars.size < 30) return@withPermit signal
+                        try {
+                            val snapshot = fetchAdvancedMarketSnapshot(signal.symbol)
+                            val context = AdvancedMarketIntelligence.evaluate(
+                                side = signal.side,
+                                threeMinuteBars = sourceBars,
+                                fifteenMinuteBars = snapshot.fifteenMinuteBars,
+                                oneHourBars = snapshot.oneHourBars,
+                                btcThreeMinuteBars = btcCandles,
+                                openInterestChangePct = snapshot.openInterestChangePct,
+                                orderBook = snapshot.orderBook
+                            )
+                            signal.copy(
+                                score = (signal.score + context.scoreAdjustment).coerceIn(0.0, 98.0),
+                                reason = signal.reason + " · " + context.summary
+                            )
+                        } catch (e: BinanceRateLimitException) {
+                            rateLimited.set(true)
+                            signal
+                        } catch (e: kotlinx.coroutines.CancellationException) {
+                            throw e
+                        } catch (_: Exception) {
+                            signal
+                        }
+                    }
+                }
+            }.awaitAll()
+        }
+        val enrichedBySymbol = contextCandidates.zip(contextSignals).associate { it.first.symbol to it.second }
+        val candidates = preliminaryCandidates.map { enrichedBySymbol[it.symbol] ?: it }
+            .sortedByDescending { it.score }
         // Verify every preliminary candidate; the old top-20 cap hid lower-ranked valid setups.
-        val candidates = signals.sortedByDescending { it.score }
         val livePrices = if (candidates.isEmpty()) emptyMap() else
             runCatching { fetchPrices(candidates.map { it.symbol }) }.getOrDefault(emptyMap())
         val allPremiums = runCatching { fetchPremiumIndex() }.getOrDefault(emptyMap())
@@ -519,15 +651,20 @@ private object BinancePublic {
         return out
     }
 
+    private fun parseCandles(bars: JSONArray): List<OhlcCandle> =
+        (0 until bars.length()).mapNotNull { i ->
+            val k = bars.optJSONArray(i) ?: return@mapNotNull null
+            runCatching {
+                OhlcCandle(
+                    k.getDouble(1), k.getDouble(2), k.getDouble(3), k.getDouble(4), k.getDouble(5),
+                    k.optDouble(9, Double.NaN).takeIf { it.isFinite() }
+                )
+            }.getOrNull()
+        }
+
     private fun buildShortTermSignal(symbol: String, bars: JSONArray, spreadPct: Double): Signal? {
         if (bars.length() < 30) return null
-        val candles = (0 until bars.length()).map { i ->
-            val k = bars.getJSONArray(i)
-            OhlcCandle(
-                k.getDouble(1), k.getDouble(2), k.getDouble(3), k.getDouble(4), k.getDouble(5),
-                k.optDouble(9, Double.NaN).takeIf { it.isFinite() }
-            )
-        }
+        val candles = parseCandles(bars)
         val plan = ShortTermMovementIntelligence.analyze(candles, spreadPct) ?: return null
         val closeTime = bars.getJSONArray(bars.length() - 1).optLong(6, 0L)
         if (!SignalFreshnessPolicy.isCandleClosed(closeTime, System.currentTimeMillis())) return null
