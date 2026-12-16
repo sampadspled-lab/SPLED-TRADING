@@ -57,10 +57,12 @@ jobs:
           test -s app/src/main/java/com/spledtrading/app/NetProfitPolicy.kt
           test -s app/src/main/java/com/spledtrading/app/WrongWayTradeGuard.kt
           test -s app/src/main/java/com/spledtrading/app/SignalFreshnessPolicy.kt
+          test -s app/src/main/java/com/spledtrading/app/FundingSettlementPolicy.kt
           test -s app/src/test/java/com/spledtrading/app/ShortTermMovementIntelligenceTest.kt
           test -s app/src/test/java/com/spledtrading/app/NetProfitPolicyTest.kt
           test -s app/src/test/java/com/spledtrading/app/SignalFreshnessPolicyTest.kt
           test -s app/src/test/java/com/spledtrading/app/WrongWayTradeGuardTest.kt
+          test -s app/src/test/java/com/spledtrading/app/FundingSettlementPolicyTest.kt
           grep -Fq 'INPUT_INTERVAL = "5m"' app/src/main/java/com/spledtrading/app/ShortTermMovementIntelligence.kt
           grep -Fq 'MIN_DIRECTIONAL_IMPULSE_PCT = 0.50' app/src/main/java/com/spledtrading/app/ShortTermMovementIntelligence.kt
           grep -Fq 'interval=${ShortTermMovementIntelligence.INPUT_INTERVAL}' app/src/main/java/com/spledtrading/app/MainActivity.kt
@@ -81,6 +83,10 @@ jobs:
           grep -Eq 'MAX_ADVERSE_LIVE_MOVE_PCT[[:space:]]*=[[:space:]]*0\.20' app/src/main/java/com/spledtrading/app/WrongWayTradeGuard.kt
           grep -q 'WrongWayTradeGuard.assess' app/src/main/java/com/spledtrading/app/ShortTermMovementIntelligence.kt
           grep -q 'ROUND_TRIP_FEE_PCT = 0.075' app/src/main/java/com/spledtrading/app/NetProfitPolicy.kt
+          grep -q 'fetchFundingSettlements' app/src/main/java/com/spledtrading/app/MainActivity.kt
+          grep -q 'fundingReconciliationPending' app/src/main/java/com/spledtrading/app/MainActivity.kt
+          grep -q 'PaperEngine.get(this)' app/src/main/java/com/spledtrading/app/MainActivity.kt
+          grep -q 'versionName = "2.9.11"' app/build.gradle.kts
           echo 'Audited 5m impulse engine, fee-aware net targets and background paper guardrails found.'
 
       - name: Run Android unit tests
