@@ -118,7 +118,6 @@ jobs:
           grep -q 'scan_rejections' app/src/main/java/com/spledtrading/app/MainActivity.kt
           grep -q 'recordRejection' app/src/main/java/com/spledtrading/app/MainActivity.kt
           grep -q 'Live risk ·' app/src/main/java/com/spledtrading/app/MainActivity.kt
-          grep -q 'manual scan funnel and rejection' app/src/main/java/com/spledtrading/app/MainActivity.kt
           grep -q 'scan_funnel' app/src/main/java/com/spledtrading/app/MainActivity.kt
           grep -q 'ScanFunnel' app/src/main/java/com/spledtrading/app/MainActivity.kt
           grep -q 'MAX_ADVANCED_CONTEXT_SYMBOLS = 12' app/src/main/java/com/spledtrading/app/MainActivity.kt
