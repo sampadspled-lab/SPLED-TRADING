@@ -20,7 +20,7 @@ class NetProfitPolicyTest {
     }
     @Test fun roundTripCostIncludesFeeBaseSlippageAndObservedSpread() {
         assertEquals(0.255,NetProfitPolicy.estimatedRoundTripCostPct(0.08)!!,1e-9)
-        assertEquals(0.295,NetProfitPolicy.estimatedRoundTripCostPct(0.12)!!,1e-9)
+        assertNull(NetProfitPolicy.estimatedRoundTripCostPct(0.12))
         assertNull(NetProfitPolicy.estimatedRoundTripCostPct(0.081))
         assertNull(NetProfitPolicy.effectiveSlippageRate(0.081))
         assertNull(NetProfitPolicy.effectiveSlippageRate(Double.NaN))
