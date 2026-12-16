@@ -976,7 +976,7 @@ private class PaperEngine private constructor(context: Context) {
                 val exitFee = exitNotional * updated.feeRate
                 closed.add(ClosedTrade(
                     updated.symbol, updated.side, updated.entry, exit,
-                    gross - updated.entryCost - exitFee, reason, System.currentTimeMillis(),
+                    gross - updated.entryCost - exitFee + updated.fundingPnlUsdt, reason, System.currentTimeMillis(),
                     updated.openedAt, updated.entry * updated.qty, updated.strategyEpoch,
                     updated.fundingPnlUsdt, updated.lastFundingSettledAtMs, updated.nextFundingTimeMs
                 ))
@@ -1518,7 +1518,8 @@ private fun SpledApp(engine: PaperEngine) {
                                 item {
                                     val validation = engine.forwardValidationStats()
                                     val netAccountPnl = engine.realised() + engine.unrealised()
-                                    val sampleGate = validation.trades >= 100 &&
+                                    val fundingPending = engine.fundingReconciliationPending(System.currentTimeMillis())
+                                    val sampleGate = !fundingPending && validation.trades >= 100 &&
                                         validation.long.trades >= 30 && validation.short.trades >= 30 &&
                                         (validation.profitFactor ?: 0.0) >= 1.20 &&
                                         (validation.averageNetPct ?: Double.NEGATIVE_INFINITY) > 0.0 &&
@@ -1540,8 +1541,8 @@ private fun SpledApp(engine: PaperEngine) {
                                             MetricCard("Open positions", "${engine.positions.size}/$MAX_OPEN_POSITIONS", Modifier.weight(1f))
                                         }
                                         Text("LONG ${validation.long.trades}/30 · ${validation.long.winRatePct?.let { "%.1f%%".format(it) } ?: "n/a"} wins    SHORT ${validation.short.trades}/30 · ${validation.short.winRatePct?.let { "%.1f%%".format(it) } ?: "n/a"} wins", color = Muted, fontSize = 10.sp)
-                                        Text(if (sampleGate) "PAPER EVIDENCE CHECK: PASSED · NOT A LIVE-TRADING APPROVAL" else "PAPER EVIDENCE CHECK: NOT READY · requires 100 closed trades, at least 30 per side, PF ≥1.20, positive net expectancy and closed DD ≤5%.", color = if (sampleGate) Green else Color(0xFFFFD58A), fontSize = 10.sp, fontWeight = FontWeight.Bold)
-                                        Text("Results include estimated fees/slippage but funding payments are NOT yet charged. Open-trade P&L is shown separately. Real exchange connection and order execution are not implemented; a passing paper sample is not a guarantee.", color = Color(0xFFFFD58A), fontSize = 9.sp)
+                                        Text(if (sampleGate) "PAPER EVIDENCE CHECK: PASSED · NOT A LIVE-TRADING APPROVAL" else if (fundingPending) "PAPER EVIDENCE CHECK: BLOCKED · funding settlement is awaiting Binance history confirmation." else "PAPER EVIDENCE CHECK: NOT READY · requires 100 closed trades, at least 30 per side, PF ≥1.20, positive net expectancy and closed DD ≤5%.", color = if (sampleGate) Green else Color(0xFFFFD58A), fontSize = 10.sp, fontWeight = FontWeight.Bold)
+                                        Text("P&L includes estimated execution costs and reconciled Binance funding cashflows. USDT is displayed at a 1:1 USD estimate; liquidation, partial-fill and full exchange depth simulation are not yet modelled. Real order placement is disabled.", color = Color(0xFFFFD58A), fontSize = 9.sp)
                                     }
                                 }
                                 item { PremiumCard("FIVE POSITION SLOTS", "Maximum five simultaneous virtual positions") {
@@ -1559,7 +1560,7 @@ private fun SpledApp(engine: PaperEngine) {
                                     if (engine.positions.isEmpty()) Text("No open simulated positions.", color = Muted, fontSize = 11.sp)
                                     engine.positions.forEach { p ->
                                         Row(verticalAlignment = Alignment.CenterVertically) { Column(Modifier.weight(1f)) { Text("${p.symbol} · ${p.side}", color = Color.White, fontWeight = FontWeight.Bold); Text("Entry ${price(p.entry)} · Last ${price(p.lastPrice)}", color = Muted, fontSize = 10.sp) }; Text(inr(markPosition(p)), color = if (markPosition(p) >= 0) Green else Red) }
-                                        Text("Notional ${usd(p.exposureInr)} · Protective stop ${price(p.stop)} · Target ${price(p.target)} · Risk ${usd(p.riskInr)}", color = Muted, fontSize = 9.sp)
+                                        Text("Notional ${usd(p.exposureInr)} · Funding ${usd(p.fundingPnlUsdt)} · Stop ${price(p.stop)} · Target ${price(p.target)} · Risk ${usd(p.riskInr)}", color = Muted, fontSize = 9.sp)
                                         TextButton(onClick = { engine.close(p) }) { Text("Close paper position", color = Gold) }
                                         HorizontalDivider(color = Panel2)
                                     }
@@ -1587,7 +1588,7 @@ private fun SpledApp(engine: PaperEngine) {
                                 } }
                                 item { PremiumCard("RISK CONTROLS", "USDⓈ-M perpetual paper simulation · mark-price valuation · no live orders") {
                                     Text("Maximum positions: $MAX_OPEN_POSITIONS · $50,000 notional cap per position", color = Muted, fontSize = 11.sp)
-                                    Text("Protective stop uses Futures mark price · 0.5% per-trade risk ceiling · 2% aggregate open-risk ceiling. Funding shown but not yet charged in paper P&L.", color = Muted, fontSize = 10.sp)
+                                    Text("Protective stop uses Futures mark price · 0.5% per-trade risk ceiling · 2% aggregate open-risk ceiling. Binance funding settlements are included when confirmed from exchange history; an unresolved payment blocks the evidence gate.", color = Muted, fontSize = 10.sp)
                                 } }
                                 item { PremiumCard("CONNECTION & SCANNER", "Runtime diagnostics") {
                                     Text("USDⓈ-M API: $apiStatus", color = Color.White, fontSize = 11.sp)
