@@ -525,8 +525,7 @@ private object BinancePublic {
         val scanTotal = baseScanTotal + oneMinuteScanTotal
         onProgress(0, scanTotal)
         val rateLimited = AtomicBoolean(false)
-        val completed = AtomicInteger(0)
-        val oneMinuteCompleted = AtomicInteger(0)
+        val scanProgressCount = AtomicInteger(0)
         val oneMinuteTickers = ranked.take(MAX_ONE_MINUTE_ANALYSIS_SYMBOLS)
         // Start 1m analysis as soon as each top-ranked symbol's 5m context is ready.
         // It must not wait for all 500 slower 5m requests to finish.
@@ -575,7 +574,7 @@ private object BinancePublic {
                                 SymbolScanOutcome(null, false, "Market data unavailable · ${e.javaClass.simpleName}")
                             }
                         }
-                        onProgress(completed.incrementAndGet() + oneMinuteCompleted.get(), scanTotal)
+                        onProgress(scanProgressCount.incrementAndGet(), scanTotal)
                         outcome
                     }
                 }.awaitAll()
@@ -626,7 +625,7 @@ private object BinancePublic {
                                 SymbolScanOutcome(null, false, "1m market data unavailable · ${e.javaClass.simpleName}")
                             }
                         }
-                        onProgress(baseScanTotal + oneMinuteCompleted.incrementAndGet(), scanTotal)
+                        onProgress(scanProgressCount.incrementAndGet(), scanTotal)
                         outcome
                     }
                 }.awaitAll()
