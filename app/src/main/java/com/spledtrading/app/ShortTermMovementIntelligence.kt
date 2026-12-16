@@ -29,7 +29,7 @@ internal object ShortTermMovementIntelligence {
     const val INPUT_INTERVAL = "5m"
     const val MIN_GROSS_MOVE_PCT = 0.40
     const val MAX_GROSS_TARGET_PCT = 1.20
-    const val MIN_DIRECTIONAL_IMPULSE_PCT = 0.50
+    const val MIN_DIRECTIONAL_IMPULSE_PCT = 0.10
 
     private const val MIN_STOP_PCT = 0.05
     private const val MAX_STOP_PCT = 0.80
@@ -112,7 +112,7 @@ internal object ShortTermMovementIntelligence {
         // Do not demand a single unusually large candle. A controlled continuation
         // across the last three completed bars is also valid when the close confirms it.
         val requiredImpulsePct = if (timeframeMinutes == 1) max(0.04, atrPct * 0.18)
-            else max(0.10, atrPct * 0.22)
+            else max(MIN_DIRECTIONAL_IMPULSE_PCT, atrPct * 0.22)
         val lastBarConfirms = if (isLong) directionalImpulsePct >= requiredImpulsePct * 0.55
             else directionalImpulsePct <= -requiredImpulsePct * 0.55
         val recentMoveConfirms = if (isLong) {
