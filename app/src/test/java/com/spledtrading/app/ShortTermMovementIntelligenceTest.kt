@@ -23,6 +23,16 @@ class ShortTermMovementIntelligenceTest {
         }
     }
 
+    @Test fun oneMinuteUsesItsOwnVoteFloorButRequiresHigherTimeframeConfirmation() {
+        assertEquals("LONG", ShortTermMovementIntelligence.selectDirection(4, 3, 1))
+        assertEquals("SHORT", ShortTermMovementIntelligence.selectDirection(3, 4, 1))
+        assertNull(ShortTermMovementIntelligence.selectDirection(3, 2, 1))
+        assertNull(ShortTermMovementIntelligence.selectDirection(4, 3, 5))
+        assertEquals("LONG", ShortTermMovementIntelligence.selectDirection(5, 3, 5))
+        assertNull(ShortTermMovementIntelligence.selectDirection(5, 4, 5))
+        assertNull(ShortTermMovementIntelligence.selectDirection(6, 1, 3))
+    }
+
     @Test fun directionalVotePolicyRejectsWeakOrSplitConfluence() {
         assertEquals("LONG", ShortTermMovementIntelligence.selectDirection(5, 3))
         assertEquals("SHORT", ShortTermMovementIntelligence.selectDirection(2, 5))
