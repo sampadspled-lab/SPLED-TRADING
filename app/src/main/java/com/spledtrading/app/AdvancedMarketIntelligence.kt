@@ -25,7 +25,7 @@ internal data class AdvancedContextAdjustment(
 )
 
 /**
- * Adds independent technical context to an already valid 3m setup.
+ * Adds independent technical context to an already valid base-timeframe setup.
  *
  * Higher timeframes, structure, taker-flow delta, OI and depth are deliberately
  * soft inputs. Missing or conflicting context changes ranking only; it does not
@@ -34,10 +34,10 @@ internal data class AdvancedContextAdjustment(
 internal object AdvancedMarketIntelligence {
     fun evaluate(
         side: String,
-        threeMinuteBars: List<OhlcCandle>,
+        baseTimeframeBars: List<OhlcCandle>,
         fifteenMinuteBars: List<OhlcCandle>,
         oneHourBars: List<OhlcCandle>,
-        btcThreeMinuteBars: List<OhlcCandle>,
+        btcBaseTimeframeBars: List<OhlcCandle>,
         openInterestChangePct: Double? = null,
         orderBook: OrderBookNotional? = null
     ): AdvancedContextAdjustment {
@@ -59,14 +59,14 @@ internal object AdvancedMarketIntelligence {
         applyFrame("15m", fifteenMinuteBars, 2.0)
         applyFrame("1h", oneHourBars, 1.0)
 
-        val structure = structureEvent(threeMinuteBars)
+        val structure = structureEvent(baseTimeframeBars)
         if (structure.direction != 0) {
             val aligned = structure.direction * direction > 0.0
             adjustment += if (aligned) 2.0 else -2.0
             notes += "${if (aligned) "supportive" else "opposing"} ${structure.label}"
         }
 
-        val cvd = listOf(5, 10, 20).map { window -> cvdDeltaRatio(threeMinuteBars, window) }
+        val cvd = listOf(5, 10, 20).map { window -> cvdDeltaRatio(baseTimeframeBars, window) }
         val availableCvd = cvd.filterNotNull()
         if (availableCvd.isNotEmpty()) {
             val alignedCount = availableCvd.count { it * direction >= 0.06 }
@@ -81,7 +81,7 @@ internal object AdvancedMarketIntelligence {
             notes += "taker delta " + availableCvd.joinToString("/") { "%+.2f".format(it) }
         }
 
-        val relativeStrength = relativeStrengthPct(threeMinuteBars, btcThreeMinuteBars)
+        val relativeStrength = relativeStrengthPct(baseTimeframeBars, btcBaseTimeframeBars)
         if (relativeStrength != null) {
             val signedStrength = relativeStrength * direction
             if (signedStrength >= 0.03) {
@@ -94,7 +94,7 @@ internal object AdvancedMarketIntelligence {
         }
 
         if (openInterestChangePct != null && openInterestChangePct.isFinite()) {
-            val signedMomentum = recentReturnPct(threeMinuteBars, 6)?.times(direction)
+            val signedMomentum = recentReturnPct(baseTimeframeBars, 6)?.times(direction)
             if (signedMomentum != null && abs(openInterestChangePct) >= 0.10) {
                 val points = when {
                     openInterestChangePct >= 0.10 && signedMomentum >= 0.03 -> 2.0
@@ -125,7 +125,7 @@ internal object AdvancedMarketIntelligence {
         }
 
         val summary = if (notes.isEmpty()) {
-            "advanced context n/a · base 3m setup retained"
+            "advanced context n/a · base setup retained"
         } else {
             "advanced: " + notes.joinToString(" · ")
         }
