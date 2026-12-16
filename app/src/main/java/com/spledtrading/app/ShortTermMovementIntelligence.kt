@@ -33,7 +33,8 @@ internal object ShortTermMovementIntelligence {
 
     private const val MIN_STOP_PCT = 0.05
     private const val MAX_STOP_PCT = 0.80
-    private const val MIN_DIRECTIONAL_VOTES = 4
+    private const val MIN_DIRECTIONAL_VOTES = 5
+    private const val MIN_DIRECTIONAL_VOTE_MARGIN = 2
 
     fun analyze(
         candles: List<OhlcCandle>,
@@ -101,11 +102,8 @@ internal object ShortTermMovementIntelligence {
             price <= vwap
         ).count { it }
 
-        val side = when {
-            longVotes >= MIN_DIRECTIONAL_VOTES && longVotes >= shortVotes + 1 -> "LONG"
-            shortVotes >= MIN_DIRECTIONAL_VOTES && shortVotes >= longVotes + 1 -> "SHORT"
-            else -> return reject("directional votes did not separate LONG/SHORT")
-        }
+        val side = selectDirection(longVotes, shortVotes)
+            ?: return reject("directional confluence below 5/7 or LONG/SHORT vote margin below 2")
         val isLong = side == "LONG"
         val directionalImpulsePct = (last.close / last.open - 1.0) * 100.0
         if (!directionalImpulsePct.isFinite()) return reject("invalid latest-candle impulse")
@@ -237,6 +235,18 @@ internal object ShortTermMovementIntelligence {
             speedLabel = timeEstimate.speedLabel,
             reason = reason
         )
+    }
+
+    /** A shared relative-volume vote is not direction-specific; require five total votes and a two-vote directional edge. */
+    internal fun selectDirection(longVotes: Int, shortVotes: Int): String? {
+        if (longVotes !in 0..7 || shortVotes !in 0..7) return null
+        return when {
+            longVotes >= MIN_DIRECTIONAL_VOTES &&
+                longVotes >= shortVotes + MIN_DIRECTIONAL_VOTE_MARGIN -> "LONG"
+            shortVotes >= MIN_DIRECTIONAL_VOTES &&
+                shortVotes >= longVotes + MIN_DIRECTIONAL_VOTE_MARGIN -> "SHORT"
+            else -> null
+        }
     }
 
     private data class DmiResult(val adx: Double, val plusDi: Double, val minusDi: Double)
