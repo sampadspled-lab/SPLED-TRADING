@@ -1693,8 +1693,17 @@ private fun SpledApp(engine: PaperEngine) {
                                     val validation = engine.forwardValidationStats()
                                     val netAccountPnl = engine.currentStrategyNetPnl()
                                     val fundingPending = engine.fundingReconciliationPending(BinanceServerClock.nowMs())
+                                    val oneMinuteEvidence = validation.oneMinute.trades >= 20 &&
+                                        validation.oneMinute.long.trades >= 5 && validation.oneMinute.short.trades >= 5 &&
+                                        (validation.oneMinute.profitFactor ?: 0.0) >= 1.10 &&
+                                        (validation.oneMinute.averageNetPct ?: Double.NEGATIVE_INFINITY) > 0.0
+                                    val fiveMinuteEvidence = validation.fiveMinute.trades >= 20 &&
+                                        validation.fiveMinute.long.trades >= 5 && validation.fiveMinute.short.trades >= 5 &&
+                                        (validation.fiveMinute.profitFactor ?: 0.0) >= 1.10 &&
+                                        (validation.fiveMinute.averageNetPct ?: Double.NEGATIVE_INFINITY) > 0.0
                                     val sampleGate = !fundingPending && validation.trades >= 100 &&
                                         validation.long.trades >= 30 && validation.short.trades >= 30 &&
+                                        oneMinuteEvidence && fiveMinuteEvidence &&
                                         (validation.profitFactor ?: 0.0) >= 1.20 &&
                                         (validation.averageNetPct ?: Double.NEGATIVE_INFINITY) > 0.0 &&
                                         (validation.closedTradeDrawdownPct ?: Double.POSITIVE_INFINITY) <= 5.0 &&
@@ -1715,7 +1724,11 @@ private fun SpledApp(engine: PaperEngine) {
                                             MetricCard("Open positions", "${engine.positions.size}/$MAX_OPEN_POSITIONS", Modifier.weight(1f))
                                         }
                                         Text("LONG ${validation.long.trades}/30 · ${validation.long.winRatePct?.let { "%.1f%%".format(it) } ?: "n/a"} wins    SHORT ${validation.short.trades}/30 · ${validation.short.winRatePct?.let { "%.1f%%".format(it) } ?: "n/a"} wins", color = Muted, fontSize = 10.sp)
-                                        Text(if (sampleGate) "PAPER EVIDENCE CHECK: PASSED · NOT A LIVE-TRADING APPROVAL" else if (fundingPending) "PAPER EVIDENCE CHECK: BLOCKED · funding settlement is awaiting Binance history confirmation." else "PAPER EVIDENCE CHECK: NOT READY · requires 100 closed trades, at least 30 per side, PF ≥1.20, positive net expectancy and closed DD ≤5%.", color = if (sampleGate) Green else Color(0xFFFFD58A), fontSize = 10.sp, fontWeight = FontWeight.Bold)
+                                        Text("1m QUICK · ${validation.oneMinute.trades} trades · WR ${validation.oneMinute.winRatePct?.let { "%.1f%%".format(it) } ?: "—"} · net ${validation.oneMinute.averageNetPct?.let { "%+.3f%%".format(it) } ?: "—"} · PF ${validation.oneMinute.profitFactor?.let { "%.2f".format(it) } ?: "—"}", color = Gold, fontSize = 9.sp)
+                                        Text("1m ETA/actual ${validation.oneMinute.averageEstimatedTargetMinutes?.let { "%.1f".format(it) } ?: "—"}/${validation.oneMinute.averageActualHoldingMinutes?.let { "%.1f".format(it) } ?: "—"} min · mean ETA error ${validation.oneMinute.meanAbsoluteEtaErrorMinutes?.let { "%.1f".format(it) } ?: "—"} min", color = Muted, fontSize = 8.sp)
+                                        Text("5m MAIN · ${validation.fiveMinute.trades} trades · WR ${validation.fiveMinute.winRatePct?.let { "%.1f%%".format(it) } ?: "—"} · net ${validation.fiveMinute.averageNetPct?.let { "%+.3f%%".format(it) } ?: "—"} · PF ${validation.fiveMinute.profitFactor?.let { "%.2f".format(it) } ?: "—"}", color = Gold, fontSize = 9.sp)
+                                        Text("5m ETA/actual ${validation.fiveMinute.averageEstimatedTargetMinutes?.let { "%.1f".format(it) } ?: "—"}/${validation.fiveMinute.averageActualHoldingMinutes?.let { "%.1f".format(it) } ?: "—"} min · mean ETA error ${validation.fiveMinute.meanAbsoluteEtaErrorMinutes?.let { "%.1f".format(it) } ?: "—"} min", color = Muted, fontSize = 8.sp)
+                                        Text(if (sampleGate) "PAPER EVIDENCE CHECK: PASSED · NOT A LIVE-TRADING APPROVAL" else if (fundingPending) "PAPER EVIDENCE CHECK: BLOCKED · funding settlement is awaiting Binance history confirmation." else "PAPER EVIDENCE CHECK: NOT READY · needs 100 trades, 30 per side, 20 per horizon (at least 5 LONG + 5 SHORT each), positive net expectancy and PF ≥1.10 per horizon.", color = if (sampleGate) Green else Color(0xFFFFD58A), fontSize = 10.sp, fontWeight = FontWeight.Bold)
                                         Text("P&L includes estimated execution costs and reconciled Binance funding cashflows. USDT is displayed at a 1:1 USD estimate; liquidation, partial-fill and full exchange depth simulation are not yet modelled. Real order placement is disabled.", color = Color(0xFFFFD58A), fontSize = 9.sp)
                                     }
                                 }
