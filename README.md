@@ -13,7 +13,7 @@ Android technical market-analysis and paper-trading app for Binance USDⓈ-M USD
 
 ## Signal and market intelligence
 
-- The scanner analyses up to 500 eligible liquid USDT-M contracts on completed 5-minute bars and runs a separate 1-minute quick scan on the top 100 most active/liquid candidates.
+- The scanner analyses up to 500 eligible liquid USDT-M contracts on completed 5-minute bars and runs a separate 1-minute quick scan on the top 100 most active/liquid candidates. The 500-contract universe is ranked by normalized quote turnover, 24-hour range, recent movement and observed spread quality; liquidity and execution quality carry more weight than an outsized 24-hour pump.
 - 1-minute triggers are only eligible when the completed 5-minute EMA8/EMA21 trend and close direction agree; their impulse floor adapts to 1-minute ATR (minimum 0.08%). Five-minute setups retain the 0.50% directional body-impulse requirement.
 - Both horizons use the same structural stop, cost-aware target, live quote, spread, signal-age and net reward/risk checks. Duplicate same-symbol setups are reduced to the single highest-ranked executable opportunity.
 - Each signal displays an estimated time-to-target and ranking score. The ETA is a momentum/ATR heuristic, not a probability and not a time-based exit. Paper records store the estimate and actual holding time so later evidence can calibrate it.
