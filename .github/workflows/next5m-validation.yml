@@ -81,6 +81,10 @@ jobs:
           grep -q 'BinanceServerClock.nowMs()' app/src/main/java/com/spledtrading/app/MainActivity.kt
           grep -q 'closeTimeMs' app/src/main/java/com/spledtrading/app/AdvancedMarketIntelligence.kt
           grep -q 'ContractUniverseRankingPolicy.score' app/src/main/java/com/spledtrading/app/MainActivity.kt
+          grep -q 'oneMinute = horizonStats(1)' app/src/main/java/com/spledtrading/app/ForwardValidationAnalyzer.kt
+          grep -q 'fiveMinute = horizonStats(5)' app/src/main/java/com/spledtrading/app/ForwardValidationAnalyzer.kt
+          grep -q 'oneMinuteEvidence' app/src/main/java/com/spledtrading/app/MainActivity.kt
+          grep -q 'fiveMinuteEvidence' app/src/main/java/com/spledtrading/app/MainActivity.kt
           grep -q 'estimatedMinutesToTarget' app/src/main/java/com/spledtrading/app/MainActivity.kt
           grep -q 'rankingScore' app/src/main/java/com/spledtrading/app/MainActivity.kt
           grep -q 'MIN_GROSS_MOVE_PCT = 0.40' app/src/main/java/com/spledtrading/app/ShortTermMovementIntelligence.kt
