@@ -999,9 +999,11 @@ private class PaperEngine private constructor(context: Context) {
     }
 
     @Synchronized fun fundingReconciliationPending(nowMs: Long): Boolean =
-        positions.any { p -> p.nextFundingTimeMs > 0L && p.openedAt <= p.nextFundingTimeMs &&
+        positions.any { p -> p.strategyEpoch == StrategyEpoch.ID &&
+            p.nextFundingTimeMs > 0L && p.openedAt <= p.nextFundingTimeMs &&
             nowMs >= p.nextFundingTimeMs + 15_000L && p.lastFundingSettledAtMs < p.nextFundingTimeMs } ||
-        history.any { t -> t.nextFundingTimeMs > 0L && t.openedAt <= t.nextFundingTimeMs &&
+        history.any { t -> t.strategyEpoch == StrategyEpoch.ID &&
+            t.nextFundingTimeMs > 0L && t.openedAt <= t.nextFundingTimeMs &&
             t.closedAt >= t.nextFundingTimeMs && nowMs >= t.nextFundingTimeMs + 15_000L &&
             t.lastFundingSettledAtMs < t.nextFundingTimeMs }
 
@@ -1109,6 +1111,9 @@ private class PaperEngine private constructor(context: Context) {
     }
     fun unrealised(): Double = positions.sumOf { mark(it) }
     fun realised(): Double = history.sumOf { it.pnl }
+    fun currentStrategyNetPnl(): Double =
+        history.filter { it.strategyEpoch == StrategyEpoch.ID }.sumOf { it.pnl } +
+            positions.filter { it.strategyEpoch == StrategyEpoch.ID }.sumOf { mark(it) }
     fun dailyPnl(): Double {
         val start = java.text.SimpleDateFormat("yyyyMMdd",Locale.US).format(Date())
         return history.filter { java.text.SimpleDateFormat("yyyyMMdd",Locale.US).format(Date(it.closedAt)) == start }.sumOf { it.pnl } + unrealised()
@@ -1630,7 +1635,7 @@ private fun SpledApp(engine: PaperEngine) {
                                 item { Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) { MetricCard("Realised P&L", usd(engine.realised()), Modifier.weight(1f), engine.realised() >= 0); MetricCard("Unrealised P&L", usd(engine.unrealised()), Modifier.weight(1f), engine.unrealised() >= 0) } }
                                 item {
                                     val validation = engine.forwardValidationStats()
-                                    val netAccountPnl = engine.realised() + engine.unrealised()
+                                    val netAccountPnl = engine.currentStrategyNetPnl()
                                     val fundingPending = engine.fundingReconciliationPending(System.currentTimeMillis())
                                     val sampleGate = !fundingPending && validation.trades >= 100 &&
                                         validation.long.trades >= 30 && validation.short.trades >= 30 &&
@@ -1650,7 +1655,7 @@ private fun SpledApp(engine: PaperEngine) {
                                             MetricCard("Closed-trade DD", validation.closedTradeDrawdownPct?.let { "%.2f%%".format(it) } ?: "—", Modifier.weight(1f))
                                         }
                                         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                            MetricCard("Net account P&L", usd(netAccountPnl), Modifier.weight(1f), netAccountPnl >= 0.0)
+                                            MetricCard("2.9.12 net P&L", usd(netAccountPnl), Modifier.weight(1f), netAccountPnl >= 0.0)
                                             MetricCard("Open positions", "${engine.positions.size}/$MAX_OPEN_POSITIONS", Modifier.weight(1f))
                                         }
                                         Text("LONG ${validation.long.trades}/30 · ${validation.long.winRatePct?.let { "%.1f%%".format(it) } ?: "n/a"} wins    SHORT ${validation.short.trades}/30 · ${validation.short.winRatePct?.let { "%.1f%%".format(it) } ?: "n/a"} wins", color = Muted, fontSize = 10.sp)
@@ -1856,5 +1861,5 @@ private fun usd(n:Double):String = "$"+DecimalFormat("#,##0.00").format(n)
 private fun price(n:Double):String = DecimalFormat("0.########").format(n)
 private fun markPosition(p:PaperPosition):Double {
     val netPct = NetProfitPolicy.netReturnPct(p.side, p.entry, p.lastPrice, p.feeRate, p.slipRate) ?: return 0.0
-    return p.exposureInr * netPct / 100.0
+    return p.exposureInr * netPct / 100.0 + p.fundingPnlUsdt
 }
