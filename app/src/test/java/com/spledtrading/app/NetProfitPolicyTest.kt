@@ -4,6 +4,12 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class NetProfitPolicyTest {
+    @Test fun preferredNetTargetAndAbsoluteStructuralFloorAreDistinct() {
+        assertEquals(0.40, NetProfitPolicy.MIN_NET_PROFIT_PCT, 1e-9)
+        assertEquals(0.30, NetProfitPolicy.ABSOLUTE_MIN_NET_PROFIT_PCT, 1e-9)
+        assertTrue(NetProfitPolicy.ABSOLUTE_MIN_NET_PROFIT_PCT < NetProfitPolicy.MIN_NET_PROFIT_PCT)
+    }
+
     @Test fun longAndShortNetTargetsIncludeBothFeesAndExitSlippage() {
         val fee=NetProfitPolicy.FEE_PER_SIDE_RATE
         val slip=NetProfitPolicy.effectiveSlippageRate(0.04)!!
