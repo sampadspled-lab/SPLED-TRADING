@@ -526,7 +526,7 @@ private object BinancePublic {
 
         // Keep the 5m background trend for every scanned symbol so one-minute triggers
         // are only eligible when their higher-timeframe direction agrees.
-        val candlesBySymbol = ranked.take(MAX_DEEP_ANALYSIS_SYMBOLS)
+        val candlesBySymbol5m = ranked.take(MAX_DEEP_ANALYSIS_SYMBOLS)
             .zip(outcomes)
             .mapNotNull { (ticker, outcome) ->
                 outcome.candles?.let { ticker.optString("symbol") to it }
@@ -542,7 +542,7 @@ private object BinancePublic {
                         if (rateLimited.get()) {
                             return@withPermit SymbolScanOutcome(null, false, "Binance rate limit · 1m quick scan paused")
                         }
-                        val fiveMinuteBars = candlesBySymbol[symbol].orEmpty()
+                        val fiveMinuteBars = candlesBySymbol5m[symbol].orEmpty()
                         if (fiveMinuteBars.size < 25) {
                             return@withPermit SymbolScanOutcome(null, false, "5m direction context unavailable")
                         }
@@ -562,7 +562,8 @@ private object BinancePublic {
                                     fastSignal == null -> "No 1m net-movement / structural setup"
                                     aligned == null -> "1m trigger opposed to completed 5m trend"
                                     else -> null
-                                }
+                                },
+                                candles = parseCandles(oneMinuteBars)
                             )
                         } catch (e: BinanceRateLimitException) {
                             rateLimited.set(true)
@@ -580,6 +581,23 @@ private object BinancePublic {
         }
 
         val analysedCount = outcomes.count { it.analysed } + oneMinuteOutcomes.count { it.analysed }
+        // Preserve the exact candle interval that generated each candidate. The 1m
+        // candidate must never receive 5m structure/CVD/relative-strength calculations.
+        val candlesBySymbolAndTimeframe = mutableMapOf<Pair<String, Int>, List<OhlcCandle>>()
+        ranked.take(MAX_DEEP_ANALYSIS_SYMBOLS).zip(outcomes).forEach { (ticker, outcome) ->
+            outcome.candles?.let { candlesBySymbolAndTimeframe[ticker.optString("symbol") to 5] = it }
+        }
+        ranked.take(MAX_ONE_MINUTE_ANALYSIS_SYMBOLS).zip(oneMinuteOutcomes).forEach { (ticker, outcome) ->
+            outcome.candles?.let { candlesBySymbolAndTimeframe[ticker.optString("symbol") to 1] = it }
+        }
+        val btcOneMinuteCandles = if (oneMinuteOutcomes.any { it.signal != null }) {
+            runCatching {
+                parseCandles(closedCandles(JSONArray(
+                    get("/fapi/v1/klines?symbol=BTCUSDT&interval=1m&limit=99")
+                )))
+            }.getOrDefault(emptyList())
+        } else emptyList()
+
         fun addRegimeAdjustedSignal(signal: Signal) {
             val btcHeadwind = (btcRegime == "BULL" && signal.side == "SHORT") ||
                 (btcRegime == "BEAR" && signal.side == "LONG")
@@ -606,9 +624,8 @@ private object BinancePublic {
         }
 
         // Add independent higher-timeframe / structure / flow / OI / depth context to a
-        // bounded shortlist. All of these are soft ranking inputs; unavailable data keeps
-        // the original 3m candidate intact, so the added intelligence cannot create a
-        // new hard gate or hide valid opportunities.
+        // bounded shortlist. Base structure/CVD/relative strength now use the candidate's
+        // own source timeframe; unavailable auxiliary data stays neutral.
         val preliminaryCandidates = signals
             .groupBy { it.symbol }
             .values.mapNotNull { sameSymbol -> sameSymbol.maxByOrNull { it.rankingScore } }
@@ -620,8 +637,12 @@ private object BinancePublic {
                 async(Dispatchers.IO) {
                     gate.withPermit {
                         if (rateLimited.get()) return@withPermit signal
-                        val sourceBars = candlesBySymbol[signal.symbol].orEmpty()
+                        val sourceBars = candlesBySymbolAndTimeframe[
+                            signal.symbol to signal.timeframeMinutes
+                        ].orEmpty()
                         if (sourceBars.size < 30) return@withPermit signal
+                        val matchingBtcBars = if (signal.timeframeMinutes == 1)
+                            btcOneMinuteCandles else btcCandles
                         try {
                             val snapshot = fetchAdvancedMarketSnapshot(signal.symbol)
                             val context = AdvancedMarketIntelligence.evaluate(
@@ -629,7 +650,7 @@ private object BinancePublic {
                                 baseTimeframeBars = sourceBars,
                                 fifteenMinuteBars = snapshot.fifteenMinuteBars,
                                 oneHourBars = snapshot.oneHourBars,
-                                btcBaseTimeframeBars = btcCandles,
+                                btcBaseTimeframeBars = matchingBtcBars,
                                 openInterestChangePct = snapshot.openInterestChangePct,
                                 orderBook = snapshot.orderBook
                             )
