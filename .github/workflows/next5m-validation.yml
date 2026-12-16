@@ -64,6 +64,7 @@ jobs:
           test -s app/src/main/java/com/spledtrading/app/PaperExitDecisionPolicy.kt
           test -s app/src/main/java/com/spledtrading/app/RealisedPnlLedgerPolicy.kt
           test -s app/src/main/java/com/spledtrading/app/ForwardEvidenceGatePolicy.kt
+          test -s app/src/main/java/com/spledtrading/app/ManualLiveSizingPolicy.kt
           test -s app/src/test/java/com/spledtrading/app/ShortTermMovementIntelligenceTest.kt
           test -s app/src/test/java/com/spledtrading/app/NetProfitPolicyTest.kt
           test -s app/src/test/java/com/spledtrading/app/SignalFreshnessPolicyTest.kt
@@ -75,6 +76,7 @@ jobs:
           test -s app/src/test/java/com/spledtrading/app/PaperExitDecisionPolicyTest.kt
           test -s app/src/test/java/com/spledtrading/app/RealisedPnlLedgerPolicyTest.kt
           test -s app/src/test/java/com/spledtrading/app/ForwardEvidenceGatePolicyTest.kt
+          test -s app/src/test/java/com/spledtrading/app/ManualLiveSizingPolicyTest.kt
           grep -q 'directionalVotePolicyRejectsWeakOrSplitConfluence' app/src/test/java/com/spledtrading/app/ShortTermMovementIntelligenceTest.kt
           grep -Fq 'INPUT_INTERVAL = "5m"' app/src/main/java/com/spledtrading/app/ShortTermMovementIntelligence.kt
           grep -Fq 'MIN_DIRECTIONAL_IMPULSE_PCT = 0.10' app/src/main/java/com/spledtrading/app/ShortTermMovementIntelligence.kt
@@ -144,6 +146,12 @@ jobs:
           grep -q 'fetchFundingSettlements' app/src/main/java/com/spledtrading/app/MainActivity.kt
           grep -q 'fundingReconciliationPending' app/src/main/java/com/spledtrading/app/MainActivity.kt
           grep -q 'PaperEngine.get(this)' app/src/main/java/com/spledtrading/app/MainActivity.kt
+          grep -q 'DEFAULT_EQUITY_INR = 12_000.0' app/src/main/java/com/spledtrading/app/ManualLiveSizingPolicy.kt
+          grep -q 'DEFAULT_MAX_RISK_PER_TRADE_INR = 250.0' app/src/main/java/com/spledtrading/app/ManualLiveSizingPolicy.kt
+          grep -q 'DEFAULT_MAX_AGGREGATE_RISK_INR = 750.0' app/src/main/java/com/spledtrading/app/ManualLiveSizingPolicy.kt
+          grep -q 'DEFAULT_MAX_LEVERAGE = 5.0' app/src/main/java/com/spledtrading/app/ManualLiveSizingPolicy.kt
+          grep -q 'MANUAL LIVE SIZE PREVIEW' app/src/main/java/com/spledtrading/app/MainActivity.kt
+          grep -q 'ManualLiveSizingPolicy.calculate' app/src/main/java/com/spledtrading/app/MainActivity.kt
           grep -q 'versionName = "2.9.16"' app/build.gradle.kts
           echo 'Audited 1m/5m ranking, matching exchange-time benchmarks, net targets and background paper guardrails found.'
 
