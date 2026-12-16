@@ -1151,9 +1151,10 @@ private fun SpledApp(engine: PaperEngine) {
                 val next = mutableMapOf<String, Double>()
                 priceJson.keys().forEach { key ->
                     val row = priceJson.optJSONObject(key)
-                    val px = row?.optDouble("price", Double.NaN)
-                        ?: priceJson.optDouble(key, Double.NaN) // legacy persisted scalar format
-                    val updatedAt = row?.optLong("updatedAt", liveTickAt) ?: liveTickAt
+                    // Only the timestamped payload format is trusted. Legacy scalar values
+                    // are discarded until a new per-symbol WebSocket tick is received.
+                    val px = row?.optDouble("price", Double.NaN) ?: Double.NaN
+                    val updatedAt = row?.optLong("updatedAt", 0L) ?: 0L
                     if (px.isFinite() && px > 0.0 &&
                         LiveMarketDataFreshnessPolicy.isFresh(updatedAt, nowMs)
                     ) next[key] = px
