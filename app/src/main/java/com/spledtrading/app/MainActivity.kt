@@ -751,6 +751,9 @@ private object BinancePublic {
         val now = System.currentTimeMillis()
         val exchangeNow = BinanceServerClock.nowMs()
         val verified = mutableListOf<Signal>()
+        fun recordRejection(reason: String) {
+            rejectionReasons[reason] = (rejectionReasons[reason] ?: 0) + 1
+        }
         for (signal in candidates) {
             val livePrice = livePrices[signal.symbol]
             val premium = allPremiums[signal.symbol]
@@ -800,12 +803,18 @@ private object BinancePublic {
                 }
                 continue
             }
-            val live = livePrice ?: continue
-            val mark = markPrice ?: continue
-            val quote = bookQuote ?: continue
-            val verifiedSpread = quote.spreadPct() ?: continue
-            val exitSlipRate = NetProfitPolicy.effectiveSlippageRate(verifiedSpread) ?: continue
-            val entryFill = quote.estimatedEntryFillPrice(signal.side, NetProfitPolicy.BASE_SLIPPAGE_PER_SIDE_RATE) ?: continue
+            if (livePrice == null) { recordRejection("Live execution · last price unavailable after verification"); continue }
+            if (markPrice == null) { recordRejection("Live execution · mark price unavailable after verification"); continue }
+            if (bookQuote == null) { recordRejection("Live execution · executable book quote missing"); continue }
+            val live = livePrice
+            val mark = markPrice
+            val quote = bookQuote
+            val verifiedSpread = quote.spreadPct()
+            if (verifiedSpread == null) { recordRejection("Live execution · malformed bid/ask spread"); continue }
+            val exitSlipRate = NetProfitPolicy.effectiveSlippageRate(verifiedSpread)
+            if (exitSlipRate == null) { recordRejection("Live execution · spread/slippage exceeds configured cap"); continue }
+            val entryFill = quote.estimatedEntryFillPrice(signal.side, NetProfitPolicy.BASE_SLIPPAGE_PER_SIDE_RATE)
+            if (entryFill == null) { recordRejection("Live execution · side-specific entry fill could not be calculated"); continue }
             val target = NetProfitPolicy.marketPriceForNetTarget(
                 signal.side, entryFill, signal.targetNetPct,
                 NetProfitPolicy.FEE_PER_SIDE_RATE, exitSlipRate
@@ -825,7 +834,11 @@ private object BinancePublic {
             }
             val actualNetAtTarget = NetProfitPolicy.netReturnPct(
                 signal.side, entryFill, target, NetProfitPolicy.FEE_PER_SIDE_RATE, exitSlipRate
-            ) ?: continue
+            )
+            if (actualNetAtTarget == null) {
+                recordRejection("Live execution · net return calculation failed")
+                continue
+            }
             if (actualNetAtTarget + 1e-9 < NetProfitPolicy.MIN_NET_PROFIT_PCT) {
                 rejectionReasons["Live execution · net target below 0.40% after current costs"] =
                     (rejectionReasons["Live execution · net target below 0.40% after current costs"] ?: 0) + 1
@@ -844,12 +857,15 @@ private object BinancePublic {
             val finalPriceInsidePlan =
                 SignalFreshnessPolicy.isPriceInsidePlan(signal.side, live, signal.stop, target) &&
                     SignalFreshnessPolicy.isPriceInsidePlan(signal.side, mark, signal.stop, target)
-            if (!stopOnCorrectSide || !stopPct.isFinite() || stopPct !in 0.05..0.80 ||
-                !netStopRiskPct.isFinite() || netStopRiskPct <= 0.0 || netStopRiskPct > 1.00 ||
-                !netRewardRisk.isFinite() || netRewardRisk < 1.30 ||
-                !finalPriceInsidePlan) {
-                rejectionReasons["Live structural stop or target invalid"] =
-                    (rejectionReasons["Live structural stop or target invalid"] ?: 0) + 1
+            val riskFailures = buildList {
+                if (!stopOnCorrectSide) add("structural stop on wrong side of entry")
+                if (!stopPct.isFinite() || stopPct !in 0.05..0.80) add("structural stop distance outside 0.05–0.80%")
+                if (!netStopRiskPct.isFinite() || netStopRiskPct <= 0.0 || netStopRiskPct > 1.00) add("net stop risk outside 0–1.00%")
+                if (!netRewardRisk.isFinite() || netRewardRisk < 1.30) add("net reward/risk below 1.30")
+                if (!finalPriceInsidePlan) add("last or mark price outside final structural plan")
+            }
+            if (riskFailures.isNotEmpty()) {
+                riskFailures.forEach { recordRejection("Live risk · $it") }
                 continue
             }
             val rankingScore = OpportunityRankingPolicy.rankScore(
