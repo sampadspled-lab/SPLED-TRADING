@@ -60,6 +60,17 @@ class ShortTermMovementIntelligenceTest {
         assertTrue(short!!.reason.contains("taker buy 32%"))
     }
 
+    @Test fun oneMinuteSetupCarriesItsOwnTargetTimeEstimate() {
+        val plan = ShortTermMovementIntelligence.analyze(trend(true), 0.02, timeframeMinutes = 1)
+        assertNotNull(plan)
+        assertEquals("LONG", plan!!.side)
+        assertTrue(plan.expectedMovePerMinutePct > 0.0)
+        assertTrue(plan.estimatedMinutesToTarget >= 1.0)
+        assertTrue(plan.speedLabel.isNotBlank())
+        assertTrue(plan.reason.contains("1m impulse"))
+        assertTrue(plan.expectedNetPct >= NetProfitPolicy.MIN_NET_PROFIT_PCT)
+    }
+
     @Test fun fiveMinuteImpulseBelowHalfPercentIsRejected() {
         val bars = trend(true).toMutableList()
         val last = bars.last()
