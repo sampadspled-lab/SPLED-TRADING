@@ -158,10 +158,21 @@ data class FuturesPremium(
     val updatedAt: Long
 )
 private data class LiveTickerPrice(val price: Double, val updatedAtMs: Long)
+data class ScanFunnel(
+    val eligibleContracts: Int = 0,
+    val fiveMinuteBarsAnalysed: Int = 0,
+    val oneMinuteBarsAnalysed: Int = 0,
+    val fiveMinutePlans: Int = 0,
+    val oneMinutePlans: Int = 0,
+    val uniqueSetups: Int = 0,
+    val liveExecutableSetups: Int = 0,
+    val publishedSignals: Int = 0
+)
 data class ScanResult(
     val signals: List<Signal>, val prices: Map<String, Double>,
     val discovered: Int, val analysed: Int, val rejectionReasons: Map<String, Int>,
-    val futuresPremiums: Map<String, FuturesPremium> = emptyMap()
+    val futuresPremiums: Map<String, FuturesPremium> = emptyMap(),
+    val funnel: ScanFunnel = ScanFunnel()
 )
 private object BinancePublic {
     private class BinanceRateLimitException(code: Int, body: String) :
@@ -171,7 +182,7 @@ private object BinancePublic {
     // 2.9.3 audit: inspect the complete ranked universe while keeping Binance request pressure bounded.
     private const val MAX_DEEP_ANALYSIS_SYMBOLS = 500
     private const val MAX_CONCURRENT_SYMBOL_ANALYSIS = 8
-    private const val MAX_ADVANCED_CONTEXT_SYMBOLS = 40
+    private const val MAX_ADVANCED_CONTEXT_SYMBOLS = 12
     private const val MAX_CONCURRENT_ADVANCED_CONTEXT = 4
     private const val MAX_ONE_MINUTE_ANALYSIS_SYMBOLS = 100
     private const val MAX_CONCURRENT_ONE_MINUTE_ANALYSIS = 4
@@ -530,11 +541,14 @@ private object BinancePublic {
                             val analysed = bars.length() >= 30
                             val spread = bookQuotes[symbol]?.spreadPct() ?: Double.NaN
                             val candles = parseCandles(bars)
-                            val signal = buildShortTermSignal(symbol, bars, spread, 5)
+                            var planRejection: String? = null
+                            val signal = buildShortTermSignal(symbol, bars, spread, 5) {
+                                planRejection = it
+                            }
                             SymbolScanOutcome(
                                 signal = signal,
                                 analysed = analysed,
-                                rejection = if (signal == null) "No short-term momentum / gross-move / spread / structural-risk setup" else null,
+                                rejection = if (signal == null) "5m · ${planRejection ?: "signal plan unavailable"}" else null,
                                 candles = candles
                             )
                         } catch (e: BinanceRateLimitException) {
@@ -579,7 +593,10 @@ private object BinancePublic {
                                 get("/fapi/v1/klines?symbol=$symbol&interval=1m&limit=99")
                             ))
                             val spread = bookQuotes[symbol]?.spreadPct() ?: Double.NaN
-                            val fastSignal = buildShortTermSignal(symbol, oneMinuteBars, spread, 1)
+                            var planRejection: String? = null
+                            val fastSignal = buildShortTermSignal(symbol, oneMinuteBars, spread, 1) {
+                                planRejection = it
+                            }
                             val aligned = fastSignal?.takeIf {
                                 OpportunityRankingPolicy.isFiveMinuteTrendAligned(fiveMinuteBars, it.side)
                             }
@@ -587,7 +604,7 @@ private object BinancePublic {
                                 signal = aligned,
                                 analysed = oneMinuteBars.length() >= 30,
                                 rejection = when {
-                                    fastSignal == null -> "No 1m net-movement / structural setup"
+                                    fastSignal == null -> "1m · ${planRejection ?: "signal plan unavailable"}"
                                     aligned == null -> "1m trigger opposed to completed 5m trend"
                                     else -> null
                                 },
@@ -608,6 +625,8 @@ private object BinancePublic {
             }.awaitAll()
         }
 
+        val fiveMinutePlans = outcomes.count { it.signal != null }
+        val oneMinutePlans = oneMinuteOutcomes.count { it.signal != null }
         val analysedCount = outcomes.count { it.analysed } + oneMinuteOutcomes.count { it.analysed }
         // Preserve the exact candle interval that generated each candidate. The 1m
         // candidate must never receive 5m structure/CVD/relative-strength calculations.
@@ -742,23 +761,43 @@ private object BinancePublic {
                 exchangeNow - premium.updatedAt in 0L..30_000L && premium.nextFundingTimeMs > exchangeNow
             val directionIntact = livePrice != null && markPrice != null && entryQuote != null &&
                 WrongWayTradeGuard.liveDirectionIntact(signal.side, signal.entry, livePrice, markPrice, entryQuote)
+            val driftLimitPct = SignalFreshnessPolicy.maxEntryDriftPctForTimeframe(
+                signal.timeframeMinutes, signal.targetGrossPct
+            )
+            val signalFresh = SignalFreshnessPolicy.isFreshForTimeframe(
+                signal.sourceCandleCloseTimeMs, exchangeNow, signal.timeframeMinutes
+            )
+            val liveDriftOk = livePrice != null &&
+                SignalFreshnessPolicy.isEntryDriftAcceptable(signal.entry, livePrice, driftLimitPct)
+            val quoteDriftOk = entryQuote != null &&
+                SignalFreshnessPolicy.isEntryDriftAcceptable(signal.entry, entryQuote, driftLimitPct)
+            val liveInsideOriginalPlan = livePrice != null &&
+                SignalFreshnessPolicy.isPriceInsidePlan(signal.side, livePrice, signal.stop, signal.target)
+            val markInsideOriginalPlan = markPrice != null &&
+                SignalFreshnessPolicy.isPriceInsidePlan(signal.side, markPrice, signal.stop, signal.target)
+            val quoteFresh = bookQuote != null && bookQuote.isFresh(now)
             val basicAccepted = livePrice != null && markPrice != null && premiumFresh &&
-                bookQuote != null && bookQuote.isFresh(now) && entryQuote != null && premiumFresh &&
-                SignalFreshnessPolicy.isFreshForTimeframe(signal.sourceCandleCloseTimeMs, exchangeNow, signal.timeframeMinutes) &&
-                SignalFreshnessPolicy.isEntryDriftAcceptable(signal.entry, livePrice) &&
-                SignalFreshnessPolicy.isEntryDriftAcceptable(signal.entry, entryQuote) &&
-                SignalFreshnessPolicy.isPriceInsidePlan(signal.side, livePrice, signal.stop, signal.target) &&
-                SignalFreshnessPolicy.isPriceInsidePlan(signal.side, markPrice, signal.stop, signal.target) &&
-                directionIntact
+                quoteFresh && entryQuote != null && signalFresh && liveDriftOk && quoteDriftOk &&
+                liveInsideOriginalPlan && markInsideOriginalPlan && directionIntact
             if (!basicAccepted) {
-                val rejection = when {
-                    !directionIntact -> "Wrong-way live quote reversal"
-                    premium == null -> "Missing Futures mark/funding context"
-                    !premiumFresh -> "Stale mark-price or funding schedule"
-                    bookQuote == null || !bookQuote.isFresh(now) -> "Missing or stale executable bid/ask"
-                    else -> "Signal aged, price drifted, or target already passed"
+                val failed = buildList {
+                    if (livePrice == null) add("live last price missing")
+                    if (markPrice == null) add("mark price missing")
+                    if (premium == null) add("Futures mark/funding context missing")
+                    else if (!premiumFresh) add("mark/funding context stale")
+                    if (!quoteFresh) add("executable bid/ask missing or stale")
+                    if (entryQuote == null) add("side-specific entry quote missing")
+                    if (!signalFresh) add("signal candle expired")
+                    if (!liveDriftOk) add("last-price drift exceeds %.2f%%".format(driftLimitPct))
+                    if (!quoteDriftOk) add("entry-quote drift exceeds %.2f%%".format(driftLimitPct))
+                    if (!liveInsideOriginalPlan) add("last price outside original stop/target")
+                    if (!markInsideOriginalPlan) add("mark price outside original stop/target")
+                    if (!directionIntact) add("live direction reversed")
                 }
-                rejectionReasons[rejection] = (rejectionReasons[rejection] ?: 0) + 1
+                failed.forEach { reason ->
+                    val key = "Live verification · $reason"
+                    rejectionReasons[key] = (rejectionReasons[key] ?: 0) + 1
+                }
                 continue
             }
             val live = livePrice ?: continue
@@ -767,15 +806,29 @@ private object BinancePublic {
             val verifiedSpread = quote.spreadPct() ?: continue
             val exitSlipRate = NetProfitPolicy.effectiveSlippageRate(verifiedSpread) ?: continue
             val entryFill = quote.estimatedEntryFillPrice(signal.side, NetProfitPolicy.BASE_SLIPPAGE_PER_SIDE_RATE) ?: continue
-            val target = if (signal.side == "LONG")
-                entryFill * (1.0 + signal.targetGrossPct / 100.0)
-            else entryFill * (1.0 - signal.targetGrossPct / 100.0)
+            val target = NetProfitPolicy.marketPriceForNetTarget(
+                signal.side, entryFill, signal.targetNetPct,
+                NetProfitPolicy.FEE_PER_SIDE_RATE, exitSlipRate
+            )
+            if (target == null) {
+                rejectionReasons["Live execution · net target price calculation failed"] =
+                    (rejectionReasons["Live execution · net target price calculation failed"] ?: 0) + 1
+                continue
+            }
+            val executableTargetGrossPct = abs(target / entryFill - 1.0) * 100.0
+            if (!executableTargetGrossPct.isFinite() ||
+                executableTargetGrossPct > signal.targetGrossPct + 0.03
+            ) {
+                rejectionReasons["Live execution · updated costs exceed planned structural target room"] =
+                    (rejectionReasons["Live execution · updated costs exceed planned structural target room"] ?: 0) + 1
+                continue
+            }
             val actualNetAtTarget = NetProfitPolicy.netReturnPct(
                 signal.side, entryFill, target, NetProfitPolicy.FEE_PER_SIDE_RATE, exitSlipRate
             ) ?: continue
             if (actualNetAtTarget + 1e-9 < NetProfitPolicy.MIN_NET_PROFIT_PCT) {
-                rejectionReasons["Net target below 0.40% after estimated costs"] =
-                    (rejectionReasons["Net target below 0.40% after estimated costs"] ?: 0) + 1
+                rejectionReasons["Live execution · net target below 0.40% after current costs"] =
+                    (rejectionReasons["Live execution · net target below 0.40% after current costs"] ?: 0) + 1
                 continue
             }
             val stopPct = abs(entryFill - signal.stop) / entryFill * 100.0
@@ -806,6 +859,7 @@ private object BinancePublic {
             verified.add(signal.copy(
                 entry = entryFill,
                 target = target,
+                targetGrossPct = executableTargetGrossPct,
                 targetNetPct = actualNetAtTarget,
                 stopPct = stopPct,
                 markPrice = mark,
@@ -823,7 +877,17 @@ private object BinancePublic {
         val topVerified = verified.sortedByDescending { it.rankingScore }
             .distinctBy { it.symbol }
             .take(10)
-        ScanResult(topVerified, prices, allowed.size, analysedCount, rejectionReasons, trackedPremiums)
+        val funnel = ScanFunnel(
+            eligibleContracts = ranked.size,
+            fiveMinuteBarsAnalysed = outcomes.count { it.analysed },
+            oneMinuteBarsAnalysed = oneMinuteOutcomes.count { it.analysed },
+            fiveMinutePlans = fiveMinutePlans,
+            oneMinutePlans = oneMinutePlans,
+            uniqueSetups = preliminaryCandidates.size,
+            liveExecutableSetups = verified.size,
+            publishedSignals = topVerified.size
+        )
+        ScanResult(topVerified, prices, allowed.size, analysedCount, rejectionReasons, trackedPremiums, funnel)
         }
     }
 
@@ -851,13 +915,25 @@ private object BinancePublic {
         }
 
     private fun buildShortTermSignal(
-        symbol: String, bars: JSONArray, spreadPct: Double, timeframeMinutes: Int
+        symbol: String,
+        bars: JSONArray,
+        spreadPct: Double,
+        timeframeMinutes: Int,
+        onReject: (String) -> Unit = {}
     ): Signal? {
-        if (bars.length() < 30) return null
+        if (bars.length() < 30) {
+            onReject("fewer than 30 completed candles")
+            return null
+        }
         val candles = parseCandles(bars)
-        val plan = ShortTermMovementIntelligence.analyze(candles, spreadPct, timeframeMinutes) ?: return null
+        val plan = ShortTermMovementIntelligence.analyze(
+            candles, spreadPct, timeframeMinutes, onReject
+        ) ?: return null
         val closeTime = bars.getJSONArray(bars.length() - 1).optLong(6, 0L)
-        if (!SignalFreshnessPolicy.isCandleClosed(closeTime, BinanceServerClock.nowMs())) return null
+        if (!SignalFreshnessPolicy.isCandleClosed(closeTime, BinanceServerClock.nowMs())) {
+            onReject("source candle did not pass completed-candle time check")
+            return null
+        }
         return Signal(
             symbol = symbol,
             side = plan.side,
