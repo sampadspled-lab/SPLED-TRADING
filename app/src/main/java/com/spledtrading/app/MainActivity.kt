@@ -125,7 +125,10 @@ data class PaperPosition(
 )
 data class ClosedTrade(
     val symbol: String, val side: String, val entry: Double, val exit: Double,
-    val pnl: Double, val reason: String, val closedAt: Long
+    val pnl: Double, val reason: String, val closedAt: Long,
+    /** Opening timestamp and notional are required for version-scoped validation metrics. */
+    val openedAt: Long = 0L,
+    val notionalUsdt: Double = 0.0
 )
 data class FuturesPremium(
     val markPrice: Double,
@@ -697,6 +700,13 @@ private object BinancePublic {
 
 private class PaperEngine(context: Context) {
     private val prefs = context.getSharedPreferences("spled_paper_v1", Context.MODE_PRIVATE)
+    private val validationStartedAtMs: Long = prefs.getLong("forward_validation_started_at_298", 0L)
+        .takeIf { it > 0L } ?: System.currentTimeMillis().also {
+            prefs.edit().putLong("forward_validation_started_at_298", it).apply()
+        }
+
+    fun forwardValidationStats(): ForwardValidationStats =
+        ForwardValidationAnalyzer.calculate(history, validationStartedAtMs, START_CAPITAL)
     private val processedSignalKeys = LinkedHashSet<String>().apply {
         prefs.getString("processed_signal_keys", "").orEmpty().lineSequence()
             .filter { it.isNotBlank() }.toList().takeLast(2_000).forEach { add(it) }
@@ -722,7 +732,8 @@ private class PaperEngine(context: Context) {
         val a = JSONArray(prefs.getString("history", "[]"))
         (0 until a.length()).map { val o = a.getJSONObject(it); ClosedTrade(
             o.getString("symbol"),o.getString("side"),o.getDouble("entry"),o.getDouble("exit"),
-            o.getDouble("pnl"),o.getString("reason"),o.getLong("closed")) }
+            o.getDouble("pnl"),o.getString("reason"),o.getLong("closed"),
+            o.optLong("opened", 0L), o.optDouble("notionalUsdt", 0.0)) }
     }.getOrDefault(emptyList())
 
     fun reloadFromDisk() {
@@ -740,7 +751,8 @@ private class PaperEngine(context: Context) {
             .put("last",x.lastPrice).put("peak",x.peakPrice).put("targetReached",x.targetReached)) }
         val h = JSONArray()
         history.take(300).forEach { x -> h.put(JSONObject().put("symbol",x.symbol).put("side",x.side)
-            .put("entry",x.entry).put("exit",x.exit).put("pnl",x.pnl).put("reason",x.reason).put("closed",x.closedAt)) }
+            .put("entry",x.entry).put("exit",x.exit).put("pnl",x.pnl).put("reason",x.reason)
+            .put("closed",x.closedAt).put("opened",x.openedAt).put("notionalUsdt",x.notionalUsdt)) }
         prefs.edit().putString("positions",p.toString()).putString("history",h.toString())
             .putInt("tradesToday",tradesToday)
             .putString("processed_signal_keys", processedSignalKeys.toList().takeLast(2_000).joinToString("\n"))
@@ -825,8 +837,11 @@ private class PaperEngine(context: Context) {
                     updated.qty * FX_USDT_INR_ESTIMATE
                 val exitNotional = exit * updated.qty * FX_USDT_INR_ESTIMATE
                 val exitFee = exitNotional * updated.feeRate
-                closed.add(ClosedTrade(updated.symbol,updated.side,updated.entry,exit,
-                    gross - updated.entryCost - exitFee,reason,System.currentTimeMillis()))
+                closed.add(ClosedTrade(
+                    updated.symbol, updated.side, updated.entry, exit,
+                    gross - updated.entryCost - exitFee, reason, System.currentTimeMillis(),
+                    updated.openedAt, updated.entry * updated.qty
+                ))
             } else {
                 survivors.add(updated)
             }
@@ -839,7 +854,10 @@ private class PaperEngine(context: Context) {
         val exit = if (p.side == "LONG") p.lastPrice * (1.0 - p.slipRate)
             else p.lastPrice * (1.0 + p.slipRate)
         val pnl = mark(p)
-        history = listOf(ClosedTrade(p.symbol,p.side,p.entry,exit,pnl,"Manual paper close",System.currentTimeMillis())) + history
+        history = listOf(ClosedTrade(
+            p.symbol, p.side, p.entry, exit, pnl, "Manual paper close", System.currentTimeMillis(),
+            p.openedAt, p.entry * p.qty
+        )) + history
         positions = positions.filterNot { it.id == p.id }
         persist()
     }
@@ -1284,6 +1302,22 @@ private fun SpledApp(engine: PaperEngine) {
                             2 -> {
                                 item { PageHeading("Portfolio", "Virtual positions and performance") }
                                 item { Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) { MetricCard("Realised P&L", usd(engine.realised()), Modifier.weight(1f), engine.realised() >= 0); MetricCard("Unrealised P&L", usd(engine.unrealised()), Modifier.weight(1f), engine.unrealised() >= 0) } }
+                                item {
+                                    val validation = engine.forwardValidationStats()
+                                    PremiumCard("FORWARD PAPER VALIDATION · 2.9.9", "Only trades opened after this engine's validation start are counted") {
+                                        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                            MetricCard("Closed trades", validation.trades.toString(), Modifier.weight(1f))
+                                            MetricCard("Win rate", validation.winRatePct?.let { "%.1f%%".format(it) } ?: "—", Modifier.weight(1f))
+                                            MetricCard("Avg net / trade", validation.averageNetPct?.let { "%+.3f%%".format(it) } ?: "—", Modifier.weight(1f))
+                                        }
+                                        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                            MetricCard("Profit factor", validation.profitFactor?.let { "%.2f".format(it) } ?: "—", Modifier.weight(1f))
+                                            MetricCard("Closed-trade DD", validation.closedTradeDrawdownPct?.let { "%.2f%%".format(it) } ?: "—", Modifier.weight(1f))
+                                        }
+                                        Text("LONG ${validation.long.trades} trades · ${validation.long.winRatePct?.let { "%.1f%%".format(it) } ?: "n/a"} wins    SHORT ${validation.short.trades} trades · ${validation.short.winRatePct?.let { "%.1f%%".format(it) } ?: "n/a"} wins", color = Muted, fontSize = 10.sp)
+                                        Text("Realised paper outcomes include the configured fees and estimated slippage. This is a forward-test record, not a real-trading approval; open-trade drawdown and historical walk-forward validation are separate.", color = Color(0xFFFFD58A), fontSize = 9.sp)
+                                    }
+                                }
                                 item { PremiumCard("FIVE POSITION SLOTS", "Maximum five simultaneous virtual positions") {
                                     (1..5).forEach { slot ->
                                         val p = engine.positions.firstOrNull { it.slot == slot }
@@ -1312,8 +1346,8 @@ private fun SpledApp(engine: PaperEngine) {
                             3 -> {
                                 item { PageHeading("Technical Lab", "Adaptive short-term movement engine") }
                                 item { PremiumCard("TECHNICAL-ONLY MODE", "No ML dependency or model-generated direction") {
-                                    Text("Direction uses completed one-minute momentum, EMA alignment, RSI slope, MACD, volume and breakout structure.", color = Green, fontSize = 12.sp)
-                                    Text("EMA 8/21 · RSI momentum · MACD direction · volume expansion · VWAP · candle structure · live bid/ask and wrong-way checks.", color = Muted, fontSize = 10.sp)
+                                    Text("Base direction uses completed 3-minute bars. 15m/1h trend, BOS/liquidity sweeps, taker-flow, BTC relative strength, OI and order-book depth refine ranking softly.", color = Green, fontSize = 12.sp)
+                                    Text("EMA 8/21 · RSI7 slope · MACD · RVOL · VWAP · ATR/ADX/DMI · candle structure · live bid/ask and wrong-way checks.", color = Muted, fontSize = 10.sp)
                                     Spacer(Modifier.height(8.dp))
                                     Text("Minimum 0.40% gross target; fees/slippage shown separately. Structural stops and paper risk caps remain active. No win-rate guarantee.", color = Color(0xFFFFD58A), fontSize = 10.sp)
                                 } }
