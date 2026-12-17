@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import argparse
+import bisect
 import csv
 import gzip
 import io
@@ -193,16 +194,21 @@ def main() -> None:
         # measured at the end of the backtest window. This selection bias is documented.
         last_day = [t for t in common if t >= end_ms - 86_400_000]
         quote_vol = 0.0
-        abs_move = 0.0
+        daily_move = 0.0
+        daily_range = 0.0
         if last_day:
             for t in last_day:
-                k = trade[t]
-                quote_vol += float(k[7])
+                quote_vol += float(trade[t][7])
             first = trade[last_day[0]]
             last = trade[last_day[-1]]
-            ref = max(float(last[4]), 1e-12)
-            abs_move = abs(float(last[4]) / max(float(first[1]), 1e-12) - 1.0) * 100.0
-        rank = math.log1p(max(quote_vol, 0.0)) + abs_move * 0.1
+            ref_open = max(float(first[1]), 1e-12)
+            ref_close = max(float(last[4]), 1e-12)
+            day_high = max(float(trade[t][2]) for t in last_day)
+            day_low = min(float(trade[t][3]) for t in last_day)
+            daily_move = min(abs(ref_close / ref_open - 1.0) * 100.0, 60.0)
+            daily_range = min((day_high - day_low) / ref_close * 100.0, 60.0)
+        turnover = math.log1p(max(quote_vol, 0.0))
+        rank = daily_move * 0.45 + daily_range * 0.35 + turnover * 0.20
         return {
             "symbol": symbol,
             "trade": trade,
@@ -272,12 +278,13 @@ def main() -> None:
         for item in selected:
             symbol = item["symbol"]
             marks = item["mark"]
+            mark_times = sorted(marks)
             for f in item["funding"]:
-                # Use the mark-price candle close nearest before the settlement instant as proxy.
-                prior_times = [t for t in marks.keys() if t <= f["fundingTime"]]
-                if not prior_times:
+                # Use the latest mark-price close at or before the settlement timestamp.
+                pos = bisect.bisect_right(mark_times, f["fundingTime"]) - 1
+                if pos < 0:
                     continue
-                mark = float(marks[max(prior_times)][4])
+                mark = float(marks[mark_times[pos]][4])
                 writer.writerow([symbol, f["fundingTime"], f["fundingRate"], mark])
                 funding_count += 1
 
