@@ -62,12 +62,15 @@ jobs:
           test -s app/src/test/java/com/spledtrading/app/ExchangeClockPolicyTest.kt
           test -s app/src/main/java/com/spledtrading/app/PositionHoldPolicy.kt
           test -s app/src/test/java/com/spledtrading/app/PositionHoldPolicyTest.kt
+          test -s app/src/main/java/com/spledtrading/app/UsdtInrRatePolicy.kt
+          test -s app/src/test/java/com/spledtrading/app/UsdtInrRatePolicyTest.kt
           test -s app/src/test/java/com/spledtrading/app/ShortTermMovementIntelligenceTest.kt
           test -s app/src/test/java/com/spledtrading/app/NetProfitPolicyTest.kt
           test -s app/src/test/java/com/spledtrading/app/SignalFreshnessPolicyTest.kt
           test -s app/src/test/java/com/spledtrading/app/WrongWayTradeGuardTest.kt
           grep -q 'syncExchangeClockIfNeeded' app/src/main/java/com/spledtrading/app/MainActivity.kt
           grep -q 'PositionHoldPolicy.isExpired' app/src/main/java/com/spledtrading/app/MainActivity.kt
+          grep -q 'refreshUsdtInrRateIfNeeded' app/src/main/java/com/spledtrading/app/MainActivity.kt
           grep -Fq 'INPUT_INTERVAL = "3m"' app/src/main/java/com/spledtrading/app/ShortTermMovementIntelligence.kt
           grep -Fq 'interval=${ShortTermMovementIntelligence.INPUT_INTERVAL}' app/src/main/java/com/spledtrading/app/MainActivity.kt
           if grep -q 'interval=1m' app/src/main/java/com/spledtrading/app/MainActivity.kt; then echo 'Legacy one-minute scanner route detected'; exit 1; fi
