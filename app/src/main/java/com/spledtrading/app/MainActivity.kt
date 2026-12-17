@@ -211,6 +211,7 @@ private object BinancePublic {
     private val orderFlowSnapshotRetryAfterMs = ConcurrentHashMap<String, Long>()
     private val orderFlowScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     @Volatile private var orderFlowSocket: WebSocket? = null
+    @Volatile private var orderFlowLiquidationSocket: WebSocket? = null
     @Volatile private var orderFlowSubscribedSymbols: Set<String> = emptySet()
     @Volatile private var orderFlowRecorder: OrderFlowRecorder? = null
     @Volatile private var orderFlowRecorderJob: kotlinx.coroutines.Job? = null
@@ -284,6 +285,8 @@ private object BinancePublic {
         if (eligible.isEmpty()) {
             orderFlowSocket?.cancel()
             orderFlowSocket = null
+            orderFlowLiquidationSocket?.cancel()
+            orderFlowLiquidationSocket = null
             orderFlowSubscribedSymbols = emptySet()
             orderFlowEngines.clear()
             orderFlowSnapshotRetryAfterMs.clear()
@@ -296,10 +299,12 @@ private object BinancePublic {
             val last = orderFlowLastEventAtMs(symbol)
             last > 0L && now - last in 0L..15_000L
         }
-        if (sameSymbols && orderFlowSocket != null && allFresh) return
+        if (sameSymbols && orderFlowSocket != null && orderFlowLiquidationSocket != null && allFresh) return
 
         orderFlowSocket?.cancel()
         orderFlowSocket = null
+        orderFlowLiquidationSocket?.cancel()
+        orderFlowLiquidationSocket = null
         orderFlowEngines.keys.toList().filterNot { it in eligible }.forEach { orderFlowEngines.remove(it) }
         orderFlowSnapshotRetryAfterMs.keys.toList().filterNot { it in eligible }.forEach { orderFlowSnapshotRetryAfterMs.remove(it) }
         orderFlowSubscribedSymbols = eligible.toSet()
@@ -372,6 +377,59 @@ private object BinancePublic {
             }
         })
         orderFlowSocket = socket
+        ensureOrderFlowLiquidationStream(onState)
+    }
+
+    private fun ensureOrderFlowLiquidationStream(onState: (String) -> Unit) {
+        if (orderFlowLiquidationSocket != null) return
+        val request = Request.Builder()
+            .url("wss://fstream.binance.com/market/stream?streams=!forceOrder@arr")
+            .build()
+        val socket = wsClient.newWebSocket(request, object : WebSocketListener() {
+            override fun onOpen(webSocket: WebSocket, response: Response) {
+                onState("USDⓈ-M liquidation snapshot stream connected")
+            }
+
+            override fun onMessage(webSocket: WebSocket, text: String) {
+                try {
+                    val root = JSONObject(text)
+                    val data = root.optJSONObject("data") ?: root
+                    if (data.optString("e") != "forceOrder") return
+                    if (data.has("st") && data.optInt("st") != 1) return
+                    val order = data.optJSONObject("o") ?: return
+                    val symbol = order.optString("s")
+                    if (symbol !in orderFlowSubscribedSymbols) return
+                    val price = order.optString("ap").toDoubleOrNull()
+                        ?: order.optString("p").toDoubleOrNull() ?: return
+                    // Use last-fill quantity; cumulative filled quantity would double count snapshots.
+                    val lastFill = order.optString("l").toDoubleOrNull() ?: return
+                    val eventTime = order.optLong("T", data.optLong("E", 0L))
+                    orderFlowEngines[symbol]?.onLiquidation(
+                        orderSide = order.optString("S"),
+                        averagePrice = price,
+                        lastFillQuantity = lastFill,
+                        eventTimeMs = eventTime
+                    )
+                } catch (_: Exception) {
+                    // Ignore malformed snapshots; they never alter the local depth book.
+                }
+            }
+
+            override fun onClosing(webSocket: WebSocket, code: Int, reason: String) {
+                onState("Liquidation stream reconnecting")
+            }
+
+            override fun onClosed(webSocket: WebSocket, code: Int, reason: String) {
+                if (orderFlowLiquidationSocket === webSocket) orderFlowLiquidationSocket = null
+                onState("Liquidation stream closed · $code")
+            }
+
+            override fun onFailure(webSocket: WebSocket, t: Throwable, response: Response?) {
+                if (orderFlowLiquidationSocket === webSocket) orderFlowLiquidationSocket = null
+                onState("Liquidation stream error · ${t.message?.take(60) ?: "connection failed"}")
+            }
+        })
+        orderFlowLiquidationSocket = socket
     }
 
     private fun startOrderFlowRecorder(context: Context) {
@@ -457,7 +515,7 @@ private object BinancePublic {
         // for the five open positions and one user-selected chart symbol.
         val markStreams = eligible.take(MAX_OPEN_POSITIONS + 1).map { it.lowercase(Locale.US) + "@markPrice@1s" }
         // Binance's all-market feed is a 1-second largest-order snapshot per symbol, not a complete tape.
-        val streams = (tickerStreams + markStreams + "!forceOrder@arr").joinToString("/")
+        val streams = (tickerStreams + markStreams).joinToString("/")
         if (streams.isBlank()) return null
         val request = Request.Builder().url("wss://fstream.binance.com/market/stream?streams=$streams").build()
         return wsClient.newWebSocket(request, object : WebSocketListener() {
