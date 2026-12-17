@@ -1178,9 +1178,9 @@ private class PaperEngine private constructor(context: Context) {
 
     private val prefs = context.applicationContext.getSharedPreferences("spled_paper_v1", Context.MODE_PRIVATE)
     private var realisedLedger: RealisedPnlLedger = loadRealisedLedger()
-    private val validationStartedAtMs: Long = prefs.getLong("forward_validation_started_at_2917_parallel_1m", 0L)
+    private val validationStartedAtMs: Long = prefs.getLong("forward_validation_started_at_2918_order_flow", 0L)
         .takeIf { it > 0L } ?: System.currentTimeMillis().also {
-            prefs.edit().putLong("forward_validation_started_at_2917_parallel_1m", it).apply()
+            prefs.edit().putLong("forward_validation_started_at_2918_order_flow", it).apply()
         }
 
     fun forwardValidationStats(): ForwardValidationStats =
