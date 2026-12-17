@@ -1478,6 +1478,7 @@ private fun SpledApp(engine: PaperEngine) {
                                     Text("Maximum positions: $MAX_OPEN_POSITIONS · ₹50,000 notional cap per position · max 5x leverage", color = Muted, fontSize = 11.sp)
                                     Text("Protective stop uses Futures mark price · maximum hold 15 minutes · max 5x leverage · 0.5% per-trade risk ceiling · 2% aggregate open-risk ceiling. Funding shown but not yet charged in paper P&L.", color = Muted, fontSize = 10.sp)
                                     Text("USDT/INR reference is refreshed daily; approximate conversion only. Rates by ExchangeRate-API.", color = Muted, fontSize = 9.sp)
+                                    Text("Upgrade migration clears old virtual open positions; older history is converted for display only and excluded from the new validation sample.", color = Muted, fontSize = 9.sp)
                                 } }
                                 item { PremiumCard("CONNECTION & SCANNER", "Runtime diagnostics") {
                                     Text("USDⓈ-M API: $apiStatus", color = Color.White, fontSize = 11.sp)
