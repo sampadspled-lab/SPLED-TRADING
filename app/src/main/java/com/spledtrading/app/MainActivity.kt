@@ -1304,16 +1304,23 @@ class TradingForegroundService : Service() {
                     val refreshes = coroutineScope {
                         duePositions.map { position ->
                             async(Dispatchers.IO) {
-                                lastMarkPollAtBySymbol[position.symbol] = System.currentTimeMillis()
-                                position.symbol to runCatching {
-                                    BinancePublic.fetchPremiumIndex(position.symbol)
-                                }.getOrNull()
+                                val requestStartedAt = System.currentTimeMillis()
+                                lastMarkPollAtBySymbol[position.symbol] = requestStartedAt
+                                Triple(
+                                    position.symbol,
+                                    requestStartedAt,
+                                    runCatching { BinancePublic.fetchPremiumIndex(position.symbol) }.getOrNull()
+                                )
                             }
                         }.awaitAll()
                     }
                     var changed = false
-                    for ((symbol, fresh) in refreshes) {
+                    for ((symbol, requestStartedAt, fresh) in refreshes) {
                         if (fresh == null) continue
+                        // A WebSocket mark received while the REST request was in flight
+                        // is newer evidence; never replace it with the slower REST response.
+                        val websocketUpdate = liveFuturesPremiums[symbol]
+                        if (websocketUpdate != null && websocketUpdate.updatedAt > requestStartedAt) continue
                         liveFuturesPremiums[symbol] = fresh
                         paper.updatePremiums(mapOf(symbol to fresh))
                         changed = true
