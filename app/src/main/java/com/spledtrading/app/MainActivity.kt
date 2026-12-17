@@ -645,11 +645,13 @@ private object BinancePublic {
         for (signal in candidates) {
             val livePrice = livePrices[signal.symbol]
             val premium = allPremiums[signal.symbol]
-            val markPrice = premium?.markPrice ?: livePrice
+            // A Futures mark/index snapshot is mandatory. Last-trade price is not
+            // a substitute for mark price in USD-M position validation.
+            val markPrice = premium?.markPrice
             val bookQuote = freshBookQuotes[signal.symbol] ?: bookQuotes[signal.symbol]
             val entryQuote = bookQuote?.entryQuotePrice(signal.side)
-            val premiumFresh = premium == null ||
-                (premium.updatedAt > 0L && now - premium.updatedAt in 0L..30_000L)
+            val premiumFresh = premium != null &&
+                premium.updatedAt > 0L && now - premium.updatedAt in 0L..10_000L
             val directionIntact = livePrice != null && markPrice != null && entryQuote != null &&
                 WrongWayTradeGuard.liveDirectionIntact(signal.side, signal.entry, livePrice, markPrice, entryQuote)
             val basicAccepted = livePrice != null && markPrice != null &&
@@ -696,12 +698,13 @@ private object BinancePublic {
             val stopFeePct = (NetProfitPolicy.FEE_PER_SIDE_RATE +
                 (stopExitFill / entryFill) * NetProfitPolicy.FEE_PER_SIDE_RATE) * 100.0
             val netStopRiskPct = grossStopLossPct + stopFeePct
+            val netRewardRisk = if (netStopRiskPct > 0.0) actualNetAtTarget / netStopRiskPct else 0.0
             val finalPriceInsidePlan =
                 SignalFreshnessPolicy.isPriceInsidePlan(signal.side, live, signal.stop, target) &&
                     SignalFreshnessPolicy.isPriceInsidePlan(signal.side, mark, signal.stop, target)
-            // Drop the strict 1:1 net R/R veto; structural stops and paper risk ceilings remain.
             if (!stopOnCorrectSide || !stopPct.isFinite() || stopPct !in 0.05..0.80 ||
                 !netStopRiskPct.isFinite() || netStopRiskPct <= 0.0 || netStopRiskPct > 1.00 ||
+                !netRewardRisk.isFinite() || netRewardRisk + 1e-9 < ShortTermMovementIntelligence.MIN_NET_REWARD_RISK ||
                 !finalPriceInsidePlan) {
                 rejectionReasons["Live structural stop or target invalid"] =
                     (rejectionReasons["Live structural stop or target invalid"] ?: 0) + 1
