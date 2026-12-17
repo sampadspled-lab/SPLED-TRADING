@@ -19,7 +19,7 @@ class ForwardValidationAnalyzerTest {
         reason = "test",
         closedAt = closedAt,
         openedAt = openedAt,
-        notionalUsdt = notional
+        notionalInr = notional
     )
 
     @Test fun calculatesNetExpectancyWinRateProfitFactorAndSideBreakdown() {
