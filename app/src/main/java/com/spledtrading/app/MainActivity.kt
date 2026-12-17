@@ -977,9 +977,17 @@ private class PaperEngine(context: Context) {
             val targetHit = if (p.side == "LONG") p.lastPrice >= p.target else p.lastPrice <= p.target
             val updated = p.copy(peakPrice = peak, targetReached = p.targetReached || targetHit)
             val netNow = mark(updated)
+            val minimumProfitFloor = NetProfitPolicy.marketPriceForNetTarget(
+                updated.side, updated.entry, NetProfitPolicy.MIN_ACTIONABLE_NET_TARGET_PCT,
+                updated.feeRate, updated.slipRate
+            )
+            val minimumProfitArmed = PaperExitPolicy.decideMinimumProfitArmed(
+                updated.side, updated.entry, updated.peakPrice
+            )
             val reason = PaperExitPolicy.closeReason(
                 updated.side, updated.lastPrice, updated.stop, updated.target, netNow,
-                updated.openedAt, System.currentTimeMillis()
+                updated.openedAt, System.currentTimeMillis(),
+                minimumProfitFloor, minimumProfitArmed
             )
             if (reason != null) {
                 val exit = if (updated.side == "LONG") updated.lastPrice * (1.0 - updated.slipRate)
