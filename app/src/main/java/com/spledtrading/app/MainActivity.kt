@@ -635,10 +635,22 @@ private object BinancePublic {
                 rejectionReasons["1m veto · $reason"] = (rejectionReasons["1m veto · $reason"] ?: 0) + 1
                 false
             } else {
-                val checkReason = check.reason
-                val index = signals.indexOfFirst { it.symbol == signal.symbol }
-                if (index >= 0) signals[index] = signal.copy(reason = signal.reason + " · " + checkReason)
-                true
+                val targetEtaMinutes = ShortHorizonConfirmationPolicy.estimateMinutesToTarget(
+                    signal.targetGrossPct, check.signedMomentumPct
+                )
+                if (targetEtaMinutes == null ||
+                    targetEtaMinutes > ShortHorizonConfirmationPolicy.MAX_ESTIMATED_TARGET_MINUTES
+                ) {
+                    rejectionReasons["1m veto · estimated target ETA exceeds 12m"] =
+                        (rejectionReasons["1m veto · estimated target ETA exceeds 12m"] ?: 0) + 1
+                    false
+                } else {
+                    val index = signals.indexOfFirst { it.symbol == signal.symbol }
+                    val checkReason = check.reason +
+                        " · conservative target ETA %.1f min".format(targetEtaMinutes)
+                    if (index >= 0) signals[index] = signal.copy(reason = signal.reason + " · " + checkReason)
+                    true
+                }
             }
         }
         if (rawPreliminaryCandidates.size > oneMinuteShortlist.size) {
