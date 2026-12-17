@@ -15,14 +15,14 @@ permissions:
   actions: read
 
 concurrency:
-  group: spled-2915-historical-replay-fast
+  group: spled-2916-historical-replay
   cancel-in-progress: false
 
 jobs:
   historical-backtest:
     name: Replay SPLED 2.9.16 strategy on the same verified Binance history
     runs-on: ubuntu-latest
-    timeout-minutes: 50
+    timeout-minutes: 90
     env:
       GRADLE_OPTS: -Xmx3g -Dfile.encoding=UTF-8
       JAVA_TOOL_OPTIONS: -Xmx3g
@@ -30,37 +30,46 @@ jobs:
       - name: Checkout audit branch
         uses: actions/checkout@v4
 
-      - name: Reuse verified 60-symbol Binance history artifact
-        uses: actions/download-artifact@v4
+      - name: Set up Python for official Binance Vision history
+        uses: actions/setup-python@v5
         with:
-          artifact-ids: '17102679942'
-          github-token: ${{ secrets.GITHUB_TOKEN }}
-          repository: ${{ github.repository }}
-          run-id: 50028795687
-          path: app
-          merge-multiple: true
+          python-version: '3.11'
+
+      - name: Install historical data downloader dependency
+        run: python -m pip install --disable-pip-version-check requests
+
+      - name: Download 180 days of official USD-M 3m, 1m, mark and funding history
+        run: |
+          python tools/backtest_2_9_15/download_binance_data.py \
+            --symbols 60 \
+            --lookback-days 180 \
+            --out-dir app/src/test/resources
 
       - name: Verify historical dataset files and metadata
         shell: bash
         run: |
           set -euo pipefail
-          test -s app/src/test/resources/spled_2_9_15_market.csv.gz
-          test -s app/src/test/resources/spled_2_9_15_funding.csv.gz
-          test -s app/src/test/resources/spled_2_9_15_dataset_metadata.json
+          test -s app/src/test/resources/spled_2_9_16_market.csv.gz
+          test -s app/src/test/resources/spled_2_9_16_one_minute.csv.gz
+          test -s app/src/test/resources/spled_2_9_16_funding.csv.gz
+          test -s app/src/test/resources/spled_2_9_16_dataset_metadata.json
           python - <<'PY'
           import gzip, json
           p = "app/src/test/resources/"
-          meta = json.load(open(p + "spled_2_9_15_dataset_metadata.json"))
-          assert meta["strategy_version"] == "2.9.15"
+          meta = json.load(open(p + "spled_2_9_16_dataset_metadata.json"))
+          assert meta["strategy_version"] == "2.9.16"
           assert len(meta["symbols_used"]) >= 30
           assert meta["common_bar_count_per_symbol"] >= 10000
-          with gzip.open(p + "spled_2_9_15_market.csv.gz", "rt") as f:
+          with gzip.open(p + "spled_2_9_16_market.csv.gz", "rt") as f:
               header = f.readline().strip()
               first = f.readline()
               assert header.startswith("symbol,openTime,open,high,low,close,volume,takerBuyVolume")
               assert first
-          with gzip.open(p + "spled_2_9_15_funding.csv.gz", "rt") as f:
+          with gzip.open(p + "spled_2_9_16_funding.csv.gz", "rt") as f:
               assert f.readline().startswith("symbol,fundingTime,fundingRate")
+          with gzip.open(p + "spled_2_9_16_one_minute.csv.gz", "rt") as f:
+              assert f.readline().startswith("symbol,openTime,open,high,low,close,volume,takerBuyVolume")
+              assert f.readline()
           print("Verified", len(meta["symbols_used"]), "symbols;",
                 meta["market_rows"], "market rows;",
                 round(meta["common_time_coverage"] * 100, 2), "% common coverage")
@@ -96,6 +105,6 @@ jobs:
           name: SPLED-2.9.16-HISTORICAL-1000-TRADE-RESULTS
           path: |
             app/build/reports/historical-backtest/**
-            app/src/test/resources/spled_2_9_15_dataset_metadata.json
+            app/src/test/resources/spled_2_9_16_dataset_metadata.json
           if-no-files-found: warn
           retention-days: 30
