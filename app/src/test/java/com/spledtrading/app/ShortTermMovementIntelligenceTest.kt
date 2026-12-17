@@ -8,9 +8,9 @@ class ShortTermMovementIntelligenceTest {
         var price = 100.0
         return (0 until 70).map { i ->
             val delta = if (up) {
-                if (i % 4 == 0) -0.03 else 0.065
+                if (i % 4 == 0) -0.05 else 0.10
             } else {
-                if (i % 4 == 0) 0.03 else -0.065
+                if (i % 4 == 0) 0.05 else -0.10
             }
             val open = price
             price += delta
