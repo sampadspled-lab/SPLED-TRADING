@@ -1,0 +1,200 @@
+name: SPLED adaptive movement intelligence validation
+
+on:
+  workflow_dispatch:
+  push:
+    branches:
+      - audit/2.9.11-next5m-net-validation
+    paths:
+      - 'app/**'
+      - 'build.gradle.kts'
+      - 'settings.gradle.kts'
+      - 'gradle.properties'
+      - '.github/workflows/next5m-validation.yml'
+
+permissions:
+  contents: read
+
+concurrency:
+  group: spled-adaptive-shortterm-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  test-and-build:
+    name: Unit tests and verified Android APK
+    runs-on: ubuntu-latest
+    timeout-minutes: 50
+    steps:
+      - name: Checkout audited 2.9.16 branch
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ github.sha }}
+
+      - name: Set up JDK 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - name: Set up Android SDK
+        uses: android-actions/setup-android@v4
+        with:
+          packages: 'platform-tools platforms;android-35 build-tools;35.0.0'
+          accept-android-sdk-licenses: true
+          log-accepted-android-sdk-licenses: false
+
+      - name: Set up Gradle 8.9
+        uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.9'
+
+      - name: Verify project and technical-only guardrails
+        shell: bash
+        run: |
+          set -euo pipefail
+          test -s app/src/main/java/com/spledtrading/app/MainActivity.kt
+          test -s app/src/main/java/com/spledtrading/app/ShortTermMovementIntelligence.kt
+          test -s app/src/main/java/com/spledtrading/app/NetProfitPolicy.kt
+          test -s app/src/main/java/com/spledtrading/app/WrongWayTradeGuard.kt
+          test -s app/src/main/java/com/spledtrading/app/SignalFreshnessPolicy.kt
+          test -s app/src/main/java/com/spledtrading/app/FundingSettlementPolicy.kt
+          test -s app/src/main/java/com/spledtrading/app/OpportunityRankingPolicy.kt
+          test -s app/src/main/java/com/spledtrading/app/BinanceServerClock.kt
+          test -s app/src/main/java/com/spledtrading/app/ContractUniverseRankingPolicy.kt
+          test -s app/src/main/java/com/spledtrading/app/PaperExitDecisionPolicy.kt
+          test -s app/src/main/java/com/spledtrading/app/RealisedPnlLedgerPolicy.kt
+          test -s app/src/main/java/com/spledtrading/app/ForwardEvidenceGatePolicy.kt
+          test -s app/src/main/java/com/spledtrading/app/ManualLiveSizingPolicy.kt
+          test -s app/src/test/java/com/spledtrading/app/ShortTermMovementIntelligenceTest.kt
+          test -s app/src/test/java/com/spledtrading/app/NetProfitPolicyTest.kt
+          test -s app/src/test/java/com/spledtrading/app/SignalFreshnessPolicyTest.kt
+          test -s app/src/test/java/com/spledtrading/app/WrongWayTradeGuardTest.kt
+          test -s app/src/test/java/com/spledtrading/app/FundingSettlementPolicyTest.kt
+          test -s app/src/test/java/com/spledtrading/app/OpportunityRankingPolicyTest.kt
+          test -s app/src/test/java/com/spledtrading/app/BinanceServerClockTest.kt
+          test -s app/src/test/java/com/spledtrading/app/ContractUniverseRankingPolicyTest.kt
+          test -s app/src/test/java/com/spledtrading/app/PaperExitDecisionPolicyTest.kt
+          test -s app/src/test/java/com/spledtrading/app/RealisedPnlLedgerPolicyTest.kt
+          test -s app/src/test/java/com/spledtrading/app/ForwardEvidenceGatePolicyTest.kt
+          test -s app/src/test/java/com/spledtrading/app/ManualLiveSizingPolicyTest.kt
+          grep -q 'directionalVotePolicyRejectsWeakOrSplitConfluence' app/src/test/java/com/spledtrading/app/ShortTermMovementIntelligenceTest.kt
+          grep -Fq 'INPUT_INTERVAL = "5m"' app/src/main/java/com/spledtrading/app/ShortTermMovementIntelligence.kt
+          grep -Fq 'MIN_DIRECTIONAL_IMPULSE_PCT = 0.10' app/src/main/java/com/spledtrading/app/ShortTermMovementIntelligence.kt
+          grep -Fq 'FIVE_MINUTE_MIN_DIRECTIONAL_VOTES = 4' app/src/main/java/com/spledtrading/app/ShortTermMovementIntelligence.kt
+          grep -Fq 'FIVE_MINUTE_DIRECTIONAL_VOTE_MARGIN = 2' app/src/main/java/com/spledtrading/app/ShortTermMovementIntelligence.kt
+          grep -Fq 'ONE_MINUTE_MIN_DIRECTIONAL_VOTES = 4' app/src/main/java/com/spledtrading/app/ShortTermMovementIntelligence.kt
+          grep -Fq 'ONE_MINUTE_DIRECTIONAL_VOTE_MARGIN = 1' app/src/main/java/com/spledtrading/app/ShortTermMovementIntelligence.kt
+          grep -Fq 'selectDirection(longVotes, shortVotes, timeframeMinutes)' app/src/main/java/com/spledtrading/app/ShortTermMovementIntelligence.kt
+          grep -Fq 'hasIndependentDirectionalConfirmation(dmiAligned, takerFlowAligned, breakoutConfirmed)' app/src/main/java/com/spledtrading/app/ShortTermMovementIntelligence.kt
+          grep -q 'fiveMinuteFourVoteCandidateNeedsAnIndependentDirectionalConfirmation' app/src/test/java/com/spledtrading/app/ShortTermMovementIntelligenceTest.kt
+          grep -q 'oneMinuteUsesItsOwnVoteFloorButRequiresHigherTimeframeConfirmation' app/src/test/java/com/spledtrading/app/ShortTermMovementIntelligenceTest.kt
+          grep -Fq 'interval=${ShortTermMovementIntelligence.INPUT_INTERVAL}' app/src/main/java/com/spledtrading/app/MainActivity.kt
+          grep -Fq 'interval=1m&limit=99' app/src/main/java/com/spledtrading/app/MainActivity.kt
+          grep -q 'MAX_ONE_MINUTE_ANALYSIS_SYMBOLS = 100' app/src/main/java/com/spledtrading/app/MainActivity.kt
+          grep -q 'MAX_CONCURRENT_SYMBOL_ANALYSIS = 12' app/src/main/java/com/spledtrading/app/MainActivity.kt
+          grep -q 'MAX_CONCURRENT_ONE_MINUTE_ANALYSIS = 6' app/src/main/java/com/spledtrading/app/MainActivity.kt
+          grep -q 'OpportunityRankingPolicy.isFiveMinuteTrendAligned' app/src/main/java/com/spledtrading/app/MainActivity.kt
+          grep -q 'isFreshForTimeframe' app/src/main/java/com/spledtrading/app/MainActivity.kt
+          grep -q 'BinanceServerClock.synchronize' app/src/main/java/com/spledtrading/app/MainActivity.kt
+          grep -q 'BinanceServerClock.nowMs()' app/src/main/java/com/spledtrading/app/MainActivity.kt
+          grep -q 'closeTimeMs' app/src/main/java/com/spledtrading/app/AdvancedMarketIntelligence.kt
+          grep -q 'ContractUniverseRankingPolicy.score' app/src/main/java/com/spledtrading/app/MainActivity.kt
+          grep -q 'oneMinute = horizonStats(1)' app/src/main/java/com/spledtrading/app/ForwardValidationAnalyzer.kt
+          grep -q 'fiveMinute = horizonStats(5)' app/src/main/java/com/spledtrading/app/ForwardValidationAnalyzer.kt
+          grep -Fq 'ForwardEvidenceGatePolicy.evaluate' app/src/main/java/com/spledtrading/app/MainActivity.kt
+          grep -q 'PAPER EVIDENCE FLOOR' app/src/main/java/com/spledtrading/app/MainActivity.kt
+          grep -q 'Not a win probability' app/src/main/java/com/spledtrading/app/MainActivity.kt
+          grep -q 'PaperExitDecisionPolicy.decide' app/src/main/java/com/spledtrading/app/MainActivity.kt
+          grep -Fq 'getLong("forward_validation_started_at_2916_parallel_1m", 0L)' app/src/main/java/com/spledtrading/app/MainActivity.kt
+          grep -Fq 'putLong("forward_validation_started_at_2916_parallel_1m", it)' app/src/main/java/com/spledtrading/app/MainActivity.kt
+          grep -Fq 'fiveMinuteReady' app/src/main/java/com/spledtrading/app/MainActivity.kt
+          grep -Fq 'val oneMinuteOutcomesDeferred = async' app/src/main/java/com/spledtrading/app/MainActivity.kt
+          grep -Fq 'cumulative_realised_usdt' app/src/main/java/com/spledtrading/app/MainActivity.kt
+          grep -q 'RealisedPnlLedgerPolicy.addClosedTrades' app/src/main/java/com/spledtrading/app/MainActivity.kt
+          if grep -Eq 'forward_validation_started_at_2913_multihorizon|forward_validation_started_at_2915_high_confluence' app/src/main/java/com/spledtrading/app/MainActivity.kt; then echo 'Stale pre-2.9.16 validation epoch key detected'; exit 1; fi
+          grep -q 'estimatedMinutesToTarget' app/src/main/java/com/spledtrading/app/MainActivity.kt
+          grep -q 'rankingScore' app/src/main/java/com/spledtrading/app/MainActivity.kt
+          grep -q 'MIN_GROSS_MOVE_PCT = 0.40' app/src/main/java/com/spledtrading/app/ShortTermMovementIntelligence.kt
+          grep -q 'MAX_GROSS_TARGET_PCT = 1.20' app/src/main/java/com/spledtrading/app/ShortTermMovementIntelligence.kt
+          grep -q 'MIN_NET_PROFIT_PCT = 0.40' app/src/main/java/com/spledtrading/app/NetProfitPolicy.kt
+          grep -q 'ABSOLUTE_MIN_NET_PROFIT_PCT = 0.30' app/src/main/java/com/spledtrading/app/NetProfitPolicy.kt
+          grep -q 'MAX_SPREAD_PCT = 0.08' app/src/main/java/com/spledtrading/app/NetProfitPolicy.kt
+          grep -q 'MAX_SIGNAL_AGE_MS=5L\*60L\*1000L' app/src/main/java/com/spledtrading/app/SignalFreshnessPolicy.kt
+          grep -q 'MAX_ENTRY_DRIFT_PCT=0.10' app/src/main/java/com/spledtrading/app/SignalFreshnessPolicy.kt
+          grep -q 'StrategyEpoch.ID' app/src/main/java/com/spledtrading/app/MainActivity.kt
+          grep -Fq 'spled-2.9.16-parallel-1m-adaptive-net-v1' app/src/main/java/com/spledtrading/app/ForwardValidationAnalyzer.kt
+          grep -q '180_000L' app/src/main/java/com/spledtrading/app/SignalFreshnessPolicy.kt
+          grep -q 'SPECIAL_USE' app/src/main/AndroidManifest.xml
+          grep -q 'targetGrossPct' app/src/main/java/com/spledtrading/app/MainActivity.kt
+          grep -q 'private fun directionalMovement' app/src/main/java/com/spledtrading/app/ShortTermMovementIntelligence.kt
+          grep -q 'private fun takerBuyRatio' app/src/main/java/com/spledtrading/app/ShortTermMovementIntelligence.kt
+          grep -q 'nearestSwingRoomPct' app/src/main/java/com/spledtrading/app/ShortTermMovementIntelligence.kt
+          if grep -Eq 'pullbackEntry|confirmationPrice|executionPrice' app/src/main/java/com/spledtrading/app/MainActivity.kt; then echo 'Multiple entry points remain in live signal model'; exit 1; fi
+          grep -Eq 'MAX_ADVERSE_LIVE_MOVE_PCT[[:space:]]*=[[:space:]]*0\.20' app/src/main/java/com/spledtrading/app/WrongWayTradeGuard.kt
+          grep -q 'WrongWayTradeGuard.assess' app/src/main/java/com/spledtrading/app/ShortTermMovementIntelligence.kt
+          grep -q 'ROUND_TRIP_FEE_PCT = 0.15' app/src/main/java/com/spledtrading/app/NetProfitPolicy.kt
+          grep -q 'allowedEntryDriftScalesWithTimeframeAndTargetSize' app/src/test/java/com/spledtrading/app/SignalFreshnessPolicyTest.kt
+          grep -q 'fiveMinuteContinuationCanQualifyWithoutSingleHalfPercentCandle' app/src/test/java/com/spledtrading/app/ShortTermMovementIntelligenceTest.kt
+          grep -q 'scan_rejections' app/src/main/java/com/spledtrading/app/MainActivity.kt
+          grep -q 'recordRejection' app/src/main/java/com/spledtrading/app/MainActivity.kt
+          grep -q 'Live risk ·' app/src/main/java/com/spledtrading/app/MainActivity.kt
+          grep -q 'scan_funnel' app/src/main/java/com/spledtrading/app/MainActivity.kt
+          grep -q 'ScanFunnel' app/src/main/java/com/spledtrading/app/MainActivity.kt
+          grep -q 'MAX_ADVANCED_CONTEXT_SYMBOLS = 12' app/src/main/java/com/spledtrading/app/MainActivity.kt
+          grep -q 'maxEntryDriftPctForTimeframe' app/src/main/java/com/spledtrading/app/SignalFreshnessPolicy.kt
+          grep -Fq 'FEE_PER_SIDE_RATE = 0.00075' app/src/main/java/com/spledtrading/app/NetProfitPolicy.kt
+          grep -q 'fetchFundingSettlements' app/src/main/java/com/spledtrading/app/MainActivity.kt
+          grep -q 'fundingReconciliationPending' app/src/main/java/com/spledtrading/app/MainActivity.kt
+          grep -q 'PaperEngine.get(this)' app/src/main/java/com/spledtrading/app/MainActivity.kt
+          grep -q 'DEFAULT_EQUITY_INR = 12_000.0' app/src/main/java/com/spledtrading/app/ManualLiveSizingPolicy.kt
+          grep -q 'DEFAULT_MAX_RISK_PER_TRADE_INR = 250.0' app/src/main/java/com/spledtrading/app/ManualLiveSizingPolicy.kt
+          grep -q 'DEFAULT_MAX_AGGREGATE_RISK_INR = 750.0' app/src/main/java/com/spledtrading/app/ManualLiveSizingPolicy.kt
+          grep -q 'DEFAULT_MAX_LEVERAGE = 5.0' app/src/main/java/com/spledtrading/app/ManualLiveSizingPolicy.kt
+          grep -q 'MANUAL LIVE SIZE PREVIEW' app/src/main/java/com/spledtrading/app/MainActivity.kt
+          grep -q 'ManualLiveSizingPolicy.calculate' app/src/main/java/com/spledtrading/app/MainActivity.kt
+          grep -q 'versionName = "2.9.16"' app/build.gradle.kts
+          echo 'Audited 1m/5m ranking, matching exchange-time benchmarks, net targets and background paper guardrails found.'
+
+      - name: Run Android unit tests
+        shell: bash
+        run: |
+          set -o pipefail
+          gradle --no-daemon --stacktrace :app:testDebugUnitTest 2>&1 | tee unit-test.log
+
+      - name: Assemble debug APK
+        shell: bash
+        run: |
+          set -o pipefail
+          gradle --no-daemon --stacktrace :app:assembleDebug 2>&1 | tee assemble.log
+
+      - name: Verify APK and record SHA-256
+        shell: bash
+        run: |
+          set -euo pipefail
+          APK='app/build/outputs/apk/debug/app-debug.apk'
+          test -s "$APK"
+          file "$APK"
+          sha256sum "$APK" | tee apk-sha256.txt
+          ls -lh "$APK"
+
+      - name: Upload verified APK
+        uses: actions/upload-artifact@v4
+        with:
+          name: SPLED-TRADING-2.9.16-PARALLEL-1M-DEBUG-APK
+          path: app/build/outputs/apk/debug/app-debug.apk
+          if-no-files-found: error
+          retention-days: 14
+
+      - name: Upload test and build reports
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: SPLED-2.9.16-VALIDATION-REPORTS
+          path: |
+            unit-test.log
+            assemble.log
+            apk-sha256.txt
+            app/build/reports/tests/**
+            app/build/test-results/**
+          if-no-files-found: warn
+          retention-days: 14
