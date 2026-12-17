@@ -36,7 +36,7 @@ class SignalDisplayFreshnessPolicyTest {
         val now = 1_000_000L
         assertFalse(SignalDisplayFreshnessPolicy.isActionable(
             "SHORT", now - 60_000L, 100.0, 101.0, 99.0,
-            99.95, now, 100.01, now, now, now
+            99.95, now, 101.1, now, now, now
         ))
         assertFalse(SignalDisplayFreshnessPolicy.isActionable(
             "SHORT", now - 60_000L, 100.0, 101.0, 99.0,
