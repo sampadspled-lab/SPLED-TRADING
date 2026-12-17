@@ -15,15 +15,21 @@ class HistoricalBacktest1000Test {
         val bars: List<Bar>, val candles: List<OhlcCandle>,
         val funds: List<Fund>, val minutes: List<MinuteBar>
     )
-    private data class Candidate(val sym: String, val plan: ShortTermMovementPlan, val closeT: Long)
+    private data class Candidate(
+        val sym: String, val plan: ShortTermMovementPlan, val closeT: Long,
+        val minuteCheck: ShortHorizonConfirmation? = null,
+        val targetEtaMinutes: Double? = null
+    )
     private data class Signal(
         val sym: String, val side: String, val score: Double, val entry: Double, val stop: Double,
-        val grossTarget: Double, val netTarget: Double, val spread: Double, val entryIndex: Int, val entryTime: Long
+        val grossTarget: Double, val netTarget: Double, val spread: Double, val entryIndex: Int, val entryTime: Long,
+        val features: Map<String, Double>
     )
     private data class Position(
         val sym: String, val side: String, val score: Double, val entry: Double, val stop: Double,
         val target: Double, val grossTarget: Double, val spread: Double, val slip: Double,
         val opened: Long, val entryIndex: Int, val funds: List<Fund>, var fundIndex: Int,
+        val features: Map<String, Double>,
         var fundingPnl: Double = 0.0, var fundingCount: Int = 0,
         var hit03: Boolean = false, var maxFav: Double = 0.0,
         var maxAdverse: Double = 0.0
@@ -32,7 +38,8 @@ class HistoricalBacktest1000Test {
         val sym: String, val side: String, val opened: Long, val closed: Long,
         val entry: Double, val exit: Double, val targetGross: Double, val gross: Double,
         val net: Double, val hit03: Boolean, val maxFav: Double, val funding: Double,
-        val fundCount: Int, val maxAdverse: Double, val reason: String
+        val fundCount: Int, val maxAdverse: Double, val reason: String,
+        val features: Map<String, Double>
     )
 
     private companion object {
@@ -142,7 +149,10 @@ class HistoricalBacktest1000Test {
                     targetEtaMinutes > ShortHorizonConfirmationPolicy.MAX_ESTIMATED_TARGET_MINUTES
                 ) {
                     rejectOneMinute++
-                } else confirmedCandidates += candidate
+                } else confirmedCandidates += candidate.copy(
+                    minuteCheck = minuteCheck,
+                    targetEtaMinutes = targetEtaMinutes
+                )
             }
 
             val verified = mutableListOf<Signal>()
@@ -194,8 +204,12 @@ class HistoricalBacktest1000Test {
                     rejectStructure++
                     continue
                 }
-                verified += Signal(c.sym, p.side, p.score, entry, p.stop, p.targetGrossPct,
-                    netTarget, p.spreadPct, i + 1, next.t)
+                val minute = c.minuteCheck ?: continue
+                val eta = c.targetEtaMinutes ?: continue
+                verified += Signal(
+                    c.sym, p.side, p.score, entry, p.stop, p.targetGrossPct,
+                    netTarget, p.spreadPct, i + 1, next.t, entryFeatures(p, minute, eta)
+                )
             }
             verifiedCandidates += verified.size
 
@@ -230,7 +244,8 @@ class HistoricalBacktest1000Test {
                 val fundList = market.getValue(s.sym).funds
                 positions += Position(
                     s.sym, s.side, s.score, s.entry, s.stop, target, s.grossTarget,
-                    s.spread, slip, s.entryTime, s.entryIndex, fundList, lowerBound(fundList, s.entryTime)
+                    s.spread, slip, s.entryTime, s.entryIndex, fundList, lowerBound(fundList, s.entryTime),
+                    s.features
                 )
                 used += s.sym
                 processed += key
@@ -440,7 +455,7 @@ class HistoricalBacktest1000Test {
         val grossPct = if (long) (exit / p.entry - 1.0) * 100.0 else (1.0 - exit / p.entry) * 100.0
         return Closed(p.sym, p.side, p.opened, b.t + STEP - 1L, p.entry, exit,
             p.grossTarget, grossPct, net, p.hit03, p.maxFav, p.fundingPnl, p.fundingCount,
-            p.maxAdverse, reason)
+            p.maxAdverse, reason, p.features)
     }
 
     private fun settle(p: Position, b: Bar) {
