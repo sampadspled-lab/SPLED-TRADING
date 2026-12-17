@@ -29,6 +29,7 @@ internal object ShortTermMovementIntelligence {
 
     private const val MIN_STOP_PCT = 0.05
     private const val MAX_STOP_PCT = 0.80
+    const val MIN_NET_REWARD_RISK = 1.0
 
     fun analyze(candles: List<OhlcCandle>, spreadPct: Double): ShortTermMovementPlan? {
         if (candles.size < 30 || !candles.all(::validCandle)) return null
@@ -175,6 +176,30 @@ internal object ShortTermMovementIntelligence {
             val stopPct = abs(price - structuralStop) / price * 100.0
             if (!stopPct.isFinite() || stopPct !in MIN_STOP_PCT..MAX_STOP_PCT) continue
 
+            // Do not accept a structurally valid stop when the planned net reward
+            // cannot at least cover the full cost-inclusive loss at that stop.
+            // Keep the structural stop intact; reject weak geometry rather than
+            // artificially tightening the stop and overstating the setup.
+            val estimatedStopExit = if (isLong) {
+                structuralStop * (1.0 - exitSlippage)
+            } else {
+                structuralStop * (1.0 + exitSlippage)
+            }
+            val grossStopLossPct = if (isLong) {
+                (estimatedEntryFill - estimatedStopExit) / estimatedEntryFill * 100.0
+            } else {
+                (estimatedStopExit - estimatedEntryFill) / estimatedEntryFill * 100.0
+            }
+            val stopFeePct = (
+                NetProfitPolicy.FEE_PER_SIDE_RATE +
+                    (estimatedStopExit / estimatedEntryFill) * NetProfitPolicy.FEE_PER_SIDE_RATE
+                ) * 100.0
+            val netStopRiskPct = grossStopLossPct + stopFeePct
+            val netRewardRisk = if (netStopRiskPct > 0.0) expectedNet / netStopRiskPct else 0.0
+            if (!netStopRiskPct.isFinite() || netStopRiskPct <= 0.0 ||
+                netRewardRisk + 1e-9 < MIN_NET_REWARD_RISK
+            ) continue
+
             val baseVotes = if (isLong) longVotes else shortVotes
             val volumeAligned = relativeVolume >= 1.0 &&
                 if (isLong) bullishBar || bullishBreakout else bearishBar || bearishBreakout
@@ -201,6 +226,7 @@ internal object ShortTermMovementIntelligence {
                 flowText +
                 " · ATR expansion %.2fx".format(recentAtrExpansion) +
                 " · estimated movement capacity %.2f%%".format(grossCapacity) +
+                " · net reward/risk %.2f".format(netRewardRisk) +
                 " · target %.2f%% gross / %.3f%% estimated net".format(targetGrossPct, expectedNet)
 
             sidePlans += ShortTermMovementPlan(
