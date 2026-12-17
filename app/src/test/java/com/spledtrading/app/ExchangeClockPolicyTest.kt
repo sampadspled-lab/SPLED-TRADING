@@ -5,7 +5,7 @@ import org.junit.Test
 
 class ExchangeClockPolicyTest {
     @Test fun offsetUsesRequestMidpoint() {
-        assertEquals(250L, ExchangeClockPolicy.offsetMs(10_250L, 10_000L, 10_500L))
+        assertEquals(250L, ExchangeClockPolicy.offsetMs(10_500L, 10_000L, 10_500L))
     }
 
     @Test fun rejectsMissingInvalidOrSlowClockSamples() {
