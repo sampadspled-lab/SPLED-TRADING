@@ -73,4 +73,9 @@ class ManualLiveSizingPolicyTest {
         assertTrue(decision.rejectionReason ?: "", decision.accepted)
         assertTrue(decision.result!!.marginRequiredInr <= 8_000.0 + 1e-6)
     }
+
+    @Test fun manualLiveSizingUsesTheConfiguredRoundTripFeeSplitAcrossBothSides() {
+        assertEquals(0.000375, ManualLiveSizingPolicy.DEFAULT_FEE_PER_SIDE_RATE, 1e-12)
+        assertEquals(0.000375, input().feeRatePerSide, 1e-12)
+    }
 }
