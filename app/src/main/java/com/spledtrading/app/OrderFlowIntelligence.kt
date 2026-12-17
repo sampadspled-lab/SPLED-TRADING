@@ -81,7 +81,7 @@ internal class OrderFlowIntelligence {
             return true
         }
         applyUpdate(update)
-        return false
+        return awaitingSnapshot
     }
 
     /** Returns true only when the snapshot and buffered stream form a valid sequence. */
@@ -122,6 +122,14 @@ internal class OrderFlowIntelligence {
                 lastUpdateId = event.finalUpdateId
                 awaitingBridge = false
                 lastBookEventAtMs = max(lastBookEventAtMs, event.eventTimeMs)
+                val bridgeBid = bids.firstKeyOrNull()
+                val bridgeAsk = asks.firstKeyOrNull()
+                if (bridgeBid == null || bridgeAsk == null || bridgeBid >= bridgeAsk) {
+                    invalidate()
+                    enqueuePending(event)
+                    return false
+                }
+                midHistory.addLast(event.eventTimeMs to ((bridgeBid + bridgeAsk) / 2.0))
             } else {
                 if (event.finalUpdateId <= lastUpdateId) continue
                 if (event.previousFinalUpdateId != lastUpdateId) {
@@ -132,7 +140,7 @@ internal class OrderFlowIntelligence {
                 applyUpdate(event)
             }
         }
-        return !awaitingSnapshot
+        return !awaitingSnapshot && !awaitingBridge
     }
 
     @Synchronized
@@ -261,6 +269,7 @@ internal class OrderFlowIntelligence {
     }
 
     private fun invalidate() {
+        pendingDepth.clear()
         bids.clear()
         asks.clear()
         lastUpdateId = 0L
