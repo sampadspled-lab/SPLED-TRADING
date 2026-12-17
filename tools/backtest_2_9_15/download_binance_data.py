@@ -253,8 +253,8 @@ def main() -> None:
 
     out_dir = Path(args.out_dir)
     out_dir.mkdir(parents=True, exist_ok=True)
-    market_path = out_dir / "spled_2_9_15_market.csv.gz"
-    funding_path = out_dir / "spled_2_9_15_funding.csv.gz"
+    market_path = out_dir / "spled_2_9_16_market.csv.gz"
+    funding_path = out_dir / "spled_2_9_16_funding.csv.gz"
 
     with gzip.open(market_path, "wt", newline="", encoding="utf-8") as gz:
         writer = csv.writer(gz)
@@ -336,7 +336,6 @@ def main() -> None:
         "common_time_coverage": common_coverage,
         "market_rows": len(selected) * len(common_list),
         "funding_rows": funding_count,
-        "one_minute_rows": one_minute_count,
         "one_minute_file": str(one_minute_path),
         "one_minute_rows": one_minute_count,
         "one_minute_coverage_by_symbol": one_minute_coverage,
@@ -354,7 +353,7 @@ def main() -> None:
         ],
         "failed_candidates": failures,
     }
-    (out_dir / "spled_2_9_15_dataset_metadata.json").write_text(
+    (out_dir / "spled_2_9_16_dataset_metadata.json").write_text(
         json.dumps(metadata, indent=2), encoding="utf-8"
     )
     print(json.dumps({
