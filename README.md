@@ -1,11 +1,11 @@
-# SPLED TRADING 2.9.17 — USDⓈ-M Futures
+# SPLED TRADING 2.9.18 — USDⓈ-M Futures
 
 Android technical market-analysis and paper-trading app for Binance USDⓈ-M USDT perpetual contracts.
 
 ## Source lineage and scope
 
-- 2.9.17 continues the separate manual-trading evidence branch from 2.9.16, retaining the 2.9.x technical-only signal engine.
-- The 2.9.17 strategy epoch is isolated from all prior paper history; 2.9.16 and older outcomes are not counted as evidence for the updated rules.
+- 2.9.18 continues the separate manual-trading evidence branch from 2.9.17, retaining the 2.9.x technical-only signal engine.
+- The 2.9.18 strategy epoch is isolated from all prior paper history; 2.9.17 and older outcomes are not counted as evidence for the updated rules.
 - No ML model is used. The scanner uses public Binance USDⓈ-M data only.
 - Live exchange account authentication and order placement are not implemented; REAL mode is read-only.
 - USDⓈ-M USDT perpetuals only. No ML. Public market data only.
@@ -34,23 +34,23 @@ Android technical market-analysis and paper-trading app for Binance USDⓈ-M USD
 
 - Each accepted signal shows one fixed executable entry using the appropriate bid/ask plus residual slippage. Paper positions use that same entry.
 - Paper exits use mark price. Priority is structural stop, planned extension target, armed +0.40% net profit-floor retracement, then the 15-minute time exit. The floor arms only after price first reaches its net-equivalent level; if the move extends toward +0.70% net, the paper position exits on a retracement to the floor. Actual P&L still includes fees, slippage and reconciled funding, so a mark trigger is not a guaranteed realised return.
-- Structural room and measured movement capacity cap the gross target (maximum 1.20%). Every published plan must clear at least +0.40% net after the 0.15% round-trip fee and estimated slippage; if structure cannot provide that room, the setup is rejected. The extension target can reach +0.70% net only when the measured movement envelope supports it. Paper positions arm the +0.40% net floor on first touch and close on a retracement to that floor.
+- Structural room and measured movement capacity cap the gross target (maximum 1.20%). Every published plan must clear at least +0.40% net after the 0.075% round-trip fee and estimated slippage; if structure cannot provide that room, the setup is rejected. The extension target can reach +0.70% net only when the measured movement envelope supports it. Paper positions arm the +0.40% net floor on first touch and close on a retracement to that floor.
 - Structural invalidation determines the stop. The final executable quote must still offer at least 1.30 net reward/risk.
 - Maximum quoted spread is 0.08%; signal age is capped at 180 seconds for 1m and 300 seconds for 5m. The relaxed 1m age is still bounded by live last/mark/quote drift, current price remaining between stop and target, direction-intact and fresh order-book checks. Entry drift is scaled by target and timeframe (hard cap 0.20% for 1m and 0.30% for 5m); current bid/ask, mark, target, structural stop and net R:R are rechecked before publishing.
 
 ## Manual live position sizing preview
 
 - The Settings screen has a separate manual-live sizing preview for a ₹12,000 account, 5x maximum leverage, ₹250 per-trade stop-risk ceiling and ₹750 aggregate open-risk ceiling.
-- It sizes the top verified signal using its executable entry, structural stop, the 0.075% per-side fee and estimated stop-exit slippage. It deducts margin already in use and risk from existing manual Binance positions.
+- It sizes the top verified signal using its executable entry, structural stop, the 0.0375% per-side fee and estimated stop-exit slippage. It deducts margin already in use and risk from existing manual Binance positions.
 - The user must enter a fresh USDT/INR conversion and current Binance open margin / aggregate stop risk. The preview does not connect to the account, place or manage live orders, or use the $350,000 paper wallet. The 0.40%-to-0.70% profit-lock logic and 15-minute hard exit apply to paper positions only; live trades remain manual.
 - Quantity is a raw estimate; always round down to the contract's Binance step size and verify current filters, mark price, available balance, liquidation and funding before manually placing an order.
 
-## Forward paper validation
+## Live order-flow and liquidity intelligence (2.9.18)\n\n- A separate Binance USD-M `/public/stream` connection tracks aggregate trades and 100ms diff-depth for up to 12 shortlisted contracts. It is separate from the `/market/stream` ticker/mark-price connection.\n- The local L2 book is built from a REST depth snapshot plus buffered diff events. The initial update must bridge `lastUpdateId`; each subsequent event must satisfy Binance `pu == previous u`. A sequence gap invalidates the book and triggers resynchronization. Zero quantity removes a level. Unsynchronized or stale books produce no flow metrics.\n- Rolling 30-second metrics include top-10 notional depth imbalance, best-level order-flow imbalance, aggressive taker buy/sell pressure from `aggTrade`, microprice bias and potential absorption where aggressive pressure fails to move the midpoint. Absorption is a heuristic, not proof of spoofing or a guaranteed reversal.\n- Fresh order-flow metrics influence candidate ranking only. Missing, stale or unsynchronized flow is neutral and does not suppress a valid base technical setup. These live metrics have no historical L2 replay proof yet; the app accumulates them only while the feed is running.\n- Fee assumption for this strategy epoch is 0.075% round trip (0.0375% per side), plus configured spread/slippage estimates. Exchange commission tiers and realised fills can differ.\n\n## Forward paper validation
 
 - Open and closed paper records retain their entry-time funding schedule, settlement timestamps and funding cashflows. Realised/unrealised P&L includes entry/exit fees, estimated slippage and reconciled Binance funding settlements.
-- Validation metrics use a dedicated 2.9.17 parallel-1m/net-floor/15m-exit strategy epoch; all pre-2.9.17 outcomes are excluded from this strategy's evidence.
+- Validation metrics use a dedicated 2.9.18 order-flow/net-floor/15m-exit strategy epoch; all pre-2.9.18 outcomes are excluded from this strategy's evidence.
 - The Markets screen shows a scan funnel from eligible contracts and 1m/5m bars analysed through raw plans, deduplicated setups, live executable setups and published signals. Exact rejection reasons are persisted for both manual and background Auto Paper scans. The portfolio shows separate 1m/5m performance, LONG/SHORT results, ETA versus actual holding time, mean ETA error, drawdown, open P&L and strategy-only net account P&L.
-- The paper evidence floor requires at least 100 closed trades in each of four cells (1m LONG, 1m SHORT, 5m LONG, 5m SHORT; at least 400 total), positive net expectancy in every cell, and a 95% Wilson lower bound above 50% in every cell. The 2.9.17 validation epoch is separate from 2.9.13/2.9.14/2.9.15/2.9.16 results. It also requires positive net expectancy, profit factor ≥1.10 in each horizon, overall profit factor ≥1.20, closed-trade drawdown ≤5%, positive strategy-only account P&L, and fully reconciled funding. The Wilson calculation assumes independent outcomes; clustered trades can overstate certainty. A pass is not live-trading approval.
+- The paper evidence floor requires at least 100 closed trades in each of four cells (1m LONG, 1m SHORT, 5m LONG, 5m SHORT; at least 400 total), positive net expectancy in every cell, and a 95% Wilson lower bound above 50% in every cell. The 2.9.18 validation epoch is separate from 2.9.17 and 2.9.13/2.9.14/2.9.15/2.9.16 results. It also requires positive net expectancy, profit factor ≥1.10 in each horizon, overall profit factor ≥1.20, closed-trade drawdown ≤5%, positive strategy-only account P&L, and fully reconciled funding. The Wilson calculation assumes independent outcomes; clustered trades can overstate certainty. A pass is not live-trading approval.
 - Drawdown uses closed trades only; current total account P&L includes open P&L at the latest mark but is not an intratrade peak-to-trough drawdown series. USDT values are displayed using a 1:1 USD estimate.
 - These metrics are evidence for review, not an automatic real-trading approval.
 
