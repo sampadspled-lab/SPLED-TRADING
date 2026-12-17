@@ -20,6 +20,7 @@ import requests
 
 BASE = "https://data.binance.vision/data/futures/um"
 INTERVAL_MS = 180_000
+ONE_MINUTE_MS = 60_000
 SPREAD_PROXY_PCT = 0.05  # no historical bid/ask snapshots in the public archives
 CANDIDATE_SYMBOLS = [
     "BTCUSDT", "ETHUSDT", "SOLUSDT", "BNBUSDT", "XRPUSDT", "DOGEUSDT",
@@ -108,14 +109,14 @@ def parse_kline_rows(rows: list[list[str]] | None, start_ms: int, end_ms: int) -
     return result
 
 
-def fetch_kline_archive(dataset: str, symbol: str, start_ms: int, end_ms: int) -> dict[int, list[str]]:
+def fetch_kline_archive(dataset: str, symbol: str, start_ms: int, end_ms: int, interval: str = "3m") -> dict[int, list[str]]:
     start_date = datetime.fromtimestamp(start_ms / 1000, timezone.utc).date()
     end_date = datetime.fromtimestamp(end_ms / 1000, timezone.utc).date()
     result: dict[int, list[str]] = {}
     for month in month_starts(start_date, end_date):
         month_end = date(month.year + (month.month == 12), 1 if month.month == 12 else month.month + 1, 1) - timedelta(days=1)
-        monthly_name = f"{symbol}-3m-{month:%Y-%m}.zip"
-        monthly_url = f"{BASE}/monthly/{dataset}/{symbol}/3m/{monthly_name}"
+        monthly_name = f"{symbol}-{interval}-{month:%Y-%m}.zip"
+        monthly_url = f"{BASE}/monthly/{dataset}/{symbol}/{interval}/{monthly_name}"
         monthly_rows = zip_rows(monthly_url)
         if monthly_rows is not None:
             result.update(parse_kline_rows(monthly_rows, start_ms, end_ms))
@@ -125,8 +126,8 @@ def fetch_kline_archive(dataset: str, symbol: str, start_ms: int, end_ms: int) -
         day = max(month, start_date)
         last_day = min(month_end, end_date)
         while day <= last_day:
-            daily_name = f"{symbol}-3m-{day:%Y-%m-%d}.zip"
-            daily_url = f"{BASE}/daily/{dataset}/{symbol}/3m/{daily_name}"
+            daily_name = f"{symbol}-{interval}-{day:%Y-%m-%d}.zip"
+            daily_url = f"{BASE}/daily/{dataset}/{symbol}/{interval}/{daily_name}"
             result.update(parse_kline_rows(zip_rows(daily_url), start_ms, end_ms))
             day += timedelta(days=1)
     return result
@@ -271,6 +272,37 @@ def main() -> None:
                     m[1], m[2], m[3], m[4], f"{SPREAD_PROXY_PCT:.8f}",
                 ])
 
+    # A separate 1m trade-kline archive supports the live engine's independent
+    # short-horizon continuation check. The last 1m close is aligned to the final
+    # completed 3m candle; no forming 1m bar is used by the replay.
+    one_minute_end_ms = end_ms + INTERVAL_MS - ONE_MINUTE_MS
+    expected_one_minute_rows = (one_minute_end_ms - start_ms) // ONE_MINUTE_MS + 1
+    one_minute_path = out_dir / "spled_2_9_16_one_minute.csv.gz"
+
+    def fetch_one_minute(symbol: str) -> tuple[str, dict[int, list[str]]]:
+        minute_rows = fetch_kline_archive("klines", symbol, start_ms, one_minute_end_ms, "1m")
+        coverage = len(minute_rows) / max(expected_one_minute_rows, 1)
+        if coverage < 0.98:
+            raise ValueError(f"{symbol}: 1m archive coverage only {coverage:.2%}")
+        return symbol, minute_rows
+
+    one_minute_coverage: dict[str, float] = {}
+    one_minute_count = 0
+    with gzip.open(one_minute_path, "wt", newline="", encoding="utf-8") as gz:
+        writer = csv.writer(gz)
+        writer.writerow(["symbol", "openTime", "open", "high", "low", "close", "volume", "takerBuyVolume"])
+        with ThreadPoolExecutor(max_workers=6) as pool:
+            minute_futures = {pool.submit(fetch_one_minute, item["symbol"]): item["symbol"] for item in selected}
+            for future in as_completed(minute_futures):
+                symbol = minute_futures[future]
+                _, minute_rows = future.result()
+                one_minute_coverage[symbol] = len(minute_rows) / max(expected_one_minute_rows, 1)
+                for t in sorted(minute_rows):
+                    row = minute_rows[t]
+                    taker_buy = float(row[9]) if len(row) > 9 else 0.0
+                    writer.writerow([symbol, t, row[1], row[2], row[3], row[4], row[5], taker_buy])
+                    one_minute_count += 1
+
     funding_count = 0
     with gzip.open(funding_path, "wt", newline="", encoding="utf-8") as gz:
         writer = csv.writer(gz)
@@ -289,10 +321,10 @@ def main() -> None:
                 funding_count += 1
 
     metadata = {
-        "strategy_version": "2.9.15",
-        "source_commit": "ff5032c5a13015e9c031c9ce95acd48d5fb4a8b6",
+        "strategy_version": "2.9.16",
+        "source_commit": "checked-out 2.9.16 replay branch; exact SHA is recorded by the replay test",
         "data_source": "Binance public data archive at data.binance.vision; official USD-M trade klines, mark-price klines and funding-rate ZIP files",
-        "interval": "3m",
+        "interval": "3m with aligned completed 1m execution-confirmation candles",
         "start_utc": datetime.fromtimestamp(common_list[0] / 1000, timezone.utc).isoformat(),
         "end_utc": datetime.fromtimestamp((common_list[-1] + INTERVAL_MS - 1) / 1000, timezone.utc).isoformat(),
         "lookback_days": args.lookback_days,
@@ -304,6 +336,10 @@ def main() -> None:
         "common_time_coverage": common_coverage,
         "market_rows": len(selected) * len(common_list),
         "funding_rows": funding_count,
+        "one_minute_rows": one_minute_count,
+        "one_minute_file": str(one_minute_path),
+        "one_minute_rows": one_minute_count,
+        "one_minute_coverage_by_symbol": one_minute_coverage,
         "funding_missing_months": {x["symbol"]: x["missing_funding_months"] for x in selected if x["missing_funding_months"]},
         "spread_assumption_pct": SPREAD_PROXY_PCT,
         "spread_note": "Uniform 0.05% spread proxy held constant because historic bookTicker snapshots are not included in these kline archives; not actual historical bid/ask.",
@@ -313,6 +349,7 @@ def main() -> None:
             "This archive-based universe is not a perfect reconstruction of the app's live 24h ticker selection.",
             "Historical order-book bid/ask data is unavailable in this archive; spread is a fixed proxy.",
             "Soft BTC/15m/1h/OI/order-book re-ranking is not reconstructed.",
+            "1m trade candles are replayed for immediate direction confirmation; historical order-book and tick-by-tick fill sequencing remain unavailable.",
             "Current symbol list and ranking introduce survivorship/look-ahead selection bias.",
         ],
         "failed_candidates": failures,
