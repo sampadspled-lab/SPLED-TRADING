@@ -828,7 +828,7 @@ private object BinancePublic {
                 (btcRegime == "BEAR" && signal.side == "SHORT")
             val adjustedScore = (signal.score + (if (btcTailwind) 2.0 else 0.0) -
                 (if (btcHeadwind) 3.0 else 0.0)).coerceIn(0.0, 98.0)
-            val preliminaryNetRisk = signal.targetNetPct / (signal.stopPct + 0.15).coerceAtLeast(0.05)
+            val preliminaryNetRisk = signal.targetNetPct / (signal.stopPct + (NetProfitPolicy.estimatedRoundTripCostPct(signal.spreadPct) ?: NetProfitPolicy.ROUND_TRIP_FEE_PCT)).coerceAtLeast(0.05)
             signals.add(signal.copy(
                 score = adjustedScore,
                 rankingScore = OpportunityRankingPolicy.rankScore(
@@ -902,7 +902,7 @@ private object BinancePublic {
         val enrichedBySymbol = contextCandidates.zip(contextSignals).associate { it.first.symbol to it.second }
         val candidates = preliminaryCandidates.map { signal ->
             val enriched = enrichedBySymbol[signal.symbol] ?: signal
-            val preliminaryNetRisk = enriched.targetNetPct / (enriched.stopPct + 0.15).coerceAtLeast(0.05)
+            val preliminaryNetRisk = enriched.targetNetPct / (enriched.stopPct + (NetProfitPolicy.estimatedRoundTripCostPct(enriched.spreadPct) ?: NetProfitPolicy.ROUND_TRIP_FEE_PCT)).coerceAtLeast(0.05)
             enriched.copy(rankingScore = OpportunityRankingPolicy.rankScore(
                 enriched.score, preliminaryNetRisk, enriched.targetNetPct,
                 enriched.spreadPct, enriched.estimatedMinutesToTarget
@@ -1149,7 +1149,7 @@ private object BinancePublic {
             speedLabel = plan.speedLabel,
             rankingScore = OpportunityRankingPolicy.rankScore(
                 plan.score,
-                plan.expectedNetPct / (plan.stopPct + 0.15).coerceAtLeast(0.05),
+                plan.expectedNetPct / (plan.stopPct + (NetProfitPolicy.estimatedRoundTripCostPct(plan.spreadPct) ?: NetProfitPolicy.ROUND_TRIP_FEE_PCT)).coerceAtLeast(0.05),
                 plan.expectedNetPct, plan.spreadPct, plan.estimatedMinutesToTarget
             )
         )
@@ -2027,7 +2027,7 @@ private fun SpledApp(engine: PaperEngine) {
                     Spacer(Modifier.width(11.dp))
                     Column(Modifier.weight(1f)) {
                         Text("SPLED TRADING", fontSize = 19.sp, fontWeight = FontWeight.Black, color = Color.White)
-                        Text("USDⓈ-M FUTURES INTELLIGENCE · by Sampad · v2.9.17", fontSize = 9.sp, color = Gold)
+                        Text("USDⓈ-M FUTURES INTELLIGENCE · by Sampad · v2.9.18", fontSize = 9.sp, color = Gold)
                     }
                     Column(horizontalAlignment = Alignment.End) {
                         Text(if (running && feedLive) "● PAPER LIVE" else if (running) "● FEED WAIT" else "● PAUSED", color = if (running && feedLive) Green else Muted, fontSize = 10.sp, fontWeight = FontWeight.Bold)
@@ -2133,7 +2133,7 @@ private fun SpledApp(engine: PaperEngine) {
                                             MetricCard("Closed-trade DD", validation.closedTradeDrawdownPct?.let { "%.2f%%".format(it) } ?: "—", Modifier.weight(1f))
                                         }
                                         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                            MetricCard("2.9.17 net P&L", usd(netAccountPnl), Modifier.weight(1f), netAccountPnl >= 0.0)
+                                            MetricCard("2.9.18 net P&L", usd(netAccountPnl), Modifier.weight(1f), netAccountPnl >= 0.0)
                                             MetricCard("Open positions", "${engine.positions.size}/$MAX_OPEN_POSITIONS", Modifier.weight(1f))
                                         }
                                         Text("LONG ${validation.long.trades}/30 · ${validation.long.winRatePct?.let { "%.1f%%".format(it) } ?: "n/a"} wins    SHORT ${validation.short.trades}/30 · ${validation.short.winRatePct?.let { "%.1f%%".format(it) } ?: "n/a"} wins", color = Muted, fontSize = 10.sp)
@@ -2261,7 +2261,7 @@ private fun SpledApp(engine: PaperEngine) {
                                                 Text("Top verified setup · ${candidate.symbol} · ${candidate.side}", color = Green, fontWeight = FontWeight.Bold, fontSize = 11.sp)
                                                 Text("Est. quantity ${"%.6f".format(size.quantityBase)} · Notional ${"%.2f".format(size.notionalUsdt)} USDT", color = Color.White, fontSize = 11.sp)
                                                 Text("Required margin ₹${"%.0f".format(size.marginRequiredInr)} · Stop-risk ₹${"%.0f".format(size.estimatedStopRiskInr)} · Remaining aggregate risk ₹${"%.0f".format(size.remainingAggregateRiskInr)}", color = Muted, fontSize = 10.sp)
-                                                Text("Uses 0.075% fee each side and estimated stop-exit slippage. Round quantity DOWN to Binance symbol step size. Funding, sudden gaps and liquidation are not guaranteed by this estimate; check Binance's current contract filters before manual order entry.", color = Color(0xFFFFD58A), fontSize = 9.sp)
+                                                Text("Uses 0.0375% fee each side (0.075% round trip) and estimated stop-exit slippage. Round quantity DOWN to Binance symbol step size. Funding, sudden gaps and liquidation are not guaranteed by this estimate; check Binance's current contract filters before manual order entry.", color = Color(0xFFFFD58A), fontSize = 9.sp)
                                             }
                                         }
                                     }
