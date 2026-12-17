@@ -659,9 +659,9 @@ private object BinancePublic {
                 directionIntact
             if (!basicAccepted) {
                 val rejection = when {
-                    !directionIntact -> "Wrong-way live quote reversal"
-                    premium != null && !premiumFresh -> "Stale Futures mark data"
                     bookQuote == null || !bookQuote.isFresh(now) -> "Missing or stale executable bid/ask"
+                    premium != null && !premiumFresh -> "Stale Futures mark data"
+                    !directionIntact -> "Wrong-way live quote reversal"
                     else -> "Signal aged, price drifted, or target already passed"
                 }
                 rejectionReasons[rejection] = (rejectionReasons[rejection] ?: 0) + 1
