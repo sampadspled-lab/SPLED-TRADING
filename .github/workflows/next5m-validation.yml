@@ -6,6 +6,7 @@ on:
     branches:
       - upgrade/run-47839754978-next5m
       - upgrade/2.9.10-time-and-freshness-audit
+      - fix/2.9.16-risk-reward-15m-exit
       - audit/2.9.15-historical-backtest
     paths:
       - 'app/**'
@@ -54,8 +55,8 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          grep -Fq 'versionCode = 33' app/build.gradle.kts
-          grep -Fq 'versionName = "2.9.15"' app/build.gradle.kts
+          grep -Fq 'versionCode = 34' app/build.gradle.kts
+          grep -Fq 'versionName = "2.9.16"' app/build.gradle.kts
           test -s app/src/main/java/com/spledtrading/app/MainActivity.kt
           test -s app/src/main/java/com/spledtrading/app/ShortTermMovementIntelligence.kt
           test -s app/src/main/java/com/spledtrading/app/NetProfitPolicy.kt
@@ -92,9 +93,12 @@ jobs:
           if grep -q 'SignalDisplayFreshnessPolicy.isActionable' app/src/main/java/com/spledtrading/app/MainActivity.kt; then
             echo 'Live ticker is not allowed to mutate the manual signal snapshot'; exit 1
           fi
-          if grep -Eq 'PositionHoldPolicy|MAX_HOLD_MS|Maximum 15-minute holding time reached' app/src/main/java/com/spledtrading/app/MainActivity.kt; then
-            echo 'Time-based paper position expiry is forbidden'; exit 1
-          fi
+          test -s app/src/main/java/com/spledtrading/app/PaperExitPolicy.kt
+          test -s app/src/test/java/com/spledtrading/app/PaperExitPolicyTest.kt
+          grep -q 'MAX_HOLDING_TIME_MS = 15L \* 60L \* 1_000L' app/src/main/java/com/spledtrading/app/PaperExitPolicy.kt
+          grep -q 'updated.openedAt, System.currentTimeMillis()' app/src/main/java/com/spledtrading/app/MainActivity.kt
+          grep -q 'MIN_NET_REWARD_RISK = 1.0' app/src/main/java/com/spledtrading/app/ShortTermMovementIntelligence.kt
+          grep -q 'netRewardRisk + 1e-9 < MIN_NET_REWARD_RISK' app/src/main/java/com/spledtrading/app/ShortTermMovementIntelligence.kt
           grep -q 'refreshUsdtInrRateIfNeeded' app/src/main/java/com/spledtrading/app/MainActivity.kt
           grep -Fq 'MAX_DEEP_ANALYSIS_SYMBOLS = 600' app/src/main/java/com/spledtrading/app/MainActivity.kt
           grep -q 'ACTION_MONITOR' app/src/main/java/com/spledtrading/app/MainActivity.kt
