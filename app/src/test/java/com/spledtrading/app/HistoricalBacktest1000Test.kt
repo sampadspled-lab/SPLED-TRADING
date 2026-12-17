@@ -25,8 +25,9 @@ class HistoricalBacktest1000Test {
         val contextFeatures: Map<String, Double> = emptyMap()
     )
     private data class Signal(
-        val sym: String, val side: String, val score: Double, val entry: Double, val stop: Double,
-        val grossTarget: Double, val netTarget: Double, val spread: Double, val entryIndex: Int, val entryTime: Long,
+        val sym: String, val side: String, val score: Double, val baseScore: Double,
+        val entry: Double, val stop: Double, val grossTarget: Double, val netTarget: Double,
+        val spread: Double, val entryIndex: Int, val entryTime: Long,
         val features: Map<String, Double>
     )
     private data class Position(
@@ -249,7 +250,7 @@ class HistoricalBacktest1000Test {
                 val eta = c.targetEtaMinutes ?: continue
                 val rankedScore = (p.score + c.contextScoreAdjustment).coerceIn(0.0, 98.0)
                 verified += Signal(
-                    c.sym, p.side, rankedScore, entry, p.stop, p.targetGrossPct,
+                    c.sym, p.side, rankedScore, p.score, entry, p.stop, p.targetGrossPct,
                     netTarget, p.spreadPct, i + 1, next.t,
                     entryFeatures(p, minute, eta, c.contextScoreAdjustment, c.contextFeatures)
                 )
@@ -264,7 +265,9 @@ class HistoricalBacktest1000Test {
                     break
                 }
                 val key = SignalFreshnessPolicy.signalKey(s.sym, s.entryTime - 1L) ?: continue
-                if (key in processed || s.score < 60.0 || s.sym in used) {
+                // Production PaperEngine.enter() gates the original 3m baseScore,
+                // while the context-adjusted score is used only to rank candidates.
+                if (key in processed || s.baseScore < 60.0 || s.sym in used) {
                     rejectScore++
                     continue
                 }
@@ -432,6 +435,7 @@ class HistoricalBacktest1000Test {
         contextFeatures: Map<String, Double>
     ): Map<String, Double> = linkedMapOf(
         "score" to plan.score,
+        "advanced_ranked_score" to (plan.score + contextScoreAdjustment).coerceIn(0.0, 98.0),
         "directional_votes" to plan.directionalVotes.toDouble(),
         "atr3m_pct" to plan.atrPct,
         "rsi7" to plan.rsi7,
