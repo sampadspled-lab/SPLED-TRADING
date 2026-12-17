@@ -50,11 +50,10 @@ class HistoricalBacktest1000Test {
     private companion object {
         const val STEP = 180_000L
         const val WANTED = 1_000
+        // Five concurrent slots mirror PaperEngine capacity; this is not a monetary risk cap.
         const val MAX_OPEN = 5
         const val MAX_ADVANCED_CONTEXT_CANDIDATES = 40
         const val NOTIONAL = 50_000.0
-        const val ONE_RISK = 1_750.0
-        const val ALL_RISK = 7_000.0
         const val MIN_03 = 0.30
         const val MAX_HOLD_MS = 15L * 60L * 1_000L
         val FEATURE_KEYS = listOf(
@@ -107,7 +106,6 @@ class HistoricalBacktest1000Test {
         var rejectBeyondShortlist = 0
         var rejectCost = 0
         var rejectStructure = 0
-        var rejectRisk = 0
         var rejectScore = 0
         var slotFull = 0
 
@@ -276,18 +274,10 @@ class HistoricalBacktest1000Test {
                 val target = NetProfitPolicy.marketPriceForNetTarget(
                     s.side, s.entry, s.netTarget, NetProfitPolicy.FEE_PER_SIDE_RATE, slip
                 ) ?: continue
-                val q = NOTIONAL / s.entry
-                val stopFill = if (s.side == "LONG") s.stop * (1.0 - slip) else s.stop * (1.0 + slip)
-                val loss = if (s.side == "LONG") s.entry - stopFill else stopFill - s.entry
-                if (!loss.isFinite() || loss <= 0.0) continue
-                val stopFee = stopFill * q * NetProfitPolicy.FEE_PER_SIDE_RATE
-                val risk = loss * q + NOTIONAL * NetProfitPolicy.FEE_PER_SIDE_RATE + stopFee
-                if (!risk.isFinite() || risk > ONE_RISK ||
-                    positions.sumOf { riskFor(it) } + risk > ALL_RISK
-                ) {
-                    rejectRisk++
-                    continue
-                }
+                // No fixed INR risk ceiling in this historical replay. The technical
+                // stop above comes directly from ShortTermMovementIntelligence and is
+                // still validated for direction, volatility geometry and net reward/risk.
+                // NOTIONAL below is only the common P&L reporting basis, not a loss cap.
                 val fundList = market.getValue(s.sym).funds
                 positions += Position(
                     s.sym, s.side, s.score, s.entry, s.stop, target, s.grossTarget,
@@ -359,6 +349,12 @@ class HistoricalBacktest1000Test {
           "source_commit":"${System.getenv("GITHUB_SHA") ?: "not-set"}",
           "target_entries":$WANTED,
           "maximum_holding_time_minutes":15,
+          "money_risk_limits_enabled":false,
+          "stop_loss_source":"ShortTermMovementIntelligence structural four-bar swing level with ATR buffer; technical stop retained without fixed INR risk ceiling",
+          "reporting_notional_inr_per_trade":$NOTIONAL,
+          "reporting_notional_note":"Fixed notional converts percentage return into comparable INR P&L; it does not cap stop-loss distance or monetary risk.",
+          "simultaneous_position_slots":$MAX_OPEN,
+          "slot_limit_note":"Five concurrent slots mirror production PaperEngine capacity; this is not a per-trade or aggregate monetary risk limit.",
           "time_exit_count":$timeExits,
           "entries_opened":$entries,
           "closed_trades":$closedCount,
@@ -396,7 +392,6 @@ class HistoricalBacktest1000Test {
           "median_max_adverse_excursion_pct":$medianMae,
           "rejected_net_cost_floor":$rejectCost,
           "rejected_structural":$rejectStructure,
-          "rejected_risk":$rejectRisk,
           "rejected_score_or_duplicate":$rejectScore,
           "full_five_slot_skips":$slotFull,
           "period_start_utc":"$periodStart",
@@ -563,14 +558,6 @@ class HistoricalBacktest1000Test {
             p.fundingPnl += (if (p.side == "LONG") -1.0 else 1.0) * notional * f.rate
             p.fundingCount++
         }
-    }
-
-    private fun riskFor(p: Position): Double {
-        val stopFill = if (p.side == "LONG") p.stop * (1.0 - p.slip) else p.stop * (1.0 + p.slip)
-        val loss = if (p.side == "LONG") p.entry - stopFill else stopFill - p.entry
-        val q = NOTIONAL / p.entry
-        return loss * q + NOTIONAL * NetProfitPolicy.FEE_PER_SIDE_RATE +
-            stopFill * q * NetProfitPolicy.FEE_PER_SIDE_RATE
     }
 
     private fun lowerBound(list: List<Fund>, time: Long): Int {
