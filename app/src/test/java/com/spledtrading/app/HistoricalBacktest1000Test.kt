@@ -228,7 +228,7 @@ class HistoricalBacktest1000Test {
         val symbolsJson = symbols.joinToString(",") { "\"$it\"" }
         val summary = """
         {
-          "strategy_version":"2.9.15",
+          "strategy_version":"2.9.16",
           "source_commit":"ff5032c5a13015e9c031c9ce95acd48d5fb4a8b6",
           "target_entries":$WANTED,
           "maximum_holding_time_minutes":15,
@@ -239,6 +239,7 @@ class HistoricalBacktest1000Test {
           "unresolved_with_0_30_gross_touch":$unresolved03,
           "target_hits":$targetHits,
           "stop_first_misses":$stopFirst,
+          "time_exits_15m":$timeExits,
           "target_hit_rate_among_closed_pct":$targetRate,
           "gross_0_30_touch_among_closed":$gross03Hits,
           "gross_0_30_touch_rate_among_closed_pct":$gross03Rate,
