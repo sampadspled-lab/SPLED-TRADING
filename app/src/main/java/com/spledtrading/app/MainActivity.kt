@@ -107,6 +107,8 @@ data class Signal(
     val stop: Double,
     val stopPct: Double,
     val targetGrossPct: Double,
+    /** Estimated gross movement capacity used only to rank faster target opportunities. */
+    val expectedGrossMovePct: Double = targetGrossPct,
     val reason: String,
     val sourceCandleCloseTimeMs: Long = 0L,
     val markPrice: Double = entry,
@@ -187,7 +189,7 @@ private object BinancePublic {
         val rate = runCatching {
             val request = Request.Builder()
                 .url("https://open.er-api.com/v6/latest/USD")
-                .header("User-Agent", "SPLED-TRADING-Paper/2.9.12")
+                .header("User-Agent", "SPLED-TRADING-Paper/2.9.13")
                 .get().build()
             restClient.newCall(request).execute().use { response ->
                 if (!response.isSuccessful) return@use null
@@ -577,7 +579,7 @@ private object BinancePublic {
         // bounded shortlist. All of these are soft ranking inputs; unavailable data keeps
         // the original 3m candidate intact, so the added intelligence cannot create a
         // new hard gate or hide valid opportunities.
-        val preliminaryCandidates = signals.sortedByDescending { it.score }
+        val preliminaryCandidates = FastTargetPriorityPolicy.rank(signals)
         val contextCandidates = preliminaryCandidates.take(MAX_ADVANCED_CONTEXT_SYMBOLS)
         val contextSignals = coroutineScope {
             val gate = Semaphore(permits = MAX_CONCURRENT_ADVANCED_CONTEXT)
@@ -615,8 +617,9 @@ private object BinancePublic {
             }.awaitAll()
         }
         val enrichedBySymbol = contextCandidates.zip(contextSignals).associate { it.first.symbol to it.second }
-        val candidates = preliminaryCandidates.map { enrichedBySymbol[it.symbol] ?: it }
-            .sortedByDescending { it.score }
+        val candidates = FastTargetPriorityPolicy.rank(
+            preliminaryCandidates.map { enrichedBySymbol[it.symbol] ?: it }
+        )
         // Verify every preliminary candidate; the old top-20 cap hid lower-ranked valid setups.
         val livePrices = if (candidates.isEmpty()) emptyMap() else
             runCatching { fetchPrices(candidates.map { it.symbol }) }.getOrDefault(emptyMap())
@@ -763,6 +766,7 @@ private object BinancePublic {
             stop = plan.stop,
             stopPct = plan.stopPct,
             targetGrossPct = plan.targetGrossPct,
+            expectedGrossMovePct = plan.expectedGrossMovePct,
             reason = plan.reason,
             sourceCandleCloseTimeMs = closeTime,
             spreadPct = plan.spreadPct,
@@ -971,16 +975,11 @@ private class PaperEngine(context: Context) {
         for (p in positions) {
             val peak = if (p.side == "LONG") max(p.peakPrice, p.lastPrice) else min(p.peakPrice, p.lastPrice)
             val targetHit = if (p.side == "LONG") p.lastPrice >= p.target else p.lastPrice <= p.target
-            val stopHit = if (p.side == "LONG") p.lastPrice <= p.stop else p.lastPrice >= p.stop
             val updated = p.copy(peakPrice = peak, targetReached = p.targetReached || targetHit)
             val netNow = mark(updated)
-            val maxHoldReached = PositionHoldPolicy.isExpired(updated.openedAt, System.currentTimeMillis())
-            val reason = when {
-                stopHit -> "Protective structural stop · invalidation"
-                targetHit && netNow > 0.0 -> "Net take-profit target reached"
-                maxHoldReached -> "Maximum 15-minute holding time reached"
-                else -> null
-            }
+            val reason = PaperExitPolicy.closeReason(
+                updated.side, updated.lastPrice, updated.stop, updated.target, netNow
+            )
             if (reason != null) {
                 val exit = if (updated.side == "LONG") updated.lastPrice * (1.0 - updated.slipRate)
                     else updated.lastPrice * (1.0 + updated.slipRate)
@@ -1437,7 +1436,7 @@ private fun SpledApp(engine: PaperEngine) {
                     Spacer(Modifier.width(11.dp))
                     Column(Modifier.weight(1f)) {
                         Text("SPLED TRADING", fontSize = 19.sp, fontWeight = FontWeight.Black, color = Color.White)
-                        Text("USDⓈ-M FUTURES INTELLIGENCE · by Sampad · v2.9.12", fontSize = 9.sp, color = Gold)
+                        Text("USDⓈ-M FUTURES INTELLIGENCE · by Sampad · v2.9.13", fontSize = 9.sp, color = Gold)
                     }
                     Column(horizontalAlignment = Alignment.End) {
                         val liveFeedActive = livePrices.isNotEmpty() && livePriceUpdatedAt.values.any {
@@ -1583,7 +1582,7 @@ private fun SpledApp(engine: PaperEngine) {
                                 } }
                                 item { PremiumCard("RISK CONTROLS", "USDⓈ-M perpetual paper simulation · mark-price valuation · no live orders") {
                                     Text("Maximum positions: $MAX_OPEN_POSITIONS · ₹50,000 notional cap per position · max 5x leverage", color = Muted, fontSize = 11.sp)
-                                    Text("Protective stop uses Futures mark price · maximum hold 15 minutes · max 5x leverage · 0.5% per-trade risk ceiling · 2% aggregate open-risk ceiling. Funding settlements are deducted/credited in paper P&L.", color = Muted, fontSize = 10.sp)
+                                    Text("Paper positions have no time-based auto-close: they stay open until structural stop, net take-profit or manual close. Mark price, max 5x leverage, risk ceilings and funding accounting remain active.", color = Muted, fontSize = 10.sp)
                                     Text("Manual sizing profile: ₹12,000 capital · 5x max leverage · ₹150 default risk per slot · ₹250 hard per-trade cap · ₹750 aggregate open-risk cap.", color = Muted, fontSize = 10.sp)
                                     Text("Up to five manual slots reserve ₹2,400 margin each. Signal cards show estimated rounded quantity after fees, spread and stop slippage; check current open risk before every trade.", color = Muted, fontSize = 9.sp)
                                     Text("USDT/INR reference is refreshed daily; approximate conversion only. Rates by ExchangeRate-API.", color = Muted, fontSize = 9.sp)

@@ -1,4 +1,4 @@
-# SPLED TRADING 2.9.12 — USDⓈ-M Futures
+# SPLED TRADING 2.9.13 — USDⓈ-M Futures
 
 Upgrade base: verified SPLED TRADING 2.9.10 source branch; this release increments the Android version code for safe in-place installation.
 
@@ -28,6 +28,7 @@ Android technical market-analysis and paper-trading app for Binance USDⓈ-M USD
 - Each accepted signal shows one fixed executable entry using the appropriate bid/ask plus residual slippage. Paper positions use that same entry.
 - Target adapts to movement capacity and nearby opposing structure, within 0.40%–0.70% gross.
 - Structural invalidation determines the stop.
+- There is no clock-based exit for an open paper position: the position remains open until its stop, take-profit or manual close.
 - Complete round-trip fee is 0.075%; estimated execution slippage and spread are accounted separately.
 
 ## Forward paper validation
@@ -44,7 +45,7 @@ Android technical market-analysis and paper-trading app for Binance USDⓈ-M USD
 - Real-money confidence still requires cost-aware out-of-sample walk-forward replay and forward paper results across multiple market regimes, including separate LONG/SHORT performance.
 - Until that evidence exists, treat this as an analysis and paper-trading system, not a real-trade-ready approval.
 
-## 2.9.12 release hardening (based on 2.9.10)
+## 2.9.13 exit and priority correction (based on 2.9.10)
 
 - Paper-account values are denominated in INR: the ₹350,000 starting balance and ₹50,000 per-position notional cap are converted to USDT using a daily cached USD/INR reference rate. A fallback rate is used if the free rate feed is unavailable. Paper sizing applies no more than 5x leverage.
 - Manual execution cards size an indicative quantity from the structural stop, estimated fees, spread/slippage, Binance market-order lot step and the ₹12,000 / 5x manual account profile. The guide reserves ₹2,400 margin per slot, ₹150 default stop risk per slot, ₹250 absolute per-trade ceiling and ₹750 aggregate open-risk ceiling; it never places orders.
@@ -55,9 +56,10 @@ Android technical market-analysis and paper-trading app for Binance USDⓈ-M USD
 - Forward-paper returns now divide INR P&L by INR notional. Legacy history is converted to INR for display but excluded from the new validation epoch; any old virtual open positions are cleared during the one-time unit migration so they cannot be mis-sized under the corrected conversion.
 
 - Scanner synchronises handset time against Binance server time before candle-close, mark-price and quote-freshness comparisons; the offset is rechecked every five minutes.
-- A signal sourced from 3-minute candles expires after nine minutes, preventing a several-candle-old setup from being treated as fresh while retaining a practical full-universe scan window.
-- Paper positions now close at the 15-minute maximum holding limit when neither stop nor target has already closed them.
-- CI artifact names identify the actual 2.9.10 build instead of the inherited 2.9.7 label.
+- A signal sourced from 3-minute candles expires after nine minutes only while it is waiting for entry; this protects against stale entry prices and does not time-close an open position.
+- Paper positions have no maximum holding duration. They remain open until the structural stop, net take-profit or a manual paper close occurs.
+- Fast-target priority ranks valid candidates by target distance relative to estimated gross movement capacity (lower relative effort first); technical score breaks ties. This is a ranking estimate, not a promised target time or win probability.
+- CI artifact names identify the actual release version.
 
 ## Validation
 
