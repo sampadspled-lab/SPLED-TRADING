@@ -6,7 +6,7 @@ package com.spledtrading.app
  * DMI and taker-flow evidence can veto the side they jointly oppose.
  */
 internal object DirectionalSidePolicy {
-    private const val MIN_VOTES = 4
+    private const val MIN_VOTES = 5
     private const val STRONG_ADX = 22.0
     private const val MIN_DI_GAP = 5.0
     private const val STRONG_FLOW_BUY = 0.55
