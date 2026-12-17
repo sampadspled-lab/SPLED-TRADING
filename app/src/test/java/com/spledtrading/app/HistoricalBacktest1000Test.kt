@@ -46,6 +46,10 @@ class HistoricalBacktest1000Test {
     }
 
     @Test fun historicalReplay() {
+        if (System.getProperty("spled.runHistoricalReplay") != "true") {
+            println("Skipping the long 1,000-trade replay in the regular unit-test job.")
+            return
+        }
         val meta = readResource("/spled_2_9_16_dataset_metadata.json")
         val funds = readFunds()
         val minutes = readMinutes()
