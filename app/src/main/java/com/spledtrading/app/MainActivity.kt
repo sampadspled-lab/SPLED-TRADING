@@ -1726,7 +1726,7 @@ private fun SignalPanel(
                         Text("Manual quantity unavailable: invalid stop, missing lot-size filter or non-tradable minimum quantity.", color = Color(0xFFFFD58A), fontSize = 8.sp)
                     }
                     Text(
-                        "Mark ${price(signal.markPrice)} · funding ${"%.4f".format(signal.fundingRate * 100.0)}% · spread ${"%.3f".format(signal.spreadPct)}% · stop distance ${"%.2f".format(signal.stopPct)}%",
+                        "Mark ${price(signal.markPrice)} · funding ${"%.4f".format(signal.fundingRate * 100.0)}% · spread ${"%.3f".format(signal.spreadPct)}% · stop distance ${"%.2f".format(signal.stopPct)}% · max hold 15m",
                         color = Muted, fontSize = 8.sp
                     )
                     Text(
