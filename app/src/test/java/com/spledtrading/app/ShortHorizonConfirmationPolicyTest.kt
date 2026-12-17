@@ -52,6 +52,18 @@ class ShortHorizonConfirmationPolicyTest {
         assertTrue(result.reason.contains("extended") || result.reason.contains("momentum"))
     }
 
+    @Test fun conservativeTargetEtaUsesOnlyAlignedDirectionalMomentum() {
+        val fast = ShortHorizonConfirmationPolicy.estimateMinutesToTarget(0.40, 0.50)
+        val slow = ShortHorizonConfirmationPolicy.estimateMinutesToTarget(0.40, 0.10)
+        assertNotNull(fast)
+        assertEquals(5.7142857, fast!!, 1e-5)
+        assertNotNull(slow)
+        assertTrue(slow!! > ShortHorizonConfirmationPolicy.MAX_ESTIMATED_TARGET_MINUTES)
+        assertNull(ShortHorizonConfirmationPolicy.estimateMinutesToTarget(0.40, -0.10))
+        assertNull(ShortHorizonConfirmationPolicy.estimateMinutesToTarget(0.0, 0.50))
+        assertNull(ShortHorizonConfirmationPolicy.estimateMinutesToTarget(Double.NaN, 0.50))
+    }
+
     @Test fun malformedBarsAndUnknownSideFailClosed() {
         assertFalse(ShortHorizonConfirmationPolicy.assess("BUY", trend(true)).accepted)
         val malformed = trend(true).toMutableList()
