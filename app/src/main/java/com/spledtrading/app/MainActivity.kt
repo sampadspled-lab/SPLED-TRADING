@@ -456,7 +456,8 @@ private object BinancePublic {
         // Contract last price is tracked for the full scanner universe; mark streams are prioritised
         // for the five open positions and one user-selected chart symbol.
         val markStreams = eligible.take(MAX_OPEN_POSITIONS + 1).map { it.lowercase(Locale.US) + "@markPrice@1s" }
-        val streams = (tickerStreams + markStreams).joinToString("/")
+        // Binance's all-market feed is a 1-second largest-order snapshot per symbol, not a complete tape.
+        val streams = (tickerStreams + markStreams + "!forceOrder@arr").joinToString("/")
         if (streams.isBlank()) return null
         val request = Request.Builder().url("wss://fstream.binance.com/market/stream?streams=$streams").build()
         return wsClient.newWebSocket(request, object : WebSocketListener() {
@@ -467,9 +468,28 @@ private object BinancePublic {
                 try {
                     val root = JSONObject(text)
                     val data = root.optJSONObject("data") ?: root
+                    val event = data.optString("e")
+                    if (event == "forceOrder") {
+                        // Current all-market stream can include UM and CM after migration.
+                        // SPLED trades USDⓈ-M only, so ignore explicit CM symbol-type events.
+                        if (data.has("st") && data.optInt("st") != 1) return
+                        val order = data.optJSONObject("o") ?: return
+                        val liquidationSymbol = order.optString("s")
+                        if (liquidationSymbol !in orderFlowSubscribedSymbols) return
+                        val avgPrice = order.optString("ap").toDoubleOrNull()
+                            ?: order.optString("p").toDoubleOrNull() ?: return
+                        val lastFillQty = order.optString("l").toDoubleOrNull() ?: return
+                        val eventTime = order.optLong("T", data.optLong("E", 0L))
+                        orderFlowEngines[liquidationSymbol]?.onLiquidation(
+                            orderSide = order.optString("S"),
+                            averagePrice = avgPrice,
+                            lastFillQuantity = lastFillQty,
+                            eventTimeMs = eventTime
+                        )
+                        return
+                    }
                     val symbol = data.optString("s")
                     if (symbol.isBlank()) return
-                    val event = data.optString("e")
                     if (event == "markPriceUpdate" || (data.has("p") && data.has("r") && data.has("T"))) {
                         val mark = data.optString("p").toDoubleOrNull() ?: return
                         val index = data.optString("i").toDoubleOrNull() ?: return
