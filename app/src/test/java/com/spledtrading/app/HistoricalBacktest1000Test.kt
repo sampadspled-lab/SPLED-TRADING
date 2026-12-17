@@ -844,6 +844,115 @@ class HistoricalBacktest1000Test {
         }
         val ruleJson = if (best == null) "null" else
             """{"feature":"${best.key}","keep":"${if (best.higherIsBetter) "above_or_equal" else "below_or_equal"}","threshold":${fmt(best.threshold)},"training_auc":${fmt(best.auc)}}"""
+        // Search two-feature AND rules using training data only. The holdout is
+        // used once, after the single best training rule has been selected.
+        data class RuleCut(val key: String, val higherIsBetter: Boolean, val threshold: Double)
+        data class PairCandidate(
+            val first: RuleCut, val second: RuleCut, val rows: List<Closed>,
+            val hitRate: Double, val averageNetInr: Double, val profitFactor: Double?,
+            val coverage: Double
+        )
+        fun passesRule(trade: Closed, rule: RuleCut): Boolean {
+            val value = trade.features[rule.key] ?: return false
+            if (!value.isFinite()) return false
+            return if (rule.higherIsBetter) value >= rule.threshold else value <= rule.threshold
+        }
+        fun cutsFor(ranking: FeatureRanking): List<RuleCut> {
+            val values = training.mapNotNull { it.features[ranking.key] }.filter { it.isFinite() }
+            if (values.size < 40) return emptyList()
+            val qs = if (ranking.higherIsBetter) listOf(0.35, 0.50) else listOf(0.65, 0.50)
+            return qs.mapNotNull { q ->
+                quantile(values, q)?.let { RuleCut(ranking.key, ranking.higherIsBetter, it) }
+            }
+        }
+
+        val pairTrainingBaseHit = targetRate(training)
+        val pairTrainingBaseNet = averageNet(training)
+        val pairTrainingBasePf = profitFactor(training)
+        val pairCandidates = mutableListOf<PairCandidate>()
+        val pairFeaturePool = rankings.take(8)
+        for (i in pairFeaturePool.indices) {
+            for (j in i + 1 until pairFeaturePool.size) {
+                for (firstCut in cutsFor(pairFeaturePool[i])) {
+                    for (secondCut in cutsFor(pairFeaturePool[j])) {
+                        val selected = training.filter { passesRule(it, firstCut) && passesRule(it, secondCut) }
+                        val coverage = if (training.isEmpty()) 0.0 else selected.size.toDouble() / training.size
+                        if (selected.size < 30 || coverage < 0.30 || coverage > 0.90) continue
+                        val hitRate = targetRate(selected)
+                        val avgNet = averageNet(selected)
+                        val pf = profitFactor(selected)
+                        val trainLift = hitRate - pairTrainingBaseHit
+                        val improvedPf = pf != null && (pairTrainingBasePf == null || pf > pairTrainingBasePf)
+                        if (trainLift >= 0.05 && avgNet > pairTrainingBaseNet && improvedPf) {
+                            pairCandidates += PairCandidate(
+                                firstCut, secondCut, selected, hitRate, avgNet, pf, coverage
+                            )
+                        }
+                    }
+                }
+            }
+        }
+        // Choose only on calibration metrics; do not rank or tune rules on holdout.
+        val bestPair = pairCandidates.sortedWith(
+            compareByDescending<PairCandidate> { it.averageNetInr - pairTrainingBaseNet }
+                .thenByDescending { it.profitFactor ?: 0.0 }
+                .thenByDescending { it.hitRate }
+        ).firstOrNull()
+        val pairHoldoutRows = if (bestPair == null) emptyList() else holdout.filter {
+            passesRule(it, bestPair.first) && passesRule(it, bestPair.second)
+        }
+        val pairHoldoutCoverage = if (holdout.isEmpty()) 0.0
+            else pairHoldoutRows.size.toDouble() / holdout.size * 100.0
+        val pairHoldoutHitRate = targetRate(pairHoldoutRows)
+        val pairHoldoutLiftPp = (pairHoldoutHitRate - baseTargetRate) * 100.0
+        val pairHoldoutAvgNet = if (bestPair == null) 0.0 else averageNet(pairHoldoutRows)
+        val pairHoldoutPf = if (bestPair == null) null else profitFactor(pairHoldoutRows)
+        val pairAccepted = bestPair != null && holdout.size >= 100 &&
+            pairHoldoutRows.size >= 30 && pairHoldoutCoverage >= 30.0 &&
+            pairHoldoutLiftPp >= 5.0 && pairHoldoutAvgNet > baseAvgNet &&
+            pairHoldoutAvgNet > 0.0 && pairHoldoutPf != null &&
+            pairHoldoutPf >= 1.0 && (basePf == null || pairHoldoutPf > basePf)
+        val pairStatus = when {
+            holdout.size < 100 -> "insufficient_holdout_sample"
+            bestPair == null -> "no_pair_rule_passed_training_guardrails"
+            pairAccepted -> "untouched_holdout_hit_lift_and_positive_expectancy_passed"
+            else -> "training_candidate_failed_holdout_acceptance"
+        }
+        val pairRuleJson = bestPair?.let { candidate ->
+            val firstKeep = if (candidate.first.higherIsBetter) "above_or_equal" else "below_or_equal"
+            val secondKeep = if (candidate.second.higherIsBetter) "above_or_equal" else "below_or_equal"
+            """{"first":{"feature":"${candidate.first.key}","keep":"$firstKeep","threshold":${fmt(candidate.first.threshold)}},"second":{"feature":"${candidate.second.key}","keep":"$secondKeep","threshold":${fmt(candidate.second.threshold)}}}"""
+        } ?: "null"
+        val pairTrainFilteredPf = bestPair?.profitFactor?.let(::fmt) ?: "null"
+        val pairHoldoutFilteredPf = pairHoldoutPf?.let(::fmt) ?: "null"
+        val pairBaselineHoldoutPfJson = basePf?.let(::fmt) ?: "null"
+        val pairAuditJson = """
+        {
+          "status":"$pairStatus",
+          "search_scope":"AND combinations of two features from the top 8 training-only univariate features; thresholds are training quantiles only.",
+          "training_candidate_rules_passing_guardrails":${pairCandidates.size},
+          "training_baseline_target_hit_pct":${fmt(pairTrainingBaseHit * 100.0)},
+          "training_candidate_target_hit_pct":${bestPair?.let { fmt(it.hitRate * 100.0) } ?: "null"},
+          "training_candidate_coverage_pct":${bestPair?.let { fmt(it.coverage * 100.0) } ?: "null"},
+          "training_baseline_average_net_inr_per_trade":${fmt(pairTrainingBaseNet)},
+          "training_candidate_average_net_inr_per_trade":${bestPair?.let { fmt(it.averageNetInr) } ?: "null"},
+          "training_baseline_profit_factor":${pairTrainingBasePf?.let(::fmt) ?: "null"},
+          "training_candidate_profit_factor":$pairTrainFilteredPf,
+          "candidate_rule":$pairRuleJson,
+          "holdout_baseline_target_hit_pct":${fmt(baseTargetRate * 100.0)},
+          "holdout_candidate_target_hit_pct":${if (bestPair == null) "null" else fmt(pairHoldoutHitRate * 100.0)},
+          "holdout_target_hit_lift_percentage_points":${if (bestPair == null) "null" else fmt(pairHoldoutLiftPp)},
+          "holdout_candidate_coverage_pct":${if (bestPair == null) "null" else fmt(pairHoldoutCoverage)},
+          "holdout_baseline_average_net_inr_per_trade":${fmt(baseAvgNet)},
+          "holdout_candidate_average_net_inr_per_trade":${if (bestPair == null) "null" else fmt(pairHoldoutAvgNet)},
+          "holdout_baseline_profit_factor":$pairBaselineHoldoutPfJson,
+          "holdout_candidate_profit_factor":$pairHoldoutFilteredPf,
+          "accepted_for_production_filter":$pairAccepted,
+          "production_filter_enabled":false,
+          "acceptance_gate":"At least 100 holdout trades, 30 retained, 30% coverage, +5pp hit-rate lift, positive average net P&L, PF >= 1.0 and improved versus baseline."
+        }
+        """.trimIndent()
+
         val holdoutPfJson = basePf?.let(::fmt) ?: "null"
         val filteredPfJson = filteredPf?.let(::fmt) ?: "null"
         val outcomesJson = listOf("TARGET", "STOP", "TIMEOUT_15M", "PROFIT_LOCK").joinToString(",") { reason ->
@@ -874,7 +983,8 @@ class HistoricalBacktest1000Test {
           "accepted_for_implementation":${profitableImprovement},
           "implementation_gate":"Require at least 100 holdout trades, at least 30 retained trades, at least 30% coverage, +5 percentage-point target-hit lift, higher average net P&L per trade and higher profit factor.",
           "outcome_counts":[ $outcomesJson ],
-          "top_training_features":[ $rankingsJson ]
+          "top_training_features":[ $rankingsJson ],
+          "pairwise_rule_audit":$pairAuditJson
         }
         """.trimIndent()
     }
