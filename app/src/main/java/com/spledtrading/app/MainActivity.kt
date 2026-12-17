@@ -978,7 +978,8 @@ private class PaperEngine(context: Context) {
             val updated = p.copy(peakPrice = peak, targetReached = p.targetReached || targetHit)
             val netNow = mark(updated)
             val reason = PaperExitPolicy.closeReason(
-                updated.side, updated.lastPrice, updated.stop, updated.target, netNow
+                updated.side, updated.lastPrice, updated.stop, updated.target, netNow,
+                updated.openedAt, System.currentTimeMillis()
             )
             if (reason != null) {
                 val exit = if (updated.side == "LONG") updated.lastPrice * (1.0 - updated.slipRate)
