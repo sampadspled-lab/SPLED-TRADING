@@ -45,13 +45,13 @@ internal object ShortTermMovementIntelligence {
         val macdNow = ema(closes, 8) - ema(closes, 21)
         val macdBefore = ema(closes.dropLast(2), 8) - ema(closes.dropLast(2), 21)
         val momentumPct = (price / closes[closes.lastIndex - 3] - 1.0) * 100.0
-        val momentumThresholdPct = max(0.035, atrPct * 0.15)
 
         val volumeBase = median(candles.dropLast(1).takeLast(20).map { it.volume })
         val relativeVolume = if (volumeBase > 0.0) last.volume / volumeBase else 1.0
         val recentAtr = atr(candles.takeLast(15))
         val atrPct = recentAtr / price * 100.0
         if (!atrPct.isFinite() || atrPct !in 0.015..5.0) return null
+        val momentumThresholdPct = max(0.035, atrPct * 0.15)
 
         val priorBars = candles.dropLast(1).takeLast(6)
         val priorHigh = priorBars.maxOf { it.high }
