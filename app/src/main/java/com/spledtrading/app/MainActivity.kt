@@ -321,6 +321,18 @@ private object BinancePublic {
         })
     }
 
+    /** Single-symbol mark/index/funding refresh used when that position's mark stream stalls. */
+    suspend fun fetchPremiumIndex(symbol: String): FuturesPremium? = withContext(Dispatchers.IO) {
+        require(symbol.matches(Regex("^[A-Z0-9_]+$"))) { "Invalid symbol" }
+        val row = JSONObject(get("/fapi/v1/premiumIndex?symbol=$symbol"))
+        val mark = row.optString("markPrice").toDoubleOrNull() ?: return@withContext null
+        val index = row.optString("indexPrice").toDoubleOrNull() ?: return@withContext null
+        val funding = row.optString("lastFundingRate").toDoubleOrNull() ?: return@withContext null
+        val nextFunding = row.optLong("nextFundingTime", 0L)
+        if (mark <= 0.0 || index <= 0.0 || !funding.isFinite() || nextFunding <= 0L) return@withContext null
+        FuturesPremium(mark, index, funding, nextFunding, System.currentTimeMillis())
+    }
+
     suspend fun fetchPremiumIndex(): Map<String, FuturesPremium> = withContext(Dispatchers.IO) {
         val rows = JSONArray(get("/fapi/v1/premiumIndex"))
         buildMap {
@@ -863,6 +875,7 @@ private class PaperEngine(context: Context) {
             o.optLong("opened", 0L), o.optDouble("notionalInr", 0.0)) }
     }.getOrDefault(emptyList())
 
+    @Synchronized
     fun reloadFromDisk() {
         positions = loadPositions()
         history = loadHistory()
@@ -888,6 +901,7 @@ private class PaperEngine(context: Context) {
             .apply()
     }
 
+    @Synchronized
     fun updatePrices(prices: Map<String, Double>) {
         positions = positions.map { p -> p.copy(lastPrice = prices[p.symbol] ?: p.lastPrice) }
         manage()
@@ -895,6 +909,7 @@ private class PaperEngine(context: Context) {
     }
 
     /** Applies any crossed funding settlement once, using the last rate known before settlement. */
+    @Synchronized
     fun updatePremiums(premiums: Map<String, FuturesPremium>) {
         val now = BinancePublic.currentExchangeTimeMs()
         val fxRate = BinancePublic.usdtInrRate()
@@ -918,6 +933,7 @@ private class PaperEngine(context: Context) {
         persist()
     }
 
+    @Synchronized
     fun enter(signals: List<Signal>) {
         val used = positions.map { it.symbol }.toMutableSet()
         val current = positions.toMutableList()
@@ -971,6 +987,13 @@ private class PaperEngine(context: Context) {
         return gross - p.entryCost - exitFee + p.fundingPnlInr
     }
 
+    /** Clock watchdog: evaluates timeout exits even when no WebSocket tick arrives. */
+    @Synchronized
+    fun checkExitClock() {
+        manage()
+        persist()
+    }
+
     private fun manage() {
         val fxRate = BinancePublic.usdtInrRate()
         val survivors = mutableListOf<PaperPosition>()
@@ -1012,7 +1035,8 @@ private class PaperEngine(context: Context) {
         positions = survivors
     }
 
-        fun close(p: PaperPosition) {
+        @Synchronized
+    fun close(p: PaperPosition) {
         val exit = if (p.side == "LONG") p.lastPrice * (1.0 - p.slipRate)
             else p.lastPrice * (1.0 + p.slipRate)
         val pnl = mark(p)
