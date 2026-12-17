@@ -1351,10 +1351,11 @@ class TradingForegroundService : Service() {
      * socket repeatedly while its first market tick is still arriving. */
     private fun startTickerMonitor(symbols: List<String>) {
         val nextSymbols = symbols.distinct().take(250)
-        if (nextSymbols.size == tickerSymbols.size &&
-            nextSymbols.toSet() == tickerSymbols.toSet() &&
-            tickerReconnectJob?.isActive == true
-        ) return
+        val sameTickerUniverse = nextSymbols.size == tickerSymbols.size &&
+            nextSymbols.toSet() == tickerSymbols.toSet()
+        val sameMarkPriority = nextSymbols.take(MAX_MARK_PRICE_STREAMS).toSet() ==
+            tickerSymbols.take(MAX_MARK_PRICE_STREAMS).toSet()
+        if (sameTickerUniverse && sameMarkPriority && tickerReconnectJob?.isActive == true) return
         tickerSymbols = nextSymbols
         tickerReconnectJob?.cancel()
         tickerSocket?.cancel()
