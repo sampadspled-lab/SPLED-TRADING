@@ -46,16 +46,16 @@ internal object PriceStructureSetupEngine {
         val oldLow=bars.dropLast(2).takeLast(20).minOf { it.low }
         if(previous.close>oldHigh && last.low<=oldHigh*1.0015 && last.close>oldHigh && location>=0.55)
             add(PriceSetupType.BREAKOUT_RETEST,"LONG",min(last.low,oldHigh-atr*0.15),
-                nextSwing(bars.dropLast(1),"LONG",last.close)?:last.close+atr*2.0,82.0,"prior range high broke; retest held")
+                nextSwing(bars.dropLast(1),"LONG",last.close)?:fallbackObjective(last.close,"LONG",atr),82.0,"prior range high broke; retest held")
         if(previous.close<oldLow && last.high>=oldLow*0.9985 && last.close<oldLow && location<=0.45)
             add(PriceSetupType.BREAKOUT_RETEST,"SHORT",max(last.high,oldLow+atr*0.15),
-                nextSwing(bars.dropLast(1),"SHORT",last.close)?:last.close-atr*2.0,82.0,"prior range low broke; underside retest rejected")
+                nextSwing(bars.dropLast(1),"SHORT",last.close)?:fallbackObjective(last.close,"SHORT",atr),82.0,"prior range low broke; underside retest rejected")
         if(fast>slow && fast>=previousFast && last.low<=fast*1.001 && last.close>fast && last.close>last.open)
             add(PriceSetupType.TREND_CONTINUATION,"LONG",min(last.low,slow-atr*0.10),
-                nextSwing(bars.dropLast(1),"LONG",last.close)?:last.close+atr*2.0,74.0,"uptrend pullback reclaimed fast EMA")
+                nextSwing(bars.dropLast(1),"LONG",last.close)?:fallbackObjective(last.close,"LONG",atr),74.0,"uptrend pullback reclaimed fast EMA")
         if(fast<slow && fast<=previousFast && last.high>=fast*0.999 && last.close<fast && last.close<last.open)
             add(PriceSetupType.TREND_CONTINUATION,"SHORT",max(last.high,slow+atr*0.10),
-                nextSwing(bars.dropLast(1),"SHORT",last.close)?:last.close-atr*2.0,74.0,"downtrend pullback rejected at fast EMA")
+                nextSwing(bars.dropLast(1),"SHORT",last.close)?:fallbackObjective(last.close,"SHORT",atr),74.0,"downtrend pullback rejected at fast EMA")
         if(last.low<priorLow && last.close>priorLow && location>=0.55)
             add(PriceSetupType.SWEEP_RECLAIM,"LONG",last.low-atr*0.08,
                 nextSwing(bars.dropLast(1),"LONG",last.close)?:priorHigh,86.0,"sell-side liquidity swept and reclaimed")
@@ -67,10 +67,10 @@ internal object PriceStructureSetupEngine {
             val f=orderFlow!!
             if(f.potentialBuyAbsorption && f.tradeCount>=3 && f.signedTradePressure<=-0.25)
                 add(PriceSetupType.ABSORPTION_REVERSAL,"LONG",min(last.low,priorLow)-atr*0.08,
-                    nextSwing(bars.dropLast(1),"LONG",last.close)?:last.close+atr*1.8,78.0,"sell aggression absorbed while price held; heuristic")
+                    nextSwing(bars.dropLast(1),"LONG",last.close)?:fallbackObjective(last.close,"LONG",atr),78.0,"sell aggression absorbed while price held; heuristic")
             if(f.potentialSellAbsorption && f.tradeCount>=3 && f.signedTradePressure>=0.25)
                 add(PriceSetupType.ABSORPTION_REVERSAL,"SHORT",max(last.high,priorHigh)+atr*0.08,
-                    nextSwing(bars.dropLast(1),"SHORT",last.close)?:last.close-atr*1.8,78.0,"buy aggression absorbed while price failed; heuristic")
+                    nextSwing(bars.dropLast(1),"SHORT",last.close)?:fallbackObjective(last.close,"SHORT",atr),78.0,"buy aggression absorbed while price failed; heuristic")
         }
         if(last.high>priorHigh && last.close<priorHigh && body>=0.30 && location<=0.40)
             add(PriceSetupType.FAILED_BREAKOUT_REVERSAL,"SHORT",last.high+atr*0.10,
@@ -79,6 +79,11 @@ internal object PriceStructureSetupEngine {
             add(PriceSetupType.FAILED_BREAKOUT_REVERSAL,"LONG",last.low-atr*0.10,
                 nextSwing(bars.dropLast(1),"LONG",last.close)?:priorHigh,80.0,"downside breakout failed; close reclaimed range low")
         return out.distinctBy { it.type to it.side }.sortedByDescending { it.qualityScore }
+    }
+
+    private fun fallbackObjective(entry:Double,side:String,atr:Double):Double {
+        val distance=max(atr*4.0,entry*0.006)
+        return if(side=="LONG") entry+distance else entry-distance
     }
 
     private fun nextSwing(bars: List<OhlcCandle>,side: String,entry: Double): Double? {

@@ -57,7 +57,7 @@ class CoreMarketIntelligenceTest {
         val trend=(0 until 39).map { i ->
             val close=100.0+i*0.20
             candle(i,close,close-0.05,close+0.10,close-0.10)
-        }+candle(39,108.0,107.85,108.1,107.4)
+        }+candle(39,108.0,107.85,108.1,106.9)
         assertTrue(PriceStructureSetupEngine.detect(trend,"LONG").any { it.type==PriceSetupType.TREND_CONTINUATION })
     }
 

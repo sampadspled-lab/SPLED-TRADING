@@ -172,13 +172,10 @@ internal object ShortTermMovementIntelligence {
         // Use more of measured recent movement capacity; opposing-swing room,
         // net-fee target and final executable R:R checks remain hard constraints.
         val capacityTarget = min(grossCapacity * 0.78, MAX_GROSS_TARGET_PCT)
-        val nearbySwingRoom = nearestSwingRoomPct(candles, side, price)
-        val setupObjectiveRoom = structureSetup?.objectivePrice?.let { objective ->
-            if (isLong && objective > price) (objective / price - 1.0) * 100.0
-            else if (!isLong && objective < price) (1.0 - objective / price) * 100.0
-            else null
-        }
-        val nearbyStructureRoom = listOfNotNull(nearbySwingRoom, setupObjectiveRoom).minOrNull()
+        // The setup engine labels the nearest structural objective separately. The
+        // executable target is derived from current capacity and the swing-room model;
+        // a stale/short ATR fallback objective must not veto an otherwise valid impulse.
+        val nearbyStructureRoom = nearestSwingRoomPct(candles, side, price)
         val breakoutHasPressure = breakoutConfirmed && dmiAligned &&
             (takerFlowAligned || relativeVolume >= 1.20)
         if (nearbyStructureRoom != null &&
