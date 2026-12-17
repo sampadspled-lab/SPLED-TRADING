@@ -159,6 +159,10 @@ class AdvancedMarketIntelligenceTest {
             orderFlow = OrderFlowMetrics(
                 observedAtMs = now,
                 bookAgeMs = 500L,
+                observedLongLiquidationNotional = 0.0,
+                observedShortLiquidationNotional = 0.0,
+                observedLiquidationSkew = 0.0,
+                liquidationSnapshotCount = 0,
                 bestBidPrice = 99.99,
                 bestAskPrice = 100.01,
                 midPrice = 100.0,
@@ -195,6 +199,10 @@ class AdvancedMarketIntelligenceTest {
             orderFlow = OrderFlowMetrics(
                 observedAtMs = BinanceServerClock.nowMs() - 20_000L,
                 bookAgeMs = 20_000L,
+                observedLongLiquidationNotional = 0.0,
+                observedShortLiquidationNotional = 0.0,
+                observedLiquidationSkew = 0.0,
+                liquidationSnapshotCount = 0,
                 bestBidPrice = 99.99,
                 bestAskPrice = 100.01,
                 midPrice = 100.0,
