@@ -107,7 +107,8 @@ jobs:
           grep -q 'updated.openedAt, System.currentTimeMillis()' app/src/main/java/com/spledtrading/app/MainActivity.kt
           grep -q 'MIN_NET_REWARD_RISK = 1.0' app/src/main/java/com/spledtrading/app/ShortTermMovementIntelligence.kt
           grep -q 'netRewardRisk + 1e-9 < MIN_NET_REWARD_RISK' app/src/main/java/com/spledtrading/app/ShortTermMovementIntelligence.kt
-          grep -q 'MINIMUM_PROFIT_ARM_GROSS_PCT = 0.30' app/src/main/java/com/spledtrading/app/PaperExitPolicy.kt
+          grep -q 'minimumProfitFloor' app/src/main/java/com/spledtrading/app/PaperExitPolicy.kt
+          grep -q 'updated.side, updated.peakPrice, minimumProfitFloor' app/src/main/java/com/spledtrading/app/MainActivity.kt
           grep -q 'decideMinimumProfitArmed' app/src/main/java/com/spledtrading/app/MainActivity.kt
           grep -q 'Minimum net profit lock' app/src/main/java/com/spledtrading/app/PaperExitPolicy.kt
           grep -q 'refreshUsdtInrRateIfNeeded' app/src/main/java/com/spledtrading/app/MainActivity.kt
