@@ -113,6 +113,8 @@ jobs:
           grep -q 'Minimum net profit lock' app/src/main/java/com/spledtrading/app/PaperExitPolicy.kt
           grep -q 'refreshUsdtInrRateIfNeeded' app/src/main/java/com/spledtrading/app/MainActivity.kt
           grep -Fq 'MAX_DEEP_ANALYSIS_SYMBOLS = 600' app/src/main/java/com/spledtrading/app/MainActivity.kt
+          grep -Fq 'MAX_MARK_PRICE_STREAMS = MAX_OPEN_POSITIONS + MAX_MANUAL_SIGNAL_SLOTS + 1' app/src/main/java/com/spledtrading/app/MainActivity.kt
+          grep -q 'result.signals.take(MAX_MANUAL_SIGNAL_SLOTS)' app/src/main/java/com/spledtrading/app/MainActivity.kt
           grep -q 'ACTION_MONITOR' app/src/main/java/com/spledtrading/app/MainActivity.kt
           grep -q 'LIVE SIGNAL FEED · MANUAL SCAN SNAPSHOT' app/src/main/java/com/spledtrading/app/MainActivity.kt
           grep -q 'ManualRiskSizingPolicy.plan' app/src/main/java/com/spledtrading/app/MainActivity.kt
