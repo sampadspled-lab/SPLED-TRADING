@@ -21,7 +21,9 @@ internal data class OrderBookNotional(
 internal data class AdvancedContextAdjustment(
     /** Ranking-only adjustment; this object never accepts or rejects a trade. */
     val scoreAdjustment: Double,
-    val summary: String
+    val summary: String,
+    /** Entry-time context values for outcome attribution; these never alter execution. */
+    val featureValues: Map<String, Double> = emptyMap()
 )
 
 /**
@@ -48,25 +50,32 @@ internal object AdvancedMarketIntelligence {
         val direction = if (side == "LONG") 1.0 else -1.0
         var adjustment = 0.0
         val notes = mutableListOf<String>()
+        val features = linkedMapOf<String, Double>()
 
-        fun applyFrame(name: String, bars: List<OhlcCandle>, weight: Double) {
+        fun applyFrame(name: String, bars: List<OhlcCandle>, weight: Double, key: String) {
             val trend = trendDirection(bars)
+            features[key] = (trend * direction).toDouble()
             if (trend == 0) return
             val aligned = trend * direction > 0.0
             adjustment += if (aligned) weight else -weight
             notes += "$name ${if (aligned) "aligned" else "opposed"}"
         }
-        applyFrame("15m", fifteenMinuteBars, 2.0)
-        applyFrame("1h", oneHourBars, 1.0)
+        applyFrame("15m", fifteenMinuteBars, 2.0, "htf_15m_alignment")
+        applyFrame("1h", oneHourBars, 1.0, "htf_1h_alignment")
 
         val structure = structureEvent(threeMinuteBars)
+        features["structure_event_alignment"] = (structure.direction * direction).toDouble()
         if (structure.direction != 0) {
             val aligned = structure.direction * direction > 0.0
             adjustment += if (aligned) 2.0 else -2.0
             notes += "${if (aligned) "supportive" else "opposing"} ${structure.label}"
         }
 
-        val cvd = listOf(5, 10, 20).map { window -> cvdDeltaRatio(threeMinuteBars, window) }
+        val cvdWindows = listOf(5, 10, 20)
+        val cvd = cvdWindows.map { window -> cvdDeltaRatio(threeMinuteBars, window) }
+        cvdWindows.zip(cvd).forEach { (window, value) ->
+            if (value != null) features["cvd_${window}_directional"] = value * direction
+        }
         val availableCvd = cvd.filterNotNull()
         if (availableCvd.isNotEmpty()) {
             val alignedCount = availableCvd.count { it * direction >= 0.06 }
@@ -84,6 +93,7 @@ internal object AdvancedMarketIntelligence {
         val relativeStrength = relativeStrengthPct(threeMinuteBars, btcThreeMinuteBars)
         if (relativeStrength != null) {
             val signedStrength = relativeStrength * direction
+            features["btc_relative_strength_directional_pct"] = signedStrength
             if (signedStrength >= 0.03) {
                 adjustment += 1.0
                 notes += "relative strength supportive"
@@ -94,6 +104,7 @@ internal object AdvancedMarketIntelligence {
         }
 
         if (openInterestChangePct != null && openInterestChangePct.isFinite()) {
+            features["open_interest_change_pct"] = openInterestChangePct
             val signedMomentum = recentReturnPct(threeMinuteBars, 6)?.times(direction)
             if (signedMomentum != null && abs(openInterestChangePct) >= 0.10) {
                 val points = when {
@@ -111,6 +122,7 @@ internal object AdvancedMarketIntelligence {
         val bookImbalance = orderBook?.imbalance()
         if (bookImbalance != null) {
             val signedPressure = bookImbalance * direction
+            features["order_book_imbalance_directional"] = signedPressure
             when {
                 signedPressure >= 0.12 -> {
                     adjustment += 2.0
@@ -131,7 +143,8 @@ internal object AdvancedMarketIntelligence {
         }
         return AdvancedContextAdjustment(
             scoreAdjustment = adjustment.coerceIn(-6.0, 8.0),
-            summary = summary
+            summary = summary,
+            featureValues = features
         )
     }
 
