@@ -16,6 +16,7 @@ on:
       - '.github/workflows/next5m-validation.yml'
 
 permissions:
+  actions: read
   contents: read
 
 concurrency:
@@ -140,26 +141,62 @@ jobs:
           grep -q 'ROUND_TRIP_FEE_PCT = 0.075' app/src/main/java/com/spledtrading/app/NetProfitPolicy.kt
           echo 'Adaptive 3m engine, full two-sided plan validation, cost-aware net target floor, immutable manual snapshot and price-based exits found.'
 
-      - name: Set up Python for historical data download
-        uses: actions/setup-python@v5
-        with:
-          python-version: '3.11'
-
-      - name: Install historical data downloader dependency
-        run: python -m pip install --disable-pip-version-check requests
-
-      - name: Download Binance USD-M historical 3m, mark-price and funding data
+      - name: Download verified official Binance 45-day archive from the successful validation run
+        env:
+          GH_TOKEN: ${{ github.token }}
+        shell: bash
         run: |
-          python tools/backtest_2_9_15/download_binance_data.py \
-            --symbols 60 \
-            --lookback-days 45 \
-            --out-dir app/src/test/resources
+          set -euo pipefail
+          mkdir -p /tmp/spled-validation-artifact app/src/test/resources
+          curl --fail --location --silent --show-error \
+            -H "Authorization: Bearer $GH_TOKEN" \
+            -H "Accept: application/vnd.github+json" \
+            "https://api.github.com/repos/$GITHUB_REPOSITORY/actions/artifacts/17127206973/zip" \
+            -o /tmp/spled-validation-artifact.zip
+          unzip -q /tmp/spled-validation-artifact.zip -d /tmp/spled-validation-artifact
+          cp /tmp/spled-validation-artifact/app/src/test/resources/spled_2_9_16_market.csv.gz app/src/test/resources/
+          cp /tmp/spled-validation-artifact/app/src/test/resources/spled_2_9_16_one_minute.csv.gz app/src/test/resources/
+          cp /tmp/spled-validation-artifact/app/src/test/resources/spled_2_9_16_funding.csv.gz app/src/test/resources/
+          cp /tmp/spled-validation-artifact/app/src/test/resources/spled_2_9_16_dataset_metadata.json app/src/test/resources/
 
-      - name: Run Android unit tests
+      - name: Verify historical dataset files, metadata and span
+        shell: bash
+        run: |
+          set -euo pipefail
+          python - <<'PY'
+          import gzip, json, os
+          root = "app/src/test/resources/"
+          required = [
+              "spled_2_9_16_market.csv.gz",
+              "spled_2_9_16_one_minute.csv.gz",
+              "spled_2_9_16_funding.csv.gz",
+              "spled_2_9_16_dataset_metadata.json",
+          ]
+          for name in required:
+              assert os.path.getsize(root + name) > 0, name
+          meta = json.load(open(root + "spled_2_9_16_dataset_metadata.json"))
+          assert meta["strategy_version"] == "2.9.16"
+          assert meta["lookback_days"] == 45
+          assert len(meta["symbols_used"]) >= 30
+          assert meta["common_bar_count_per_symbol"] >= 10000
+          with gzip.open(root + "spled_2_9_16_market.csv.gz", "rt") as f:
+              assert f.readline().startswith("symbol,openTime,open,high,low,close,volume,takerBuyVolume")
+              assert f.readline()
+          with gzip.open(root + "spled_2_9_16_one_minute.csv.gz", "rt") as f:
+              assert f.readline().startswith("symbol,openTime,open,high,low,close,volume,takerBuyVolume")
+              assert f.readline()
+          with gzip.open(root + "spled_2_9_16_funding.csv.gz", "rt") as f:
+              assert f.readline().startswith("symbol,fundingTime,fundingRate")
+          print("Verified 45-day dataset:", len(meta["symbols_used"]), "symbols;",
+                meta["common_bar_count_per_symbol"], "common 3m bars/symbol;",
+                meta["start_utc"], "to", meta["end_utc"])
+          PY
+
+      - name: Run Android unit tests and fresh 1,000-trade SPLED replay
         shell: bash
         run: |
           set -o pipefail
-          gradle --no-daemon --stacktrace :app:testDebugUnitTest 2>&1 | tee unit-test.log
+          gradle --no-daemon --stacktrace -PspledRunHistoricalReplay=true :app:testDebugUnitTest 2>&1 | tee unit-test.log
 
       - name: Assemble debug APK
         shell: bash
