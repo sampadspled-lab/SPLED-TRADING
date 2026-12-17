@@ -330,9 +330,9 @@ class HistoricalBacktest1000Test {
 
     private fun settle(p: Position, b: Bar) {
         while (p.fundIndex < p.funds.size) {
-            val f = p.funds[p.fundingIndex]
+            val f = p.funds[p.fundIndex]
             if (f.time > b.t) break
-            p.fundingIndex++
+            p.fundIndex++
             if (f.time < p.opened) continue
             val mark = f.mark.takeIf { it > 0.0 } ?: b.mo
             val notional = NOTIONAL * mark / p.entry
@@ -349,7 +349,7 @@ class HistoricalBacktest1000Test {
             stopFill * q * NetProfitPolicy.FEE_PER_SIDE_RATE
     }
 
-    private fun lowerBound(list: List<Funding>, time: Long): Int {
+    private fun lowerBound(list: List<Fund>, time: Long): Int {
         var lo = 0
         var hi = list.size
         while (lo < hi) {
@@ -359,7 +359,7 @@ class HistoricalBacktest1000Test {
         return lo
     }
 
-    private fun readMarket(funds: Map<String, List<Funding>>): Map<String, Series> {
+    private fun readMarket(funds: Map<String, List<Fund>>): Map<String, Series> {
         val input = javaClass.getResourceAsStream("/spled_2_9_15_market.csv.gz")
             ?: error("Missing market data; downloader did not run.")
         val grouped = linkedMapOf<String, MutableList<Bar>>()
@@ -379,16 +379,16 @@ class HistoricalBacktest1000Test {
         return grouped.mapValues { (sym, bars) -> Series(bars, bars.map { it.c }, funds[sym].orEmpty()) }
     }
 
-    private fun readFunds(): Map<String, List<Funding>> {
+    private fun readFunds(): Map<String, List<Fund>> {
         val input = javaClass.getResourceAsStream("/spled_2_9_15_funding.csv.gz")
             ?: error("Missing funding data; downloader did not run.")
-        val grouped = linkedMapOf<String, MutableList<Funding>>()
+        val grouped = linkedMapOf<String, MutableList<Fund>>()
         GZIPInputStream(input).bufferedReader().use { r ->
             r.readLine()
             while (true) {
                 val f = r.readLine()?.split(',') ?: break
                 if (f.size < 4) continue
-                grouped.getOrPut(f[0]) { mutableListOf() } += Funding(f[1].toLong(), f[2].toDouble(), f[3].toDouble())
+                grouped.getOrPut(f[0]) { mutableListOf() } += Fund(f[1].toLong(), f[2].toDouble(), f[3].toDouble())
             }
         }
         return grouped.mapValues { it.value.sortedBy { x -> x.time } }
@@ -412,7 +412,7 @@ class HistoricalBacktest1000Test {
             for (t in trades) out.appendLine(listOf(
                 t.sym, t.side, t.opened.toString(), t.closed.toString(), fmt(t.entry), fmt(t.exit),
                 fmt(t.targetGross), fmt(t.gross), fmt(t.net), t.hit03.toString(), fmt(t.maxFav),
-                fmt(t.fundingPnl), t.fundCount.toString(), t.reason
+                fmt(t.funding), t.fundCount.toString(), t.reason
             ).joinToString(","))
         }
     }
