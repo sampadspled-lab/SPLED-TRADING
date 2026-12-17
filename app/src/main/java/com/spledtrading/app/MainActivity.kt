@@ -90,6 +90,7 @@ private const val START_CAPITAL = 350_000.0
 private const val SLOT_CAP = 50_000.0
 private const val MAX_LEVERAGE = 5.0
 private const val MAX_OPEN_POSITIONS = 5
+private const val MAX_MANUAL_SIGNAL_SLOTS = 10
 private const val MAX_SINGLE_TRADE_RISK_FRACTION = 0.005
 private const val MAX_AGGREGATE_RISK_FRACTION = 0.02
 
@@ -284,9 +285,10 @@ private object BinancePublic {
     ): WebSocket? {
         val eligible = symbols.distinct().take(250)
         val tickerStreams = eligible.map { it.lowercase(Locale.US) + "@ticker" }
-        // Contract last price is tracked for the full scanner universe; mark streams are prioritised
-        // for the five open positions and one user-selected chart symbol.
-        val markStreams = eligible.take(MAX_OPEN_POSITIONS + 1).map { it.lowercase(Locale.US) + "@markPrice@1s" }
+        // Contract last price is tracked for the scanner universe. Mark streams cover
+        // five paper positions, the chart symbol and the ten displayed manual signals.
+        val markStreams = eligible.take(MAX_MARK_PRICE_STREAMS)
+            .map { it.lowercase(Locale.US) + "@markPrice@1s" }
         val streams = (tickerStreams + markStreams).joinToString("/")
         if (streams.isBlank()) return null
         val request = Request.Builder().url("wss://fstream.binance.com/market/stream?streams=$streams").build()
@@ -1246,7 +1248,15 @@ class TradingForegroundService : Service() {
                         paper.enter(result.signals)
                         val chartSymbol = getSharedPreferences("spled_bg_status", MODE_PRIVATE)
                             .getString("chart_symbol", "BTCUSDT") ?: "BTCUSDT"
-                        startTickerMonitor((paper.positions.map { it.symbol } + chartSymbol + result.prices.keys).distinct())
+                        val monitorSymbols = (
+                            paper.positions.map { it.symbol } +
+                                chartSymbol +
+                                result.signals.take(MAX_MANUAL_SIGNAL_SLOTS).map { it.symbol } +
+                                result.prices.keys
+                            ).distinct().take(250)
+                        getSharedPreferences("spled_bg_status", MODE_PRIVATE).edit()
+                            .putStringSet("ticker_symbols", monitorSymbols.toSet()).apply()
+                        startTickerMonitor(monitorSymbols)
                         val note = "Virtual active · ${result.discovered} eligible · ${result.analysed} analysed · ${result.signals.size} fresh signals · ${paper.positions.size}/$MAX_OPEN_POSITIONS positions · protective stops on"
                         getSharedPreferences("spled_bg_status", MODE_PRIVATE).edit()
                             .putString("status", note).putLong("updated", System.currentTimeMillis())
@@ -1501,8 +1511,12 @@ private fun SpledApp(engine: PaperEngine) {
             // instance. The foreground service is the single owner of positions/funding.
             // Paper auto entries are owned only by the foreground service; manual refresh is display-only.
             if (!running) {
-                val monitorSymbols = (engine.positions.map { it.symbol } + selectedSymbol + result.prices.keys)
-                    .distinct().take(250).toSet()
+                val monitorSymbols = (
+                    engine.positions.map { it.symbol } +
+                        selectedSymbol +
+                        result.signals.take(MAX_MANUAL_SIGNAL_SLOTS).map { it.symbol } +
+                        result.prices.keys
+                    ).distinct().take(250).toSet()
                 context.getSharedPreferences("spled_bg_status", Context.MODE_PRIVATE).edit()
                     .putStringSet("ticker_symbols", monitorSymbols)
                     .putBoolean("monitor_only", true)
