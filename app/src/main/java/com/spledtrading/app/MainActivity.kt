@@ -1912,8 +1912,8 @@ private fun SignalPanel(
                         }
                     }
                     Text(
-                        if (signalActionable) "ENTRY WINDOW OPEN · fresh last + mark + bid/ask validated"
-                        else "NOT ACTIONABLE · quote/candle moved or stale — rescan before any decision",
+                        if (signalActionable) "ENTRY WINDOW OPEN · last/mark fresh; bid/ask checked at scan"
+                        else "NOT ACTIONABLE · 1m confirmation/price snapshot expired or moved — rescan",
                         color = if (signalActionable) Green else Color(0xFFFFD58A),
                         fontSize = 9.sp,
                         fontWeight = FontWeight.Bold
@@ -1968,7 +1968,7 @@ private fun SignalPanel(
                         color = Muted, fontSize = 8.sp
                     )
                     Text(
-                        "Fixed snapshot does not move with the ticker. Only ENTRY WINDOW OPEN is currently fresh; otherwise rescan and re-check the quote before any manual trade.",
+                        "1m continuation was confirmed at scan; this window expires after 60s. Bid/ask is a scan-time snapshot, so re-check the live exchange quote before manual execution.",
                         color = Muted, fontSize = 8.sp
                     )
                 }
