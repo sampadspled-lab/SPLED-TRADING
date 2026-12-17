@@ -40,8 +40,8 @@ internal object ForwardValidationAnalyzer {
             .filter {
                 it.openedAt > 0L &&
                     it.openedAt >= validationStartedAtMs &&
-                    it.notionalUsdt.isFinite() &&
-                    it.notionalUsdt > 0.0 &&
+                    it.notionalInr.isFinite() &&
+                    it.notionalInr > 0.0 &&
                     it.pnl.isFinite()
             }
             .sortedBy { it.closedAt }
@@ -51,7 +51,7 @@ internal object ForwardValidationAnalyzer {
         val breakeven = trades.size - wins - losses
         val totalPositive = trades.filter { it.pnl > 0.0 }.sumOf { it.pnl }
         val totalNegative = trades.filter { it.pnl < 0.0 }.sumOf { -it.pnl }
-        val returns = trades.map { it.pnl / it.notionalUsdt * 100.0 }
+        val returns = trades.map { it.pnl / it.notionalInr * 100.0 }
         val averageNetPct = returns.average().takeIf { returns.isNotEmpty() && it.isFinite() }
         val profitFactor = if (totalNegative > 1e-9) {
             (totalPositive / totalNegative).takeIf { it.isFinite() }
@@ -76,7 +76,7 @@ internal object ForwardValidationAnalyzer {
             val sideTrades = trades.filter { it.side == side }
             val sideWins = sideTrades.count { it.pnl > 0.0 }
             val sideLosses = sideTrades.count { it.pnl < 0.0 }
-            val sideReturns = sideTrades.map { it.pnl / it.notionalUsdt * 100.0 }
+            val sideReturns = sideTrades.map { it.pnl / it.notionalInr * 100.0 }
             return SideForwardStats(
                 trades = sideTrades.size,
                 wins = sideWins,
