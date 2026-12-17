@@ -11,9 +11,9 @@ internal data class WrongWayAssessment(
 
 /** Minimal counter-direction veto without demanding every recent bar to align. */
 internal object WrongWayTradeGuard {
-    private const val MAX_ADVERSE_BAR_MOMENTUM_PCT=0.015
-    private const val CONFIRMED_EMA_REVERSAL_PCT=0.025
-    const val MAX_ADVERSE_LIVE_MOVE_PCT=0.20
+    private const val MAX_ADVERSE_BAR_MOMENTUM_PCT=0.035
+    private const val CONFIRMED_EMA_REVERSAL_PCT=0.035
+    const val MAX_ADVERSE_LIVE_MOVE_PCT=0.05
 
     fun assess(candles:List<OhlcCandle>,side:String):WrongWayAssessment {
         if(side!="LONG"&&side!="SHORT")return WrongWayAssessment(false,"invalid side")
