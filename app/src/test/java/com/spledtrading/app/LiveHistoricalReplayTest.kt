@@ -357,7 +357,8 @@ class LiveHistoricalReplayTest {
                 val nextIndex = currentIndex + 1
                 if (nextIndex >= pair.oneMinute.lastIndex) continue
                 val nextBar = pair.oneMinute[nextIndex]
-                val plan = executablePlan(candidate, pair.tickSize) ?: run {
+                val plan = executablePlan(candidate, pair.tickSize)
+                if (plan == null) {
                     rejectedPlan++
                     continue
                 }
