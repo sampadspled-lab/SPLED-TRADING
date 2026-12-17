@@ -263,6 +263,22 @@ class HistoricalBacktest1000Test {
         val medianHold = if (hold.isEmpty()) 0.0 else if (hold.size % 2 == 0) {
             (hold[hold.size / 2 - 1] + hold[hold.size / 2]) / 2.0
         } else hold[hold.size / 2]
+        val maximumHold = hold.maxOrNull() ?: 0.0
+        val averageWinInr = done.filter { it.net > 0.0 }.map { it.net }.average()
+            .let { if (it.isFinite()) it else 0.0 }
+        val averageLossInr = done.filter { it.net < 0.0 }.map { -it.net }.average()
+            .let { if (it.isFinite()) it else 0.0 }
+        fun sideSummary(sideTrades: List<Closed>): String {
+            val sideWins = sideTrades.count { it.net > 0.0 }
+            val sidePositive = sideTrades.filter { it.net > 0.0 }.sumOf { it.net }
+            val sideNegative = sideTrades.filter { it.net < 0.0 }.sumOf { -it.net }
+            val side03 = sideTrades.count { it.hit03 }
+            val sideTotal = sideTrades.size.coerceAtLeast(1)
+            val sideProfitFactor = if (sideNegative > 0.0) fmt(sidePositive / sideNegative) else "null"
+            return """{"trades":${sideTrades.size},"target_hits":${sideTrades.count { it.reason == "TARGET" }},"stop_first":${sideTrades.count { it.reason == "STOP" }},"time_exits_15m":${sideTrades.count { it.reason == "TIMEOUT_15M" }},"profit_lock_exits":${sideTrades.count { it.reason == "PROFIT_LOCK" }},"gross_0_30_touch":$side03,"net_win_rate_pct":${pct(sideWins.toDouble() / sideTotal)},"net_pnl_inr":${fmt(sideTrades.sumOf { it.net })},"profit_factor":$sideProfitFactor}"""
+        }
+        val longSummary = sideSummary(done.filter { it.side == "LONG" })
+        val shortSummary = sideSummary(done.filter { it.side == "SHORT" })
         val unresolved03 = unresolved.count { it.hit03 }
         val report = File(reportRoot(), "app/build/reports/historical-backtest")
         report.mkdirs()
@@ -300,6 +316,11 @@ class HistoricalBacktest1000Test {
           "profit_factor":$pf,
           "average_planned_target_gross_pct":$avgTarget,
           "median_holding_minutes":$medianHold,
+          "maximum_holding_minutes":$maximumHold,
+          "average_winning_trade_inr":$averageWinInr,
+          "average_losing_trade_abs_inr":$averageLossInr,
+          "long":$longSummary,
+          "short":$shortSummary,
           "scan_timestamps":$scans,
           "raw_signal_candidates":$rawCandidates,
           "final_quote_verified_candidates":$verifiedCandidates,
