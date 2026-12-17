@@ -526,12 +526,7 @@ private object BinancePublic {
                 get("/fapi/v1/klines?symbol=BTCUSDT&interval=${ShortTermMovementIntelligence.INPUT_INTERVAL}&limit=80")
             )))
         }.getOrDefault(emptyList())
-        val btcCloses = btcCandles.map { it.close }
-        val btcRegime = if (btcCloses.size < 30) "UNKNOWN" else when {
-            ema(btcCloses, 8) > ema(btcCloses, 21) * 1.0002 -> "BULL"
-            ema(btcCloses, 8) < ema(btcCloses, 21) * 0.9998 -> "BEAR"
-            else -> "SIDEWAYS"
-        }
+        val btcRegime = BtcMarketRegimePolicy.regime(btcCandles)
         val signals = mutableListOf<Signal>()
         val rejectionReasons = mutableMapOf<String, Int>()
         val prices = mutableMapOf<String, Double>()
@@ -592,12 +587,9 @@ private object BinancePublic {
                 rejectionReasons[reason] = (rejectionReasons[reason] ?: 0) + 1
             }
             val signal = outcome.signal ?: continue
-            val btcHeadwind = (btcRegime == "BULL" && signal.side == "SHORT") ||
-                (btcRegime == "BEAR" && signal.side == "LONG")
-            val btcTailwind = (btcRegime == "BULL" && signal.side == "LONG") ||
-                (btcRegime == "BEAR" && signal.side == "SHORT")
-            val adjustedScore = (signal.score + (if (btcTailwind) 2.0 else 0.0) -
-                (if (btcHeadwind) 3.0 else 0.0)).coerceIn(0.0, 98.0)
+            val btcAdjustment = BtcMarketRegimePolicy.scoreAdjustment(signal.side, btcRegime)
+            val btcHeadwind = btcAdjustment < 0.0
+            val adjustedScore = (signal.score + btcAdjustment).coerceIn(0.0, 98.0)
             signals.add(signal.copy(
                 score = adjustedScore,
                 reason = signal.reason + " · BTC 3m $btcRegime" +
