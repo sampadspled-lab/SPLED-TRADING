@@ -1453,7 +1453,7 @@ private fun SpledApp(engine: PaperEngine) {
                     Spacer(Modifier.width(11.dp))
                     Column(Modifier.weight(1f)) {
                         Text("SPLED TRADING", fontSize = 19.sp, fontWeight = FontWeight.Black, color = Color.White)
-                        Text("USDⓈ-M FUTURES INTELLIGENCE · by Sampad · v2.9.14", fontSize = 9.sp, color = Gold)
+                        Text("USDⓈ-M FUTURES INTELLIGENCE · by Sampad · v2.9.16", fontSize = 9.sp, color = Gold)
                     }
                     Column(horizontalAlignment = Alignment.End) {
                         val liveFeedActive = livePrices.isNotEmpty() && livePriceUpdatedAt.values.any {
@@ -1509,7 +1509,7 @@ private fun SpledApp(engine: PaperEngine) {
                                     MetricCard("Open positions", "${engine.positions.size} / 5", Modifier.weight(1f))
                                 } }
                                 item { ChartPanel(selectedSymbol, interval, candles, chartError, livePrices[selectedSymbol], futuresPremiums[selectedSymbol], tickerState, { interval = it }, { selectedSymbol = it }) }
-                                item { SignalPanel(signals, lastManualScanAt, lastManualScanFxRate) }
+                                item { SignalPanel(signals, lastManualScanAt, lastManualScanFxRate, livePrices, livePriceUpdatedAt, futuresPremiums, localNowMs, exchangeNowMs) }
                                 item { Text("$status · Deep scan ${if (scanTotal > 0) "$scanProgress/$scanTotal contracts" else "not started"} · Live price tick $updated", color = Muted, fontSize = 10.sp) }
                             }
                             1 -> {
@@ -1522,7 +1522,7 @@ private fun SpledApp(engine: PaperEngine) {
                                         if (scanning && scanTotal > 0) Text("Deep scanning contracts: $scanProgress / $scanTotal", color = Gold, fontSize = 10.sp)
                                     }
                                 }
-                                item { SignalPanel(signals, lastManualScanAt, lastManualScanFxRate) }
+                                item { SignalPanel(signals, lastManualScanAt, lastManualScanFxRate, livePrices, livePriceUpdatedAt, futuresPremiums, localNowMs, exchangeNowMs) }
                                 item { PremiumCard("REJECTION DIAGNOSTICS", "Why candidates did not qualify") {
                                     if (rejectionReasons.isEmpty()) Text("Run a scan to populate diagnostics.", color = Muted, fontSize = 11.sp)
                                     rejectionReasons.forEach { (reason, count) -> Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) { Text(reason, color = Muted, fontSize = 10.sp, modifier = Modifier.weight(1f)); Text(count.toString(), color = Color.White, fontSize = 10.sp) } }
@@ -1578,9 +1578,9 @@ private fun SpledApp(engine: PaperEngine) {
                                     Text("Base direction uses completed 3-minute bars. 15m/1h trend, BOS/liquidity sweeps, taker-flow, BTC relative strength, OI and order-book depth refine ranking softly.", color = Green, fontSize = 12.sp)
                                     Text("EMA 8/21 · RSI7 slope · MACD · RVOL · VWAP · ATR/ADX/DMI · candle structure · live bid/ask and wrong-way checks.", color = Muted, fontSize = 10.sp)
                                     Spacer(Modifier.height(8.dp))
-                                    Text("Minimum 0.40% gross target; fees/slippage shown separately. Structural stops and paper risk caps remain active. No win-rate guarantee.", color = Color(0xFFFFD58A), fontSize = 10.sp)
+                                    Text("3m closed-bar direction · max 0.45% gross target · minimum 1:1 net reward/risk · 15m hard exit. No win-rate guarantee.", color = Color(0xFFFFD58A), fontSize = 10.sp)
                                 } }
-                                item { SignalPanel(signals, lastManualScanAt, lastManualScanFxRate) }
+                                item { SignalPanel(signals, lastManualScanAt, lastManualScanFxRate, livePrices, livePriceUpdatedAt, futuresPremiums, localNowMs, exchangeNowMs) }
                             }
                             else -> {
                                 item { PageHeading("Settings", "Execution controls and app status") }
@@ -1659,7 +1659,12 @@ private fun ChartPanel(symbol: String, interval: String, candles: List<OhlcCandl
 private fun SignalPanel(
     signals: List<Signal>,
     lastManualScanAt: String,
-    usdtInrRate: Double
+    usdtInrRate: Double,
+    livePrices: Map<String, Double>,
+    livePriceUpdatedAt: Map<String, Long>,
+    futuresPremiums: Map<String, FuturesPremium>,
+    localNowMs: Long,
+    exchangeNowMs: Long
 ) {
     // Immutable result from the last successful manual scan.
     // Ticker updates and background paper scans never mutate this list.
@@ -1676,6 +1681,23 @@ private fun SignalPanel(
             Text("No qualifying setup was found in the last manual scan. Run Scan Market to replace this snapshot.", color = Muted, fontSize = 11.sp)
         } else {
             signals.take(10).forEach { signal ->
+                val currentLivePrice = livePrices[signal.symbol]
+                val liveTickAt = livePriceUpdatedAt[signal.symbol] ?: 0L
+                val premium = futuresPremiums[signal.symbol]
+                val signalActionable = currentLivePrice != null && premium != null &&
+                    SignalDisplayFreshnessPolicy.isActionable(
+                        side = signal.side,
+                        sourceCandleCloseTimeMs = signal.sourceCandleCloseTimeMs,
+                        entry = signal.entry,
+                        stop = signal.stop,
+                        target = signal.target,
+                        livePrice = currentLivePrice,
+                        livePriceUpdatedAtMs = liveTickAt,
+                        markPrice = premium.markPrice,
+                        markUpdatedAtMs = premium.updatedAt,
+                        localNowMs = localNowMs,
+                        exchangeNowMs = exchangeNowMs
+                    )
                 val plan = ManualRiskSizingPolicy.plan(
                     entry = signal.entry,
                     stop = signal.stop,
@@ -1696,6 +1718,18 @@ private fun SignalPanel(
                             Text("CONFLUENCE ${signal.score.toInt()}/98", color = Gold, fontSize = 10.sp)
                         }
                     }
+                    Text(
+                        if (signalActionable) "ENTRY WINDOW OPEN · fresh last + mark + bid/ask validated"
+                        else "NOT ACTIONABLE · quote/candle moved or stale — rescan before any decision",
+                        color = if (signalActionable) Green else Color(0xFFFFD58A),
+                        fontSize = 9.sp,
+                        fontWeight = FontWeight.Bold
+                    )
+                    Text(
+                        "Live ${currentLivePrice?.let { price(it) } ?: "—"} · Mark ${premium?.markPrice?.let { price(it) } ?: "—"}",
+                        color = Muted,
+                        fontSize = 9.sp
+                    )
                     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         Column(Modifier.weight(1f)) {
                             Text("FIXED ENTRY", color = Gold, fontSize = 9.sp, fontWeight = FontWeight.Bold)
@@ -1741,7 +1775,7 @@ private fun SignalPanel(
                         color = Muted, fontSize = 8.sp
                     )
                     Text(
-                        "Snapshot only · run another manual scan to refresh this signal. Compare the live chart price with the fixed entry before any manual trade.",
+                        "Fixed snapshot does not move with the ticker. Only ENTRY WINDOW OPEN is currently fresh; otherwise rescan and re-check the quote before any manual trade.",
                         color = Muted, fontSize = 8.sp
                     )
                 }
