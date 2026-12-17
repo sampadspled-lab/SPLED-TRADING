@@ -1,0 +1,81 @@
+name: SPLED 2.9.19 — 1,000 trade historical replay
+
+on:
+  push:
+    branches:
+      - upgrade/2.9.19-core-market-intelligence
+    paths:
+      - 'app/src/test/java/com/spledtrading/app/LiveHistoricalReplayTest.kt'
+      - 'tools/download_spled_binance_history.py'
+      - '.github/workflows/spled-2.9.19-1000-trade-replay.yml'
+      - 'app/src/main/java/com/spledtrading/app/**'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: spled-2-9-19-historical-replay
+  cancel-in-progress: false
+
+jobs:
+  historical-replay:
+    name: Binance USD-M history and 1,000 trade replay
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    steps:
+      - name: Checkout exact 2.9.19 branch commit
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ github.sha }}
+
+      - name: Set up JDK 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - name: Set up Android SDK
+        uses: android-actions/setup-android@v3
+        with:
+          packages: 'platform-tools platforms;android-35 build-tools;35.0.0'
+
+      - name: Set up Python 3.12
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+
+      - name: Set up Gradle 8.9
+        uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.9'
+
+      - name: Download real Binance USDⓈ-M historical OHLCV
+        run: |
+          python3 tools/download_spled_binance_history.py \
+            --symbols 150 \
+            --days 7 \
+            --workers 6 \
+            --output app/src/test/resources/historical-2.9.19
+
+      - name: Run actual 2.9.19 signal engine over historical data
+        env:
+          SPLED_HISTORICAL_DIR: app/src/test/resources/historical-2.9.19
+        run: |
+          gradle --no-daemon --stacktrace \
+            :app:testDebugUnitTest \
+            --tests com.spledtrading.app.LiveHistoricalReplayTest
+
+      - name: Upload 1,000 trade ledger and reports
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: SPLED-2.9.19-1000-TRADE-HISTORICAL-REPLAY
+          path: |
+            app/src/test/resources/historical-2.9.19/metadata.json
+            app/src/test/resources/historical-2.9.19/universe.csv
+            build/reports/spled-2.9.19-1000-trade/**
+            app/build/reports/tests/testDebugUnitTest/**
+            app/build/test-results/testDebugUnitTest/**
+          if-no-files-found: warn
+          retention-days: 14
