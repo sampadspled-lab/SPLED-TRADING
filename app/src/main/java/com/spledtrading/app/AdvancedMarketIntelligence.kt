@@ -178,6 +178,9 @@ internal object AdvancedMarketIntelligence {
                 notes += "potential absorption opposes setup"
             }
             notes += "live order flow trades · age ${flow.bookAgeMs}ms"
+            if (flow.liquidationSnapshotCount > 0) {
+                notes += "observed liquidation snapshots L=${"%.0f".format(flow.observedLongLiquidationNotional)} S=${"%.0f".format(flow.observedShortLiquidationNotional)}"
+            }
         }
 
         val summary = if (notes.isEmpty()) {
@@ -186,7 +189,7 @@ internal object AdvancedMarketIntelligence {
             "advanced: " + notes.joinToString(" · ")
         }
         return AdvancedContextAdjustment(
-            scoreAdjustment = adjustment.coerceIn(-8.0, 10.0),
+            scoreAdjustment = adjustment.coerceIn(-6.0, 8.0),
             summary = summary
         )
     }
