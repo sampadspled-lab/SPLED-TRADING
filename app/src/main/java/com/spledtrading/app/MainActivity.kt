@@ -1204,6 +1204,7 @@ class TradingForegroundService : Service() {
         val monitorOnly = intent?.action == ACTION_MONITOR ||
             (intent?.action == null && bgPrefs.getBoolean("monitor_only", false))
         if (monitorOnly) {
+            paper.reloadFromDisk()
             bgPrefs.edit().putBoolean("running", false).putBoolean("monitor_only", true)
                 .putString("status", "Live market monitor active · manual execution only").apply()
             startForeground(NOTIFICATION_ID, notification("Live USDⓈ-M market monitoring · manual execution only"))
@@ -1491,7 +1492,8 @@ private fun SpledApp(engine: PaperEngine) {
             analysed = result.analysed
             rejectionReasons = result.rejectionReasons
             trackedSymbols = result.prices.keys.toList()
-            engine.updatePremiums(result.futuresPremiums)
+            // Do not write paper ledger data from the Activity's separate PaperEngine
+            // instance. The foreground service is the single owner of positions/funding.
             // Paper auto entries are owned only by the foreground service; manual refresh is display-only.
             if (!running) {
                 val monitorSymbols = (engine.positions.map { it.symbol } + selectedSymbol + result.prices.keys)
