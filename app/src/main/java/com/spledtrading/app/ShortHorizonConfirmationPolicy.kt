@@ -7,7 +7,11 @@ internal data class ShortHorizonConfirmation(
     val accepted: Boolean,
     val reason: String,
     val signedMomentumPct: Double,
-    val emaStretchPct: Double
+    val emaStretchPct: Double,
+    val alignedBars: Int = 0,
+    val atrPct: Double = Double.NaN,
+    val directionalCloseLocation: Double = Double.NaN,
+    val directionalEmaSlopePct: Double = Double.NaN
 )
 
 /**
@@ -31,8 +35,17 @@ internal object ShortHorizonConfirmationPolicy {
     }
 
     fun assess(side: String, candles: List<OhlcCandle>): ShortHorizonConfirmation {
-        fun reject(reason: String, momentum: Double = 0.0, stretch: Double = 0.0) =
-            ShortHorizonConfirmation(false, reason, momentum, stretch)
+        fun reject(
+            reason: String,
+            momentum: Double = 0.0,
+            stretch: Double = 0.0,
+            alignedBars: Int = 0,
+            atrPct: Double = Double.NaN,
+            closeLocation: Double = Double.NaN,
+            emaSlope: Double = Double.NaN
+        ) = ShortHorizonConfirmation(
+            false, reason, momentum, stretch, alignedBars, atrPct, closeLocation, emaSlope
+        )
 
         if (side != "LONG" && side != "SHORT") return reject("invalid side")
         if (candles.size < 6) return reject("fewer than six completed 1m bars")
@@ -74,6 +87,9 @@ internal object ShortHorizonConfirmationPolicy {
         val alignedBars = lastThree.count {
             if (side == "LONG") it.close > it.open else it.close < it.open
         }
+        val directionSign = if (side == "LONG") 1.0 else -1.0
+        val directionalEmaSlope = directionSign * (fastNow / fastBefore - 1.0) * 100.0
+        val directionalCloseLocation = if (side == "LONG") closeLocation else 1.0 - closeLocation
         val trendAligned = if (side == "LONG") {
             last.close > fastNow && fastNow > fastBefore
         } else {
@@ -81,20 +97,24 @@ internal object ShortHorizonConfirmationPolicy {
         }
 
         if (signedMomentum < momentumFloor) {
-            return reject("1m momentum is weak or opposite", signedMomentum, stretch)
+            return reject("1m momentum is weak or opposite", signedMomentum, stretch, alignedBars, atrPct, directionalCloseLocation, directionalEmaSlope)
         }
-        if (!trendAligned) return reject("1m EMA5 micro-trend is not aligned", signedMomentum, stretch)
+        if (!trendAligned) return reject("1m EMA5 micro-trend is not aligned", signedMomentum, stretch, alignedBars, atrPct, directionalCloseLocation, directionalEmaSlope)
         if (alignedBars < 2 || !lastBarConfirms) {
-            return reject("last 1m candles do not confirm continuation", signedMomentum, stretch)
+            return reject("last 1m candles do not confirm continuation", signedMomentum, stretch, alignedBars, atrPct, directionalCloseLocation, directionalEmaSlope)
         }
         if (!stretch.isFinite() || stretch > maximumStretch) {
-            return reject("entry would chase an extended 1m move", signedMomentum, stretch)
+            return reject("entry would chase an extended 1m move", signedMomentum, stretch, alignedBars, atrPct, directionalCloseLocation, directionalEmaSlope)
         }
         return ShortHorizonConfirmation(
             true,
             "1m continuation confirmed · momentum %.3f%% · EMA stretch %.3f%%".format(signedMomentum, stretch),
             signedMomentum,
-            stretch
+            stretch,
+            alignedBars,
+            atrPct,
+            directionalCloseLocation,
+            directionalEmaSlope
         )
     }
 
