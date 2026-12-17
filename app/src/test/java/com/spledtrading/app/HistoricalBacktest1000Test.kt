@@ -61,6 +61,9 @@ class HistoricalBacktest1000Test {
             assertTrue("$sym row count mismatch", s.bars.size == axis.size)
             for (i in axis.indices) assertTrue("$sym time mismatch at $i", s.bars[i].t == axis[i].t)
         }
+        for (i in 1 until axis.size) {
+            assertEquals("3m market axis contains a gap at index $i", STEP, axis[i].t - axis[i - 1].t)
+        }
 
         val symbols = market.keys.toList()
         val positions = mutableListOf<Position>()
@@ -72,6 +75,7 @@ class HistoricalBacktest1000Test {
         var verifiedCandidates = 0
         var rejectDrift = 0
         var rejectOneMinute = 0
+        var rejectBeyondShortlist = 0
         var rejectCost = 0
         var rejectStructure = 0
         var rejectRisk = 0
@@ -92,7 +96,9 @@ class HistoricalBacktest1000Test {
             }
             positions.clear()
             positions.addAll(survivors)
-            if (entries >= WANTED || i >= axis.lastIndex) continue
+            // Stop opening trades early enough that every accepted entry can reach
+            // its exact 15-minute maximum-hold boundary before the data ends.
+            if (entries >= WANTED || i >= axis.lastIndex - 4) continue
             scans++
 
             val candidates = mutableListOf<Candidate>()
@@ -103,22 +109,6 @@ class HistoricalBacktest1000Test {
                 val plan = ShortTermMovementIntelligence.analyze(
                     s.candles.subList(maxOf(0, i - 98), i + 1), bar.sp
                 ) ?: continue
-                // At a 3m close, the 1m bar opening at +120s is also complete.
-                // Never use the next 3m candle or a forming 1m candle for confirmation.
-                val lastClosedMinuteOpen = bar.t + STEP - 60_000L
-                val minuteContext = lastClosedMinuteCandles(s.minutes, lastClosedMinuteOpen)
-                val minuteCheck = ShortHorizonConfirmationPolicy.assess(plan.side, minuteContext)
-                val targetEtaMinutes = if (minuteCheck.accepted) {
-                    ShortHorizonConfirmationPolicy.estimateMinutesToTarget(
-                        plan.targetGrossPct, minuteCheck.signedMomentumPct
-                    )
-                } else null
-                if (!minuteCheck.accepted || targetEtaMinutes == null ||
-                    targetEtaMinutes > ShortHorizonConfirmationPolicy.MAX_ESTIMATED_TARGET_MINUTES
-                ) {
-                    rejectOneMinute++
-                    continue
-                }
                 val closeTime = bar.t + STEP - 1L
                 if (!SignalFreshnessPolicy.isCandleClosed(closeTime, s.bars[i + 1].t + 501L)) continue
                 candidates += Candidate(sym, plan, closeTime)
@@ -131,8 +121,31 @@ class HistoricalBacktest1000Test {
                 }.thenByDescending { it.plan.score }
             )
 
+            // Match live scanner order: rank all 3m plans first, then spend the
+            // bounded 1m confirmation budget on the top 30 only.
+            val oneMinuteShortlist = ranked.take(30)
+            rejectBeyondShortlist += (ranked.size - oneMinuteShortlist.size)
+            val confirmedCandidates = mutableListOf<Candidate>()
+            for (candidate in oneMinuteShortlist) {
+                val series = market.getValue(candidate.sym)
+                val sourceBar = series.bars[i]
+                val lastClosedMinuteOpen = sourceBar.t + STEP - 60_000L
+                val minuteContext = lastClosedMinuteCandles(series.minutes, lastClosedMinuteOpen)
+                val minuteCheck = ShortHorizonConfirmationPolicy.assess(candidate.plan.side, minuteContext)
+                val targetEtaMinutes = if (minuteCheck.accepted) {
+                    ShortHorizonConfirmationPolicy.estimateMinutesToTarget(
+                        candidate.plan.targetGrossPct, minuteCheck.signedMomentumPct
+                    )
+                } else null
+                if (!minuteCheck.accepted || targetEtaMinutes == null ||
+                    targetEtaMinutes > ShortHorizonConfirmationPolicy.MAX_ESTIMATED_TARGET_MINUTES
+                ) {
+                    rejectOneMinute++
+                } else confirmedCandidates += candidate
+            }
+
             val verified = mutableListOf<Signal>()
-            for (c in ranked) {
+            for (c in confirmedCandidates) {
                 if (verified.size >= 10) break
                 val p = c.plan
                 val next = market.getValue(c.sym).bars[i + 1]
@@ -292,6 +305,7 @@ class HistoricalBacktest1000Test {
           "final_quote_verified_candidates":$verifiedCandidates,
           "rejected_entry_drift_or_direction":$rejectDrift,
           "rejected_1m_execution_confirmation":$rejectOneMinute,
+          "rejected_beyond_bounded_1m_shortlist":$rejectBeyondShortlist,
           "average_max_adverse_excursion_pct":$averageMae,
           "median_max_adverse_excursion_pct":$medianMae,
           "rejected_net_cost_floor":$rejectCost,
@@ -492,7 +506,9 @@ class HistoricalBacktest1000Test {
         val endExclusive = low
         val start = (endExclusive - 6).coerceAtLeast(0)
         if (endExclusive - start < 6) return emptyList()
-        return minutes.subList(start, endExclusive).map { it.candle }
+        val selected = minutes.subList(start, endExclusive)
+        if (selected.zipWithNext().any { (a, b) -> b.t - a.t != 60_000L }) return emptyList()
+        return selected.map { it.candle }
     }
 
     private fun readFunds(): Map<String, List<Fund>> {
