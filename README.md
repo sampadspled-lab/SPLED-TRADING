@@ -46,6 +46,7 @@ Android technical market-analysis and paper-trading app for Binance USDⓈ-M USD
 
 - Scanner synchronises handset time against Binance server time before candle-close, mark-price and quote-freshness comparisons; the offset is rechecked every five minutes.
 - A signal sourced from 3-minute candles expires after nine minutes, preventing a several-candle-old setup from being treated as fresh while retaining a practical full-universe scan window.
+- Paper positions now close at the 15-minute maximum holding limit when neither stop nor target has already closed them.
 - CI artifact names identify the actual 2.9.10 build instead of the inherited 2.9.7 label.
 
 ## Validation
