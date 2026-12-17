@@ -24,7 +24,7 @@ internal data class ShortTermMovementPlan(
  */
 internal object ShortTermMovementIntelligence {
     const val INPUT_INTERVAL = "3m"
-    const val MIN_GROSS_MOVE_PCT = 0.40
+    const val MIN_GROSS_MOVE_PCT = 0.30
     const val MAX_GROSS_TARGET_PCT = 0.70
 
     private const val MIN_STOP_PCT = 0.05
@@ -65,13 +65,12 @@ internal object ShortTermMovementIntelligence {
         val bearishBreakout = last.close < priorLow
         val vwap = rollingVwap(candles.takeLast(12))
 
-        // Keep the original seven directional votes intact.
+        // Six directional votes. Relative volume is activity confirmation, not a direction vote.
         val longVotes = listOf(
             emaFast > emaSlow,
             rsiNow in 45.0..88.0 && rsiSlope >= -0.10,
             momentumPct > 0.005,
             macdNow > 0.0 || macdNow >= macdBefore,
-            relativeVolume >= 0.90,
             bullishBar || bullishBreakout,
             price >= vwap
         ).count { it }
@@ -80,122 +79,159 @@ internal object ShortTermMovementIntelligence {
             rsiNow in 12.0..55.0 && rsiSlope <= 0.10,
             momentumPct < -0.005,
             macdNow < 0.0 || macdNow <= macdBefore,
-            relativeVolume >= 0.90,
             bearishBar || bearishBreakout,
             price <= vwap
         ).count { it }
 
-        // Evaluate both directions independently. The old engine chose one side first,
-        // then returned null on a wrong-way rejection without checking the opposite side.
+        // Evaluate every eligible side through the complete target/stop/cost pipeline.
         val longWrongWay = WrongWayTradeGuard.assess(candles, "LONG")
         val shortWrongWay = WrongWayTradeGuard.assess(candles, "SHORT")
         val dmi = directionalMovement(candles, 14)
         val takerBuyRatio = takerBuyRatio(candles.takeLast(5))
-        val side = DirectionalSidePolicy.selectSide(
-            longVotes = longVotes,
-            shortVotes = shortVotes,
-            longWrongWayAccepted = longWrongWay.accepted,
-            shortWrongWayAccepted = shortWrongWay.accepted,
-            adx = dmi.adx,
-            plusDi = dmi.plusDi,
-            minusDi = dmi.minusDi,
-            takerBuyRatio = takerBuyRatio
-        ) ?: return null
-        val isLong = side == "LONG"
+        val preferredSide = DirectionalSidePolicy.selectSide(
+            longVotes, shortVotes, longWrongWay.accepted, shortWrongWay.accepted,
+            dmi.adx, dmi.plusDi, dmi.minusDi, takerBuyRatio
+        )
+        val eligibleSides = DirectionalSidePolicy.eligibleSides(
+            longVotes, shortVotes, longWrongWay.accepted, shortWrongWay.accepted,
+            dmi.adx, dmi.plusDi, dmi.minusDi, takerBuyRatio
+        ).sortedBy { if (it == preferredSide) 0 else 1 }
+        if (eligibleSides.isEmpty()) return null
 
-        // Trend strength and taker-flow confluence remain directional scoring inputs.
-        val dmiAligned = dmi.adx >= 18.0 &&
-            if (isLong) dmi.plusDi > dmi.minusDi else dmi.minusDi > dmi.plusDi
-        val takerFlowAligned = takerBuyRatio?.let {
-            if (isLong) it >= 0.53 else it <= 0.47
-        } ?: false
         val previousAtr = atr(candles.dropLast(5).takeLast(14))
         val recentAtrExpansion = if (previousAtr > 1e-12) recentAtr / previousAtr else 1.0
         val volatilityExpanding = recentAtrExpansion >= 1.12
-        val breakoutConfirmed = if (isLong) bullishBreakout && relativeVolume >= 1.10
-            else bearishBreakout && relativeVolume >= 1.10
-
-        val extraConfluence = (if (dmiAligned) 5.0 else 0.0) +
-            (if (takerFlowAligned) 4.0 else 0.0) +
-            (if (volatilityExpanding) 3.0 else 0.0) +
-            (if (breakoutConfirmed) 3.0 else 0.0)
-
-        // Movement capacity is a capped recent-volatility proxy, never a probability claim.
         val grossCapacity = max(
             atrPct * 3.8,
             max(shortRangePct * 1.10, abs(momentumPct) * 1.80)
         )
-        if (!grossCapacity.isFinite() || grossCapacity < MIN_GROSS_MOVE_PCT) return null
+        if (!grossCapacity.isFinite() || grossCapacity <= 0.0) return null
 
-        // Faster movers earn a larger target, within the user's 0.40%-0.70% gross band.
-        val capacityTarget = (grossCapacity * 0.65)
-            .coerceIn(MIN_GROSS_MOVE_PCT, MAX_GROSS_TARGET_PCT)
-        val nearbyStructureRoom = nearestSwingRoomPct(candles, side, price)
-        // Respect nearby opposing swings, except when a high-volume breakout has directional
-        // DMI support. In that case the broken level becomes a breakout/retest reference.
-        val breakoutHasPressure = breakoutConfirmed && dmiAligned &&
-            (takerFlowAligned || relativeVolume >= 1.20)
-        if (nearbyStructureRoom != null &&
-            nearbyStructureRoom < MIN_GROSS_MOVE_PCT + 0.025 && !breakoutHasPressure
-        ) return null
-        val structureLimitedTarget = if (nearbyStructureRoom != null &&
-            nearbyStructureRoom >= MIN_GROSS_MOVE_PCT + 0.025
-        ) nearbyStructureRoom - 0.025 else capacityTarget
-        val targetGrossPct = min(capacityTarget, structureLimitedTarget)
-        if (targetGrossPct + 1e-9 < MIN_GROSS_MOVE_PCT) return null
+        val capacityTarget = min(grossCapacity * 0.65, MAX_GROSS_TARGET_PCT)
+        val entrySlippageRate = NetProfitPolicy.BASE_SLIPPAGE_PER_SIDE_RATE + spreadPct / 200.0
+        val sidePlans = mutableListOf<ShortTermMovementPlan>()
 
-        val target = if (isLong) price * (1.0 + targetGrossPct / 100.0)
-            else price * (1.0 - targetGrossPct / 100.0)
-        val expectedNet = NetProfitPolicy.netReturnPct(
-            side, price, target, NetProfitPolicy.FEE_PER_SIDE_RATE, exitSlippage
-        ) ?: return null
-        if (expectedNet <= 0.0) return null
+        for (side in eligibleSides) {
+            val isLong = side == "LONG"
+            val dmiAligned = dmi.adx >= 18.0 &&
+                if (isLong) dmi.plusDi > dmi.minusDi else dmi.minusDi > dmi.plusDi
+            val takerFlowAligned = takerBuyRatio?.let {
+                if (isLong) it >= 0.53 else it <= 0.47
+            } ?: false
+            val breakoutConfirmed = if (isLong) bullishBreakout && relativeVolume >= 1.10
+                else bearishBreakout && relativeVolume >= 1.10
+            val extraConfluence = (if (dmiAligned) 5.0 else 0.0) +
+                (if (takerFlowAligned) 4.0 else 0.0) +
+                (if (volatilityExpanding) 3.0 else 0.0) +
+                (if (breakoutConfirmed) 3.0 else 0.0)
 
-        val stopBars = candles.takeLast(8)
-        val structuralStop = if (isLong) {
-            stopBars.minOf { it.low } - recentAtr * 0.05
-        } else {
-            stopBars.maxOf { it.high } + recentAtr * 0.05
+            // Turn the required net return into a side-specific gross target floor.
+            // Entry estimate includes half-spread plus base slippage; final quote is rechecked later.
+            val estimatedEntryFill = if (isLong) price * (1.0 + entrySlippageRate)
+                else price * (1.0 - entrySlippageRate)
+            val requiredGrossForNet = NetProfitPolicy.grossMovePctForNetTarget(
+                side = side,
+                entryFillPrice = estimatedEntryFill,
+                targetNetPct = NetProfitPolicy.MIN_ACTIONABLE_NET_TARGET_PCT,
+                feeRate = NetProfitPolicy.FEE_PER_SIDE_RATE,
+                exitSlippageRate = exitSlippage
+            ) ?: continue
+            val minimumTargetGrossPct = max(MIN_GROSS_MOVE_PCT, requiredGrossForNet)
+            if (minimumTargetGrossPct > MAX_GROSS_TARGET_PCT ||
+                capacityTarget + 1e-9 < minimumTargetGrossPct
+            ) continue
+
+            val nearbyStructureRoom = nearestSwingRoomPct(candles, side, price)
+            val breakoutHasPressure = breakoutConfirmed && dmiAligned &&
+                (takerFlowAligned || relativeVolume >= 1.20)
+            if (nearbyStructureRoom != null &&
+                nearbyStructureRoom < minimumTargetGrossPct + 0.025 && !breakoutHasPressure
+            ) continue
+            val structureLimitedTarget = if (nearbyStructureRoom != null &&
+                nearbyStructureRoom >= minimumTargetGrossPct + 0.025
+            ) nearbyStructureRoom - 0.025 else capacityTarget
+            val targetGrossPct = min(capacityTarget, structureLimitedTarget)
+            if (targetGrossPct + 1e-9 < minimumTargetGrossPct) continue
+
+            val estimatedTarget = if (isLong) {
+                estimatedEntryFill * (1.0 + targetGrossPct / 100.0)
+            } else {
+                estimatedEntryFill * (1.0 - targetGrossPct / 100.0)
+            }
+            val expectedNet = NetProfitPolicy.netReturnPct(
+                side, estimatedEntryFill, estimatedTarget,
+                NetProfitPolicy.FEE_PER_SIDE_RATE, exitSlippage
+            ) ?: continue
+            if (expectedNet + 1e-9 < NetProfitPolicy.MIN_ACTIONABLE_NET_TARGET_PCT) continue
+
+            val target = if (isLong) price * (1.0 + targetGrossPct / 100.0)
+                else price * (1.0 - targetGrossPct / 100.0)
+            val stopBars = candles.takeLast(8)
+            val structuralStop = if (isLong) {
+                stopBars.minOf { it.low } - recentAtr * 0.05
+            } else {
+                stopBars.maxOf { it.high } + recentAtr * 0.05
+            }
+            val stopPct = abs(price - structuralStop) / price * 100.0
+            if (!stopPct.isFinite() || stopPct !in MIN_STOP_PCT..MAX_STOP_PCT) continue
+
+            val baseVotes = if (isLong) longVotes else shortVotes
+            val volumeAligned = relativeVolume >= 1.0 &&
+                if (isLong) bullishBar || bullishBreakout else bearishBar || bearishBreakout
+            val volumeBonus = if (volumeAligned) min(6.0, max(0.0, (relativeVolume - 1.0) * 3.0))
+                else 0.0
+            val riskReward = targetGrossPct / stopPct
+            val riskRewardAdjustment = when {
+                riskReward >= 1.0 -> 4.0
+                riskReward >= 0.75 -> 1.0
+                else -> -4.0
+            }
+            val score = (
+                48.0 + baseVotes * 5.0 + volumeBonus + extraConfluence + riskRewardAdjustment
+            ).coerceIn(0.0, 98.0)
+
+            val flowText = takerBuyRatio?.let { " · taker buy %.0f%%".format(it * 100.0) }
+                ?: " · taker flow n/a"
+            val volumeText = if (volumeAligned) " · directional volume confirmed"
+                else " · RVOL %.2fx (no directional vote)".format(relativeVolume)
+            val reason = "ATR %.3f%% · RSI7 %.1f (slope %+.2f) · EMA8/21 · MACD".format(atrPct, rsiNow, rsiSlope) +
+                " · directional votes $baseVotes/6" + volumeText +
+                " · DMI ADX %.1f".format(dmi.adx) +
+                (if (dmiAligned) " aligned" else " neutral") +
+                flowText +
+                " · ATR expansion %.2fx".format(recentAtrExpansion) +
+                " · estimated movement capacity %.2f%%".format(grossCapacity) +
+                " · target %.2f%% gross / %.3f%% estimated net".format(targetGrossPct, expectedNet)
+
+            sidePlans += ShortTermMovementPlan(
+                side = side,
+                score = score,
+                entry = price,
+                target = target,
+                stop = structuralStop,
+                stopPct = stopPct,
+                targetGrossPct = targetGrossPct,
+                expectedGrossMovePct = grossCapacity,
+                expectedNetPct = expectedNet,
+                spreadPct = spreadPct,
+                reason = reason
+            )
         }
-        val stopPct = abs(price - structuralStop) / price * 100.0
-        if (!stopPct.isFinite() || stopPct !in MIN_STOP_PCT..MAX_STOP_PCT) return null
+        return selectBestQualified(sidePlans)
+    }
 
-        val baseVotes = if (isLong) longVotes else shortVotes
-        val volumeBonus = min(6.0, max(0.0, (relativeVolume - 1.0) * 3.0))
-        val riskReward = targetGrossPct / stopPct
-        val riskRewardAdjustment = when {
-            riskReward >= 1.0 -> 4.0
-            riskReward >= 0.75 -> 1.0
-            else -> -4.0
-        }
-        val score = (
-            48.0 + baseVotes * 5.0 + volumeBonus + extraConfluence + riskRewardAdjustment
-        ).coerceIn(0.0, 98.0)
-
-        val flowText = takerBuyRatio?.let { " · taker buy %.0f%%".format(it * 100.0) }
-            ?: " · taker flow n/a"
-        val reason = "ATR %.3f%% · RSI7 %.1f (slope %+.2f) · EMA8/21 · MACD".format(atrPct, rsiNow, rsiSlope) +
-            " · base votes $baseVotes/7 · DMI ADX %.1f".format(dmi.adx) +
-            (if (dmiAligned) " aligned" else " neutral") +
-            flowText +
-            " · RVOL %.2fx".format(relativeVolume) +
-            " · ATR expansion %.2fx".format(recentAtrExpansion) +
-            " · estimated movement capacity %.2f%%".format(grossCapacity) +
-            " · target %.2f%% gross / %.3f%% net".format(targetGrossPct, expectedNet)
-
-        return ShortTermMovementPlan(
-            side = side,
-            score = score,
-            entry = price,
-            target = target,
-            stop = structuralStop,
-            stopPct = stopPct,
-            targetGrossPct = targetGrossPct,
-            expectedGrossMovePct = grossCapacity,
-            expectedNetPct = expectedNet,
-            spreadPct = spreadPct,
-            reason = reason
+    /** Final choice occurs only after each direction passes its side-specific plan checks. */
+    internal fun selectBestQualified(
+        plans: List<ShortTermMovementPlan>
+    ): ShortTermMovementPlan? {
+        val ranked = plans.sortedWith(
+            compareByDescending<ShortTermMovementPlan> { it.score }
+                .thenByDescending { it.expectedNetPct }
+                .thenBy { it.stopPct }
         )
+        if (ranked.isEmpty()) return null
+        val runnerUp = ranked.getOrNull(1) ?: return ranked.first()
+        return ranked.first().takeIf { it.score - runnerUp.score >= 3.0 }
     }
 
     private data class DmiResult(val adx: Double, val plusDi: Double, val minusDi: Double)

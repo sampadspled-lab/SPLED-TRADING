@@ -23,7 +23,7 @@ class ShortTermMovementIntelligenceTest {
         }
     }
 
-    @Test fun usesThreeMinuteBarsAndPreservesOriginalSevenVotes() {
+    @Test fun usesThreeMinuteBarsAndKeepsVolumeSeparateFromDirectionalVotes() {
         assertEquals("3m", ShortTermMovementIntelligence.INPUT_INTERVAL)
         val plan = ShortTermMovementIntelligence.analyze(trend(true), 0.02)
         assertNotNull(plan)
@@ -34,6 +34,8 @@ class ShortTermMovementIntelligenceTest {
         assertTrue(plan.reason.contains("DMI ADX"))
         assertTrue(plan.targetGrossPct >= ShortTermMovementIntelligence.MIN_GROSS_MOVE_PCT)
         assertTrue(plan.targetGrossPct <= ShortTermMovementIntelligence.MAX_GROSS_TARGET_PCT)
+        assertTrue(plan.expectedNetPct >= NetProfitPolicy.MIN_ACTIONABLE_NET_TARGET_PCT)
+        assertTrue(plan.targetGrossPct < 0.40)
         assertEquals(
             plan.targetGrossPct,
             (plan.target / plan.entry - 1.0) * 100.0,
@@ -45,7 +47,8 @@ class ShortTermMovementIntelligenceTest {
         val plan = ShortTermMovementIntelligence.analyze(trend(false), 0.02)
         assertNotNull(plan)
         assertEquals("SHORT", plan!!.side)
-        assertTrue(plan.targetGrossPct in 0.40..0.70)
+        assertTrue(plan.targetGrossPct in ShortTermMovementIntelligence.MIN_GROSS_MOVE_PCT..ShortTermMovementIntelligence.MAX_GROSS_TARGET_PCT)
+        assertTrue(plan.expectedNetPct >= NetProfitPolicy.MIN_ACTIONABLE_NET_TARGET_PCT)
         assertEquals(plan.targetGrossPct, (1.0 - plan.target / plan.entry) * 100.0, 1e-6)
     }
 
@@ -63,6 +66,30 @@ class ShortTermMovementIntelligenceTest {
             5, 4, false, true, 28.0, 11.0, 26.0, 0.34
         )
         assertEquals("SHORT", side)
+    }
+
+    private fun qualifiedPlan(side: String, score: Double) = ShortTermMovementPlan(
+        side = side, score = score, entry = 100.0,
+        target = if (side == "LONG") 100.4 else 99.6,
+        stop = if (side == "LONG") 99.7 else 100.3,
+        stopPct = 0.30, targetGrossPct = 0.40,
+        expectedGrossMovePct = 0.70, expectedNetPct = 0.18,
+        spreadPct = 0.02, reason = "synthetic qualified plan"
+    )
+
+    @Test fun choosesOppositeSideWhenOnlyThatFullPlanSurvivesGeometryAndCosts() {
+        assertEquals(
+            "SHORT",
+            ShortTermMovementIntelligence.selectBestQualified(listOf(qualifiedPlan("SHORT", 84.0)))?.side
+        )
+    }
+
+    @Test fun refusesTwoNearlyEqualFullyQualifiedDirections() {
+        assertNull(
+            ShortTermMovementIntelligence.selectBestQualified(
+                listOf(qualifiedPlan("LONG", 82.0), qualifiedPlan("SHORT", 80.0))
+            )
+        )
     }
 
     @Test fun flatMarketAndUntradeableSpreadDoNotCreateSignals() {

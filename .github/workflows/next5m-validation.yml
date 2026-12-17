@@ -53,8 +53,8 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          grep -Fq 'versionCode = 32' app/build.gradle.kts
-          grep -Fq 'versionName = "2.9.14"' app/build.gradle.kts
+          grep -Fq 'versionCode = 33' app/build.gradle.kts
+          grep -Fq 'versionName = "2.9.15"' app/build.gradle.kts
           test -s app/src/main/java/com/spledtrading/app/MainActivity.kt
           test -s app/src/main/java/com/spledtrading/app/ShortTermMovementIntelligence.kt
           test -s app/src/main/java/com/spledtrading/app/NetProfitPolicy.kt
@@ -84,6 +84,7 @@ jobs:
           grep -q 'PaperExitPolicy.closeReason' app/src/main/java/com/spledtrading/app/MainActivity.kt
           grep -q 'FastTargetPriorityPolicy.rank' app/src/main/java/com/spledtrading/app/MainActivity.kt
           grep -q 'DirectionalSidePolicy.selectSide' app/src/main/java/com/spledtrading/app/ShortTermMovementIntelligence.kt
+          grep -q 'DirectionalSidePolicy.eligibleSides' app/src/main/java/com/spledtrading/app/ShortTermMovementIntelligence.kt
           grep -q 'lastManualScanAt' app/src/main/java/com/spledtrading/app/MainActivity.kt
           grep -q 'SignalPanel(signals, lastManualScanAt, lastManualScanFxRate)' app/src/main/java/com/spledtrading/app/MainActivity.kt
           grep -q 'paper.enter(result.signals)' app/src/main/java/com/spledtrading/app/MainActivity.kt
@@ -104,7 +105,9 @@ jobs:
           grep -Fq 'INPUT_INTERVAL = "3m"' app/src/main/java/com/spledtrading/app/ShortTermMovementIntelligence.kt
           grep -Fq 'interval=${ShortTermMovementIntelligence.INPUT_INTERVAL}' app/src/main/java/com/spledtrading/app/MainActivity.kt
           if grep -q 'interval=1m' app/src/main/java/com/spledtrading/app/MainActivity.kt; then echo 'Legacy one-minute scanner route detected'; exit 1; fi
-          grep -q 'MIN_GROSS_MOVE_PCT = 0.40' app/src/main/java/com/spledtrading/app/ShortTermMovementIntelligence.kt
+          grep -q 'MIN_GROSS_MOVE_PCT = 0.30' app/src/main/java/com/spledtrading/app/ShortTermMovementIntelligence.kt
+          grep -q 'MIN_ACTIONABLE_NET_TARGET_PCT = MIN_NET_PROFIT_PCT' app/src/main/java/com/spledtrading/app/NetProfitPolicy.kt
+          grep -q 'actualNetAtTarget + 1e-9 < NetProfitPolicy.MIN_ACTIONABLE_NET_TARGET_PCT' app/src/main/java/com/spledtrading/app/MainActivity.kt
           grep -q 'MAX_GROSS_TARGET_PCT = 0.70' app/src/main/java/com/spledtrading/app/ShortTermMovementIntelligence.kt
           grep -q 'targetGrossPct' app/src/main/java/com/spledtrading/app/MainActivity.kt
           grep -q 'private fun directionalMovement' app/src/main/java/com/spledtrading/app/ShortTermMovementIntelligence.kt
@@ -114,7 +117,7 @@ jobs:
           grep -Eq 'MAX_ADVERSE_LIVE_MOVE_PCT[[:space:]]*=[[:space:]]*0\.20' app/src/main/java/com/spledtrading/app/WrongWayTradeGuard.kt
           grep -q 'WrongWayTradeGuard.assess' app/src/main/java/com/spledtrading/app/ShortTermMovementIntelligence.kt
           grep -q 'ROUND_TRIP_FEE_PCT = 0.075' app/src/main/java/com/spledtrading/app/NetProfitPolicy.kt
-          echo 'Adaptive 3m engine, independent LONG/SHORT validation, immutable manual signal snapshot and price-based exits found.'
+          echo 'Adaptive 3m engine, full two-sided plan validation, cost-aware net target floor, immutable manual snapshot and price-based exits found.'
 
       - name: Run Android unit tests
         shell: bash
@@ -141,7 +144,7 @@ jobs:
       - name: Upload verified APK
         uses: actions/upload-artifact@v4
         with:
-          name: SPLED-TRADING-2.9.14-MANUAL-SNAPSHOT-DIRECTION-AUDIT-DEBUG-APK
+          name: SPLED-TRADING-2.9.15-DIRECTION-FIRST-ADAPTIVE-NET-DEBUG-APK
           path: app/build/outputs/apk/debug/app-debug.apk
           if-no-files-found: error
           retention-days: 14
@@ -150,7 +153,7 @@ jobs:
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: SPLED-2.9.14-VALIDATION-REPORTS
+          name: SPLED-2.9.15-VALIDATION-REPORTS
           path: |
             unit-test.log
             assemble.log

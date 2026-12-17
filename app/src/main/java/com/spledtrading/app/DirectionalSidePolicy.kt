@@ -1,9 +1,9 @@
 package com.spledtrading.app
 
 /**
- * Chooses between independently checked LONG and SHORT candidates.
- * A direction is eligible only when its own vote count and wrong-way check pass.
- * Strong, agreeing DMI and taker-flow evidence can veto the opposite direction.
+ * Builds an eligibility list for both directions before a complete trade plan is chosen.
+ * A direction must meet its own vote threshold and wrong-way check. Strong, agreeing
+ * DMI and taker-flow evidence can veto the side they jointly oppose.
  */
 internal object DirectionalSidePolicy {
     private const val MIN_VOTES = 4
@@ -13,6 +13,22 @@ internal object DirectionalSidePolicy {
     private const val STRONG_FLOW_SELL = 0.45
     private const val MIN_SCORE_EDGE = 3.0
 
+    /** Returns every independently eligible side, ordered by directional evidence. */
+    fun eligibleSides(
+        longVotes: Int,
+        shortVotes: Int,
+        longWrongWayAccepted: Boolean,
+        shortWrongWayAccepted: Boolean,
+        adx: Double,
+        plusDi: Double,
+        minusDi: Double,
+        takerBuyRatio: Double?
+    ): List<String> = evaluateSides(
+        longVotes, shortVotes, longWrongWayAccepted, shortWrongWayAccepted,
+        adx, plusDi, minusDi, takerBuyRatio
+    ).map { it.first }
+
+    /** Legacy preference helper; the full planner validates both complete plans. */
     fun selectSide(
         longVotes: Int,
         shortVotes: Int,
@@ -23,6 +39,32 @@ internal object DirectionalSidePolicy {
         minusDi: Double,
         takerBuyRatio: Double?
     ): String? {
+        val candidates = evaluateSides(
+            longVotes, shortVotes, longWrongWayAccepted, shortWrongWayAccepted,
+            adx, plusDi, minusDi, takerBuyRatio
+        )
+        if (candidates.isEmpty()) return null
+        if (candidates.size == 1) return candidates.first().first
+        val longScore = candidates.firstOrNull { it.first == "LONG" }?.second ?: return "SHORT"
+        val shortScore = candidates.firstOrNull { it.first == "SHORT" }?.second ?: return "LONG"
+        val edge = longScore - shortScore
+        return when {
+            edge >= MIN_SCORE_EDGE -> "LONG"
+            edge <= -MIN_SCORE_EDGE -> "SHORT"
+            else -> null
+        }
+    }
+
+    private fun evaluateSides(
+        longVotes: Int,
+        shortVotes: Int,
+        longWrongWayAccepted: Boolean,
+        shortWrongWayAccepted: Boolean,
+        adx: Double,
+        plusDi: Double,
+        minusDi: Double,
+        takerBuyRatio: Double?
+    ): List<Pair<String, Double>> {
         val dmiDirection = when {
             adx.isFinite() && adx >= STRONG_ADX &&
                 plusDi.isFinite() && minusDi.isFinite() &&
@@ -39,28 +81,24 @@ internal object DirectionalSidePolicy {
                 takerBuyRatio <= STRONG_FLOW_SELL && takerBuyRatio >= 0.0 -> -1
             else -> 0
         }
-
-        // Two independent confirmations agreeing against a side veto that side.
         val longOpposed = dmiDirection == -1 && flowDirection == -1
         val shortOpposed = dmiDirection == 1 && flowDirection == 1
-        val longEligible = longVotes >= MIN_VOTES && longWrongWayAccepted && !longOpposed
-        val shortEligible = shortVotes >= MIN_VOTES && shortWrongWayAccepted && !shortOpposed
-
-        if (longEligible && !shortEligible) return "LONG"
-        if (shortEligible && !longEligible) return "SHORT"
-        if (!longEligible && !shortEligible) return null
-
-        val longScore = directionalScore(longVotes, 1, dmiDirection, flowDirection)
-        val shortScore = directionalScore(shortVotes, -1, dmiDirection, flowDirection)
-        val edge = longScore - shortScore
-        return when {
-            edge >= MIN_SCORE_EDGE -> "LONG"
-            edge <= -MIN_SCORE_EDGE -> "SHORT"
-            else -> null
+        val candidates = mutableListOf<Pair<String, Double>>()
+        if (longVotes >= MIN_VOTES && longWrongWayAccepted && !longOpposed) {
+            candidates += "LONG" to directionalScore(longVotes, 1, dmiDirection, flowDirection)
         }
+        if (shortVotes >= MIN_VOTES && shortWrongWayAccepted && !shortOpposed) {
+            candidates += "SHORT" to directionalScore(shortVotes, -1, dmiDirection, flowDirection)
+        }
+        return candidates.sortedByDescending { it.second }
     }
 
-    private fun directionalScore(votes: Int, direction: Int, dmiDirection: Int, flowDirection: Int): Double {
+    private fun directionalScore(
+        votes: Int,
+        direction: Int,
+        dmiDirection: Int,
+        flowDirection: Int
+    ): Double {
         val dmi = when (dmiDirection) {
             direction -> 5.0
             -direction -> -5.0

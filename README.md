@@ -1,4 +1,4 @@
-# SPLED TRADING 2.9.14 — USDⓈ-M Futures
+# SPLED TRADING 2.9.15 — USDⓈ-M Futures
 
 Upgrade base: verified SPLED TRADING 2.9.10 source branch; this release increments the Android version code for safe in-place installation.
 
@@ -17,7 +17,7 @@ Android technical market-analysis and paper-trading app for Binance USDⓈ-M USD
 ## Signal and market intelligence
 
 - Completed 3-minute technical engine scans up to 600 eligible contracts ranked by turnover and movement.
-- Original seven votes remain: EMA, RSI slope, momentum, MACD, relative volume, candle strength/breakout and VWAP.
+- Six independent directional votes cover EMA, RSI slope, momentum, MACD, candle structure/breakout and VWAP; relative volume is a directional confirmation/score input, never a shared LONG-and-SHORT vote.
 - ATR, Wilder ADX/+DI/-DI, taker-buy volume, ATR expansion, structural swing room and wrong-way checks remain.
 - Up to 40 preliminary candidates receive 15-minute and 1-hour trend context, BOS/liquidity-sweep structure, 5/10/20-bar taker-flow delta, relative strength versus BTC, open-interest change snapshots and order-book depth imbalance.
 - Extra context adjusts ranking only. Missing feeds or conflicting context do not create new hard vetoes; executable-quote, freshness, structural-stop and risk safeguards remain.
@@ -26,7 +26,7 @@ Android technical market-analysis and paper-trading app for Binance USDⓈ-M USD
 ## Fixed entry, exits and fees
 
 - Each accepted signal shows one fixed executable entry using the appropriate bid/ask plus residual slippage. Paper positions use that same entry.
-- Target adapts to movement capacity and nearby opposing structure, within 0.40%–0.70% gross.
+- Target adapts to movement capacity and nearby opposing structure. The gross floor can move below 0.40% only when observed spread/slippage still supports at least 0.15% estimated net return; maximum gross target remains 0.70%.
 - Structural invalidation determines the stop.
 - There is no clock-based exit for an open paper position: the position remains open until its stop, take-profit or manual close.
 - Complete round-trip fee is 0.075%; estimated execution slippage and spread are accounted separately.
@@ -69,6 +69,14 @@ Android technical market-analysis and paper-trading app for Binance USDⓈ-M USD
 - Direction analysis evaluates LONG and SHORT independently. Each side must meet its own directional-vote and wrong-way checks. If the initially stronger vote side fails, the opposite side can be selected only when it independently qualifies.
 - Strong ADX/DMI and taker-buy/sell evidence agreeing against one side veto that side. If neither direction is sufficiently clear, the engine returns no signal rather than blindly reversing.
 - These are technical decision rules, not a claim that reversals or wrong-way trades can be eliminated.
+
+## 2.9.15 — full two-sided qualification and cost-aware small targets
+
+- LONG and SHORT candidates are carried independently through movement-capacity, opposing-swing room, structural-stop and estimated-net-return checks. A side that fails a complete-plan check no longer prevents the opposite independently qualified side from being considered.
+- When both complete plans qualify, the engine selects only with a minimum score edge; near-tied directions remain NO TRADE.
+- Relative volume is no longer counted as a direction vote for both sides. It contributes only as supportive strength when candle structure/breakout agrees with that direction.
+- The gross target floor is adaptive to spread and exit slippage, with a 0.30% absolute floor and a 0.15% minimum estimated net target. The scanner repeats the net threshold using the final executable bid/ask before displaying a signal.
+- These are technical rule changes, not a measured win-rate improvement or a guarantee of correct direction. Forward paper results remain necessary before considering real-money execution.
 
 ## Validation
 

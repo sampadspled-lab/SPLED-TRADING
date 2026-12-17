@@ -34,6 +34,20 @@ class DirectionalSidePolicyTest {
         ))
     }
 
+    @Test fun bothIndependentlyQualifiedSidesAreReturnedForFullPlanEvaluation() {
+        assertEquals(
+            listOf("LONG", "SHORT"),
+            DirectionalSidePolicy.eligibleSides(4, 4, true, true, 12.0, 20.0, 19.0, 0.50)
+        )
+    }
+
+    @Test fun strongOpposingDmiAndFlowRemoveOnlyTheOpposedSideFromEligibility() {
+        assertEquals(
+            listOf("SHORT"),
+            DirectionalSidePolicy.eligibleSides(6, 5, true, true, 31.0, 14.0, 29.0, 0.38)
+        )
+    }
+
     @Test fun malformedConfluenceCannotCreateOrFlipDirection() {
         assertEquals("SHORT", DirectionalSidePolicy.selectSide(
             5, 4, false, true, Double.NaN, Double.NaN, Double.NaN, Double.NaN

@@ -682,9 +682,9 @@ private object BinancePublic {
             val actualNetAtTarget = NetProfitPolicy.netReturnPct(
                 signal.side, entryFill, target, NetProfitPolicy.FEE_PER_SIDE_RATE, exitSlipRate
             ) ?: continue
-            if (actualNetAtTarget <= 0.0) {
-                rejectionReasons["Gross target does not cover estimated costs"] =
-                    (rejectionReasons["Gross target does not cover estimated costs"] ?: 0) + 1
+            if (actualNetAtTarget + 1e-9 < NetProfitPolicy.MIN_ACTIONABLE_NET_TARGET_PCT) {
+                rejectionReasons["Verified net target below minimum after fees and slippage"] =
+                    (rejectionReasons["Verified net target below minimum after fees and slippage"] ?: 0) + 1
                 continue
             }
             val stopPct = abs(entryFill - signal.stop) / entryFill * 100.0
