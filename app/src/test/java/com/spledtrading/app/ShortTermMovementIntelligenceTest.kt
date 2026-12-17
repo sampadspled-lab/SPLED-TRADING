@@ -19,12 +19,12 @@ class ShortTermMovementIntelligenceTest {
                     if (i % 3 == 0) 0.10 else -0.17
                 }
                 i == 65 -> if (up) 0.15 else -0.15
-                else -> if (up) 0.02 else -0.02
+                else -> if (up) 0.07 else -0.07
             }
             val wick = when {
                 i < 55 -> 0.035
                 i < 65 -> 0.12
-                else -> 0.004
+                else -> 0.008
             }
             val open = price
             price += delta
@@ -55,6 +55,20 @@ class ShortTermMovementIntelligenceTest {
             (plan.target / plan.entry - 1.0) * 100.0,
             1e-6
         )
+    }
+
+    @Test fun structuralStopUsesTheLatestCompletedSignalCandleInvalidation() {
+        val longBars = trend(true)
+        val longPlan = ShortTermMovementIntelligence.analyze(longBars, 0.02)
+        assertNotNull(longPlan)
+        assertTrue(longPlan!!.stop < longBars.last().low)
+        assertTrue(longPlan.stop > longBars.takeLast(4).minOf { it.low })
+
+        val shortBars = trend(false)
+        val shortPlan = ShortTermMovementIntelligence.analyze(shortBars, 0.02)
+        assertNotNull(shortPlan)
+        assertTrue(shortPlan!!.stop > shortBars.last().high)
+        assertTrue(shortPlan.stop < shortBars.takeLast(4).maxOf { it.high })
     }
 
     @Test fun shortMomentumCanQualifyWithAnalysisDerivedTarget() {

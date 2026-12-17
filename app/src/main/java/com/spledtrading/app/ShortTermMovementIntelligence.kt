@@ -195,11 +195,14 @@ internal object ShortTermMovementIntelligence {
 
             val target = if (isLong) price * (1.0 + targetGrossPct / 100.0)
                 else price * (1.0 - targetGrossPct / 100.0)
-            val stopBars = candles.takeLast(4)
+            // Use the completed signal candle's actual invalidation extreme.
+            // The ATR buffer is technical; wider recent-bar extremes were making
+            // cost-inclusive RR fail even when the entry candle had a clear invalidation.
+            val signalBar = candles.last()
             val structuralStop = if (isLong) {
-                stopBars.minOf { it.low } - recentAtr * 0.05
+                signalBar.low - recentAtr * 0.05
             } else {
-                stopBars.maxOf { it.high } + recentAtr * 0.05
+                signalBar.high + recentAtr * 0.05
             }
             val stopPct = abs(price - structuralStop) / price * 100.0
             if (!stopPct.isFinite() || stopPct !in MIN_STOP_PCT..MAX_STOP_PCT) continue

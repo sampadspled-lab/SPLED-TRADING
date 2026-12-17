@@ -370,7 +370,7 @@ class HistoricalBacktest1000Test {
           "maximum_holding_time_minutes":15,
           "btc_regime_overlay":"BtcMarketRegimePolicy reconstructed from the latest 80 completed BTC 3m bars; score adjustment applied before the one-minute shortlist, matching live scanner order.",
           "money_risk_limits_enabled":false,
-          "stop_loss_source":"ShortTermMovementIntelligence structural four-bar swing level with ATR buffer; technical stop retained without fixed INR risk ceiling",
+          "stop_loss_source":"ShortTermMovementIntelligence latest completed 3m signal-candle low/high with a 0.05 x recent 15-bar ATR buffer; technical stop retained without fixed INR risk ceiling",
           "reporting_notional_inr_per_trade":$NOTIONAL,
           "reporting_notional_note":"Fixed notional converts percentage return into comparable INR P&L; it does not cap stop-loss distance or monetary risk.",
           "simultaneous_position_slots":$MAX_OPEN,
