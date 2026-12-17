@@ -19,11 +19,10 @@ internal object SignalDisplayFreshnessPolicy {
         if (!LiveMarketDataFreshnessPolicy.isFresh(livePriceUpdatedAtMs, localNowMs)) return false
         if (!SignalFreshnessPolicy.isEntryDriftAcceptable(entry, livePrice)) return false
         if (!SignalFreshnessPolicy.isPriceInsidePlan(side, livePrice, stop, target)) return false
-        if (markPrice != null) {
-            if (!LiveMarketDataFreshnessPolicy.isFresh(markUpdatedAtMs, localNowMs)) return false
-            if (!SignalFreshnessPolicy.isEntryDriftAcceptable(entry, markPrice)) return false
-            if (!SignalFreshnessPolicy.isPriceInsidePlan(side, markPrice, stop, target)) return false
-        }
+        if (markPrice == null) return false
+        if (!LiveMarketDataFreshnessPolicy.isFresh(markUpdatedAtMs, localNowMs)) return false
+        if (!SignalFreshnessPolicy.isEntryDriftAcceptable(entry, markPrice)) return false
+        if (!SignalFreshnessPolicy.isPriceInsidePlan(side, markPrice, stop, target)) return false
         return true
     }
 }
