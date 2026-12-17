@@ -1818,7 +1818,7 @@ private fun SpledApp(engine: PaperEngine) {
                                 } }
                                 item { PremiumCard("RISK CONTROLS", "USDⓈ-M perpetual paper simulation · mark-price valuation · no live orders") {
                                     Text("Maximum positions: $MAX_OPEN_POSITIONS · ₹50,000 notional cap per position · max 5x leverage", color = Muted, fontSize = 11.sp)
-                                    Text("Paper positions have no time-based auto-close: they stay open until structural stop, net take-profit or manual close. Mark price, max 5x leverage, risk ceilings and funding accounting remain active.", color = Muted, fontSize = 10.sp)
+                                    Text("Paper positions close at the technical structural stop, net take-profit, minimum-profit lock, 15-minute timeout or manual close. Mark price, max 5x leverage, risk ceilings and funding accounting remain active.", color = Muted, fontSize = 10.sp)
                                     Text("Manual sizing profile: ₹12,000 capital · 5x max leverage · ₹150 default risk per slot · ₹250 hard per-trade cap · ₹750 aggregate open-risk cap.", color = Muted, fontSize = 10.sp)
                                     Text("Up to five manual slots reserve ₹2,400 margin each. Signal cards show estimated rounded quantity after fees, spread and stop slippage; check current open risk before every trade.", color = Muted, fontSize = 9.sp)
                                     Text("USDT/INR reference is refreshed daily; approximate conversion only. Rates by ExchangeRate-API.", color = Muted, fontSize = 9.sp)
