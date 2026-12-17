@@ -88,7 +88,7 @@ private val Red = Color(0xFFFF7380)
 private val Muted = Color(0xFF9AABC8)
 private const val START_CAPITAL = 350_000.0
 private const val SLOT_CAP = 50_000.0
-private const val FX_USDT_INR_ESTIMATE = 1.0
+private const val MAX_LEVERAGE = 5.0
 private const val MAX_OPEN_POSITIONS = 5
 private const val MAX_SINGLE_TRADE_RISK_FRACTION = 0.005
 private const val MAX_AGGREGATE_RISK_FRACTION = 0.02
@@ -128,7 +128,7 @@ data class ClosedTrade(
     val pnl: Double, val reason: String, val closedAt: Long,
     /** Opening timestamp and notional are required for version-scoped validation metrics. */
     val openedAt: Long = 0L,
-    val notionalUsdt: Double = 0.0
+    val notionalInr: Double = 0.0
 )
 data class FuturesPremium(
     val markPrice: Double,
@@ -167,6 +167,32 @@ private object BinancePublic {
         val orderBook: OrderBookNotional?
     )
     private val openInterestSnapshots = ConcurrentHashMap<String, OpenInterestObservation>()
+    @Volatile private var currentUsdtInrRate = UsdtInrRatePolicy.FALLBACK_RATE
+    @Volatile private var lastFxRateRefreshAtMs = 0L
+    private const val FX_RATE_REFRESH_INTERVAL_MS = 24L * 60L * 60L * 1000L
+
+    fun usdtInrRate(): Double = currentUsdtInrRate
+
+    private fun refreshUsdtInrRateIfNeeded() {
+        val now = System.currentTimeMillis()
+        if (lastFxRateRefreshAtMs > 0L && now >= lastFxRateRefreshAtMs &&
+            now - lastFxRateRefreshAtMs < FX_RATE_REFRESH_INTERVAL_MS
+        ) return
+        val rate = runCatching {
+            val request = Request.Builder()
+                .url("https://open.er-api.com/v6/latest/USD")
+                .header("User-Agent", "SPLED-TRADING-Paper/2.9.10")
+                .get().build()
+            restClient.newCall(request).execute().use { response ->
+                if (!response.isSuccessful) return@use null
+                val payload = JSONObject(response.body?.string().orEmpty())
+                val value = payload.optJSONObject("rates")?.optDouble("INR", Double.NaN) ?: Double.NaN
+                value.takeIf { payload.optString("result") == "success" && UsdtInrRatePolicy.isValid(it) }
+            }
+        }.getOrNull()
+        if (rate != null) currentUsdtInrRate = rate
+        lastFxRateRefreshAtMs = if (rate != null) now else now - FX_RATE_REFRESH_INTERVAL_MS + 60L * 60L * 1000L
+    }
 
     // Exchange candle/mark timestamps are compared against Binance server time,
     // not the handset wall clock. Re-sync periodically to limit clock drift.
@@ -393,6 +419,7 @@ private object BinancePublic {
     ): ScanResult = withContext(Dispatchers.IO) {
         scanMutex.withLock {
         syncExchangeClockIfNeeded()
+        refreshUsdtInrRateIfNeeded()
         val info = JSONObject(get("/fapi/v1/exchangeInfo")).getJSONArray("symbols")
         val tickers = JSONArray(get("/fapi/v1/ticker/24hr"))
         val books = JSONArray(get("/fapi/v1/ticker/bookTicker"))
@@ -760,7 +787,7 @@ private class PaperEngine(context: Context) {
         (0 until a.length()).map { val o = a.getJSONObject(it); ClosedTrade(
             o.getString("symbol"),o.getString("side"),o.getDouble("entry"),o.getDouble("exit"),
             o.getDouble("pnl"),o.getString("reason"),o.getLong("closed"),
-            o.optLong("opened", 0L), o.optDouble("notionalUsdt", 0.0)) }
+            o.optLong("opened", 0L), o.optDouble("notionalInr", 0.0)) }
     }.getOrDefault(emptyList())
 
     fun reloadFromDisk() {
@@ -779,7 +806,7 @@ private class PaperEngine(context: Context) {
         val h = JSONArray()
         history.take(300).forEach { x -> h.put(JSONObject().put("symbol",x.symbol).put("side",x.side)
             .put("entry",x.entry).put("exit",x.exit).put("pnl",x.pnl).put("reason",x.reason)
-            .put("closed",x.closedAt).put("opened",x.openedAt).put("notionalUsdt",x.notionalUsdt)) }
+            .put("closed",x.closedAt).put("opened",x.openedAt).put("notionalInr",x.notionalInr)) }
         prefs.edit().putString("positions",p.toString()).putString("history",h.toString())
             .putInt("tradesToday",tradesToday)
             .putString("processed_signal_keys", processedSignalKeys.toList().takeLast(2_000).joinToString("\n"))
@@ -807,19 +834,20 @@ private class PaperEngine(context: Context) {
             val fee = NetProfitPolicy.FEE_PER_SIDE_RATE
             val slip = NetProfitPolicy.effectiveSlippageRate(s.spreadPct) ?: continue
             val exposure = SLOT_CAP
-            val collateral = exposure
+            val collateral = exposure / MAX_LEVERAGE
+            val fxRate = BinancePublic.usdtInrRate()
             // Signal.entry is the single verified ask/bid entry including residual slippage.
             val entry = s.entry
             val target = NetProfitPolicy.marketPriceForNetTarget(
                 s.side, entry, s.targetNetPct, fee, slip
             ) ?: continue
-            val qty = exposure / (entry * FX_USDT_INR_ESTIMATE)
+            val qty = exposure / (entry * fxRate)
             if (SignalFreshnessPolicy.riskAmount(entry, s.stop, s.side, qty) == null) continue
             val adverseStopFill = if (s.side == "LONG") s.stop * (1.0 - slip) else s.stop * (1.0 + slip)
             val lossDistance = if (s.side == "LONG") entry - adverseStopFill else adverseStopFill - entry
             if (!lossDistance.isFinite() || lossDistance <= 0.0) continue
-            val stopExitFee = adverseStopFill * qty * FX_USDT_INR_ESTIMATE * fee
-            val risk = lossDistance * qty * FX_USDT_INR_ESTIMATE + exposure * fee + stopExitFee
+            val stopExitFee = adverseStopFill * qty * fxRate * fee
+            val risk = lossDistance * qty * fxRate + exposure * fee + stopExitFee
             if (!risk.isFinite() || risk > singleTradeRiskLimit) continue
             if (current.sumOf { it.riskInr } + risk > aggregateRiskLimit) continue
             current.add(PaperPosition(UUID.randomUUID().toString(),slot,s.symbol,s.side,entry,qty,exposure,
@@ -834,16 +862,18 @@ private class PaperEngine(context: Context) {
     }
 
     private fun mark(p: PaperPosition): Double {
+        val fxRate = BinancePublic.usdtInrRate()
         val estimatedExit = if (p.side == "LONG") p.lastPrice * (1.0 - p.slipRate)
             else p.lastPrice * (1.0 + p.slipRate)
         val gross = (if (p.side == "LONG") estimatedExit - p.entry else p.entry - estimatedExit) *
-            p.qty * FX_USDT_INR_ESTIMATE
-        val exitNotionalInr = estimatedExit * p.qty * FX_USDT_INR_ESTIMATE
+            p.qty * fxRate
+        val exitNotionalInr = estimatedExit * p.qty * fxRate
         val exitFee = exitNotionalInr * p.feeRate
         return gross - p.entryCost - exitFee
     }
 
     private fun manage() {
+        val fxRate = BinancePublic.usdtInrRate()
         val survivors = mutableListOf<PaperPosition>()
         val closed = mutableListOf<ClosedTrade>()
         for (p in positions) {
@@ -863,13 +893,13 @@ private class PaperEngine(context: Context) {
                 val exit = if (updated.side == "LONG") updated.lastPrice * (1.0 - updated.slipRate)
                     else updated.lastPrice * (1.0 + updated.slipRate)
                 val gross = (if (updated.side == "LONG") exit - updated.entry else updated.entry - exit) *
-                    updated.qty * FX_USDT_INR_ESTIMATE
-                val exitNotional = exit * updated.qty * FX_USDT_INR_ESTIMATE
+                    updated.qty * fxRate
+                val exitNotional = exit * updated.qty * fxRate
                 val exitFee = exitNotional * updated.feeRate
                 closed.add(ClosedTrade(
                     updated.symbol, updated.side, updated.entry, exit,
                     gross - updated.entryCost - exitFee, reason, System.currentTimeMillis(),
-                    updated.openedAt, updated.entry * updated.qty
+                    updated.openedAt, updated.entry * updated.qty * fxRate
                 ))
             } else {
                 survivors.add(updated)
@@ -885,7 +915,7 @@ private class PaperEngine(context: Context) {
         val pnl = mark(p)
         history = listOf(ClosedTrade(
             p.symbol, p.side, p.entry, exit, pnl, "Manual paper close", System.currentTimeMillis(),
-            p.openedAt, p.entry * p.qty
+            p.openedAt, p.entry * p.qty * BinancePublic.usdtInrRate()
         )) + history
         positions = positions.filterNot { it.id == p.id }
         persist()
@@ -1308,7 +1338,7 @@ private fun SpledApp(engine: PaperEngine) {
                                                 Button(onClick = { mode = "VIRTUAL"; running = false; context.startService(Intent(context, TradingForegroundService::class.java).setAction(TradingForegroundService.ACTION_STOP)) }, modifier = Modifier.weight(1f), colors = ButtonDefaults.buttonColors(containerColor = if (mode == "VIRTUAL") Gold else Panel)) { Text("VIRTUAL", color = if (mode == "VIRTUAL") Color.Black else Color.White) }
                                                 OutlinedButton(onClick = { mode = "REAL"; running = false; context.startService(Intent(context, TradingForegroundService::class.java).setAction(TradingForegroundService.ACTION_STOP)) }, modifier = Modifier.weight(1f), colors = ButtonDefaults.outlinedButtonColors(contentColor = if (mode == "REAL") Gold else Color.White)) { Text("REAL · READ ONLY") }
                                             }
-                                            Text(if (mode == "VIRTUAL") "$350,000 simulated wallet · no real orders" else "Read-only preview · real order execution is disabled", color = if (mode == "VIRTUAL") Green else Color(0xFFFFD58A), fontSize = 10.sp)
+                                            Text(if (mode == "VIRTUAL") "₹350,000 simulated wallet · no real orders" else "Read-only preview · real order execution is disabled", color = if (mode == "VIRTUAL") Green else Color(0xFFFFD58A), fontSize = 10.sp)
                                         }
                                     }
                                 }
@@ -1320,8 +1350,8 @@ private fun SpledApp(engine: PaperEngine) {
                                     }
                                 }
                                 item { Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                    MetricCard("Virtual capital", if (mode == "VIRTUAL") "$350,000" else "Read only", Modifier.weight(1f))
-                                    MetricCard("Simulated equity", if (mode == "VIRTUAL") usd(START_CAPITAL + engine.realised() + engine.unrealised()) else "—", Modifier.weight(1f))
+                                    MetricCard("Virtual capital", if (mode == "VIRTUAL") "₹350,000" else "Read only", Modifier.weight(1f))
+                                    MetricCard("Simulated equity", if (mode == "VIRTUAL") inr(START_CAPITAL + engine.realised() + engine.unrealised()) else "—", Modifier.weight(1f))
                                 } }
                                 item { Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                                     MetricCard("Today's P&L", if (mode == "VIRTUAL") inr(engine.dailyPnl()) else "—", Modifier.weight(1f), if (mode == "VIRTUAL") engine.dailyPnl() >= 0 else null)
@@ -1349,7 +1379,7 @@ private fun SpledApp(engine: PaperEngine) {
                             }
                             2 -> {
                                 item { PageHeading("Portfolio", "Virtual positions and performance") }
-                                item { Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) { MetricCard("Realised P&L", usd(engine.realised()), Modifier.weight(1f), engine.realised() >= 0); MetricCard("Unrealised P&L", usd(engine.unrealised()), Modifier.weight(1f), engine.unrealised() >= 0) } }
+                                item { Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) { MetricCard("Realised P&L", inr(engine.realised()), Modifier.weight(1f), engine.realised() >= 0); MetricCard("Unrealised P&L", inr(engine.unrealised()), Modifier.weight(1f), engine.unrealised() >= 0) } }
                                 item {
                                     val validation = engine.forwardValidationStats()
                                     PremiumCard("FORWARD PAPER VALIDATION · 2.9.9 STRATEGY EPOCH", "Strategy sample continues across later reliability-only builds") {
@@ -1408,8 +1438,9 @@ private fun SpledApp(engine: PaperEngine) {
                                     Text("Real account connection and real order placement are not implemented.", color = Muted, fontSize = 10.sp)
                                 } }
                                 item { PremiumCard("RISK CONTROLS", "USDⓈ-M perpetual paper simulation · mark-price valuation · no live orders") {
-                                    Text("Maximum positions: $MAX_OPEN_POSITIONS · $50,000 notional cap per position", color = Muted, fontSize = 11.sp)
-                                    Text("Protective stop uses Futures mark price · maximum hold 15 minutes · 0.5% per-trade risk ceiling · 2% aggregate open-risk ceiling. Funding shown but not yet charged in paper P&L.", color = Muted, fontSize = 10.sp)
+                                    Text("Maximum positions: $MAX_OPEN_POSITIONS · ₹50,000 notional cap per position · max 5x leverage", color = Muted, fontSize = 11.sp)
+                                    Text("Protective stop uses Futures mark price · maximum hold 15 minutes · max 5x leverage · 0.5% per-trade risk ceiling · 2% aggregate open-risk ceiling. Funding shown but not yet charged in paper P&L.", color = Muted, fontSize = 10.sp)
+                                    Text("USDT/INR reference is refreshed daily; approximate conversion only. Rates by ExchangeRate-API.", color = Muted, fontSize = 9.sp)
                                 } }
                                 item { PremiumCard("CONNECTION & SCANNER", "Runtime diagnostics") {
                                     Text("USDⓈ-M API: $apiStatus", color = Color.White, fontSize = 11.sp)
@@ -1554,8 +1585,7 @@ private fun MetricCard(label:String,value:String,modifier:Modifier=Modifier,posi
         }
     }
 }
-private fun inr(n:Double):String = "$"+DecimalFormat("#,##0.00").format(n)
-private fun usd(n:Double):String = "$"+DecimalFormat("#,##0.00").format(n)
+private fun inr(n:Double):String = "₹"+DecimalFormat("#,##0.00").format(n)
 private fun price(n:Double):String = DecimalFormat("0.########").format(n)
 private fun markPosition(p:PaperPosition):Double {
     val netPct = NetProfitPolicy.netReturnPct(p.side, p.entry, p.lastPrice, p.feeRate, p.slipRate) ?: return 0.0
