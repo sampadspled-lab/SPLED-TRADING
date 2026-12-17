@@ -3,6 +3,7 @@ package com.spledtrading.app
 import java.io.File
 import java.util.Locale
 import java.util.zip.GZIPInputStream
+import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
