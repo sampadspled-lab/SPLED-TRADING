@@ -1351,7 +1351,10 @@ class TradingForegroundService : Service() {
      * socket repeatedly while its first market tick is still arriving. */
     private fun startTickerMonitor(symbols: List<String>) {
         val nextSymbols = symbols.distinct().take(250)
-        if (nextSymbols == tickerSymbols && tickerReconnectJob?.isActive == true) return
+        if (nextSymbols.size == tickerSymbols.size &&
+            nextSymbols.toSet() == tickerSymbols.toSet() &&
+            tickerReconnectJob?.isActive == true
+        ) return
         tickerSymbols = nextSymbols
         tickerReconnectJob?.cancel()
         tickerSocket?.cancel()
