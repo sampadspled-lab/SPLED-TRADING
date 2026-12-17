@@ -1,5 +1,4 @@
 name: SPLED 2.9.15 historical 1000-trade audit
-# Dedicated audit workflow; does not alter the production release branch.
 
 on:
   push:
@@ -7,22 +6,22 @@ on:
       - audit/2.9.15-historical-backtest
     paths:
       - '.github/workflows/historical-backtest.yml'
-      - 'tools/backtest_2_9_15/**'
       - 'app/src/test/java/com/spledtrading/app/HistoricalBacktest1000Test.kt'
   workflow_dispatch:
 
 permissions:
   contents: read
+  actions: read
 
 concurrency:
-  group: spled-2915-historical-backtest
+  group: spled-2915-historical-replay-fast
   cancel-in-progress: false
 
 jobs:
   historical-backtest:
-    name: Download Binance history and replay SPLED 2.9.15
+    name: Replay 1,000 SPLED 2.9.15 entries on verified Binance history
     runs-on: ubuntu-latest
-    timeout-minutes: 60
+    timeout-minutes: 50
     env:
       GRADLE_OPTS: -Xmx3g -Dfile.encoding=UTF-8
       JAVA_TOOL_OPTIONS: -Xmx3g
@@ -30,20 +29,40 @@ jobs:
       - name: Checkout audit branch
         uses: actions/checkout@v4
 
-      - name: Set up Python
-        uses: actions/setup-python@v5
+      - name: Reuse verified 60-symbol Binance history artifact
+        uses: actions/download-artifact@v4
         with:
-          python-version: '3.11'
+          artifact-ids: '17102679942'
+          github-token: \${{ secrets.GITHUB_TOKEN }}
+          repository: \${{ github.repository }}
+          run-id: 50028795687
+          path: app
 
-      - name: Install downloader dependency
-        run: python -m pip install --disable-pip-version-check requests
-
-      - name: Download 45 days of Binance USD-M 3m trade, mark and funding data
+      - name: Verify historical dataset files and metadata
+        shell: bash
         run: |
-          python tools/backtest_2_9_15/download_binance_data.py \
-            --symbols 60 \
-            --lookback-days 45 \
-            --out-dir app/src/test/resources
+          set -euo pipefail
+          test -s app/src/test/resources/spled_2_9_15_market.csv.gz
+          test -s app/src/test/resources/spled_2_9_15_funding.csv.gz
+          test -s app/src/test/resources/spled_2_9_15_dataset_metadata.json
+          python - <<'PY'
+          import gzip, json
+          p = "app/src/test/resources/"
+          meta = json.load(open(p + "spled_2_9_15_dataset_metadata.json"))
+          assert meta["strategy_version"] == "2.9.15"
+          assert len(meta["symbols_used"]) >= 30
+          assert meta["common_bar_count_per_symbol"] >= 10000
+          with gzip.open(p + "spled_2_9_15_market.csv.gz", "rt") as f:
+              header = f.readline().strip()
+              first = f.readline()
+              assert header.startswith("symbol,openTime,open,high,low,close,volume,takerBuyVolume")
+              assert first
+          with gzip.open(p + "spled_2_9_15_funding.csv.gz", "rt") as f:
+              assert f.readline().startswith("symbol,fundingTime,fundingRate")
+          print("Verified", len(meta["symbols_used"]), "symbols;",
+                meta["market_rows"], "market rows;",
+                round(meta["common_time_coverage"] * 100, 2), "% common coverage")
+          PY
 
       - name: Set up JDK 17
         uses: actions/setup-java@v4
@@ -68,15 +87,13 @@ jobs:
           gradle --no-daemon --stacktrace :app:testDebugUnitTest \
             --tests com.spledtrading.app.HistoricalBacktest1000Test
 
-      - name: Upload historical replay report and raw compressed dataset
+      - name: Upload historical replay report
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: SPLED-2.9.15-HISTORICAL-1000-TRADE-AUDIT
+          name: SPLED-2.9.15-HISTORICAL-1000-TRADE-RESULTS
           path: |
             app/build/reports/historical-backtest/**
-            app/src/test/resources/spled_2_9_15_market.csv.gz
-            app/src/test/resources/spled_2_9_15_funding.csv.gz
             app/src/test/resources/spled_2_9_15_dataset_metadata.json
           if-no-files-found: warn
           retention-days: 30
