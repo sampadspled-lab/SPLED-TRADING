@@ -852,9 +852,11 @@ private class PaperEngine(context: Context) {
             val stopHit = if (p.side == "LONG") p.lastPrice <= p.stop else p.lastPrice >= p.stop
             val updated = p.copy(peakPrice = peak, targetReached = p.targetReached || targetHit)
             val netNow = mark(updated)
+            val maxHoldReached = PositionHoldPolicy.isExpired(updated.openedAt, System.currentTimeMillis())
             val reason = when {
                 stopHit -> "Protective structural stop · invalidation"
                 targetHit && netNow > 0.0 -> "Net take-profit target reached"
+                maxHoldReached -> "Maximum 15-minute holding time reached"
                 else -> null
             }
             if (reason != null) {
@@ -1407,7 +1409,7 @@ private fun SpledApp(engine: PaperEngine) {
                                 } }
                                 item { PremiumCard("RISK CONTROLS", "USDⓈ-M perpetual paper simulation · mark-price valuation · no live orders") {
                                     Text("Maximum positions: $MAX_OPEN_POSITIONS · $50,000 notional cap per position", color = Muted, fontSize = 11.sp)
-                                    Text("Protective stop uses Futures mark price · 0.5% per-trade risk ceiling · 2% aggregate open-risk ceiling. Funding shown but not yet charged in paper P&L.", color = Muted, fontSize = 10.sp)
+                                    Text("Protective stop uses Futures mark price · maximum hold 15 minutes · 0.5% per-trade risk ceiling · 2% aggregate open-risk ceiling. Funding shown but not yet charged in paper P&L.", color = Muted, fontSize = 10.sp)
                                 } }
                                 item { PremiumCard("CONNECTION & SCANNER", "Runtime diagnostics") {
                                     Text("USDⓈ-M API: $apiStatus", color = Color.White, fontSize = 11.sp)
