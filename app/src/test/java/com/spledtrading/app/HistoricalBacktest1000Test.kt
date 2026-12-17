@@ -46,7 +46,7 @@ class HistoricalBacktest1000Test {
     }
 
     @Test fun historicalReplay() {
-        val meta = readResource("/spled_2_9_15_dataset_metadata.json")
+        val meta = readResource("/spled_2_9_16_dataset_metadata.json")
         val funds = readFunds()
         val minutes = readMinutes()
         val market = readMarket(funds, minutes)
@@ -309,7 +309,7 @@ class HistoricalBacktest1000Test {
         }
         """.trimIndent()
         File(report, "summary.json").writeText(summary, Charsets.UTF_8)
-        println("2.9.16 replay entries=$entries closed=$closedCount target=$targetHits stop=$stopFirst gross03=$gross03Hits unresolved=$unresolvedCount")
+        println("2.9.16 replay entries=$entries closed=$closedCount target=$targetHits stop=$stopFirst time=$timeExits profitLock=$profitLockExits gross03=$gross03Hits 1mVeto=$rejectOneMinute unresolved=$unresolvedCount")
         assertEquals("A replay labelled 1,000-trade must actually open exactly 1,000 trades", WANTED, entries)
         assertEquals("All 1,000 trades must close inside the dataset under the 15m exit", WANTED, closedCount)
         assertEquals("No position may remain unresolved after the replay window", 0, unresolvedCount)
@@ -427,7 +427,7 @@ class HistoricalBacktest1000Test {
         funds: Map<String, List<Fund>>,
         minutes: Map<String, List<MinuteBar>>
     ): Map<String, Series> {
-        val input = javaClass.getResourceAsStream("/spled_2_9_15_market.csv.gz")
+        val input = javaClass.getResourceAsStream("/spled_2_9_16_market.csv.gz")
             ?: error("Missing market data; downloader did not run.")
         val grouped = linkedMapOf<String, MutableList<Bar>>()
         GZIPInputStream(input).bufferedReader().use { r ->
@@ -483,7 +483,7 @@ class HistoricalBacktest1000Test {
     }
 
     private fun readFunds(): Map<String, List<Fund>> {
-        val input = javaClass.getResourceAsStream("/spled_2_9_15_funding.csv.gz")
+        val input = javaClass.getResourceAsStream("/spled_2_9_16_funding.csv.gz")
             ?: error("Missing funding data; downloader did not run.")
         val grouped = linkedMapOf<String, MutableList<Fund>>()
         GZIPInputStream(input).bufferedReader().use { r ->
