@@ -16,6 +16,20 @@ internal data class ShortHorizonConfirmation(
  * a fresh 3-minute signal when the immediate micro-trend has already turned.
  */
 internal object ShortHorizonConfirmationPolicy {
+    const val MAX_ESTIMATED_TARGET_MINUTES = 12.0
+    private const val CONSERVATIVE_SPEED_FACTOR = 0.70
+
+    /** The signed momentum spans five one-minute intervals; discount it before forecasting. */
+    fun estimateMinutesToTarget(targetGrossPct: Double, signedMomentumPct: Double): Double? {
+        if (!targetGrossPct.isFinite() || targetGrossPct <= 0.0 ||
+            !signedMomentumPct.isFinite() || signedMomentumPct <= 0.0
+        ) return null
+        val conservativeMovePerMinute = (signedMomentumPct / 5.0) * CONSERVATIVE_SPEED_FACTOR
+        if (!conservativeMovePerMinute.isFinite() || conservativeMovePerMinute <= 0.0) return null
+        return (targetGrossPct / conservativeMovePerMinute)
+            .takeIf { it.isFinite() && it > 0.0 }
+    }
+
     fun assess(side: String, candles: List<OhlcCandle>): ShortHorizonConfirmation {
         fun reject(reason: String, momentum: Double = 0.0, stretch: Double = 0.0) =
             ShortHorizonConfirmation(false, reason, momentum, stretch)
