@@ -47,6 +47,34 @@ class PaperExitPolicyTest {
             PaperExitPolicy.closeReason("LONG", 101.0, 99.0, 101.0, 1.0, opened, atLimit))
     }
 
+    @Test fun minimumProfitLockArmsOnlyAfterThreeTenthsGrossMove() {
+        assertFalse(PaperExitPolicy.decideMinimumProfitArmed("LONG", 100.0, 100.29))
+        assertTrue(PaperExitPolicy.decideMinimumProfitArmed("LONG", 100.0, 100.30))
+        assertFalse(PaperExitPolicy.decideMinimumProfitArmed("SHORT", 100.0, 99.71))
+        assertTrue(PaperExitPolicy.decideMinimumProfitArmed("SHORT", 100.0, 99.70))
+    }
+
+    @Test fun minimumProfitLockClosesOnlyOnRetracementWithPositiveNetPnl() {
+        assertNull(PaperExitPolicy.closeReason(
+            "LONG", 100.14, 99.0, 101.0, 0.15,
+            minimumProfitFloor = 100.15, minimumProfitArmed = false
+        ))
+        assertEquals("Minimum net profit lock · +0.30% gross was reached",
+            PaperExitPolicy.closeReason(
+                "LONG", 100.14, 99.0, 101.0, 0.15,
+                minimumProfitFloor = 100.15, minimumProfitArmed = true
+            ))
+        assertNull(PaperExitPolicy.closeReason(
+            "LONG", 100.14, 99.0, 101.0, -0.01,
+            minimumProfitFloor = 100.15, minimumProfitArmed = true
+        ))
+        assertEquals("Minimum net profit lock · +0.30% gross was reached",
+            PaperExitPolicy.closeReason(
+                "SHORT", 99.86, 101.0, 99.0, 0.15,
+                minimumProfitFloor = 99.85, minimumProfitArmed = true
+            ))
+    }
+
     @Test fun invalidOrFutureOpenTimesCannotTriggerTimeout() {
         assertNull(PaperExitPolicy.closeReason("LONG", 100.0, 99.0, 101.0, -1.0, 0L, 1_000_000L))
         assertNull(PaperExitPolicy.closeReason("LONG", 100.0, 99.0, 101.0, -1.0, 20_000L, 10_000L))
