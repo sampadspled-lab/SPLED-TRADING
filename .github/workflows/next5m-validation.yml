@@ -99,6 +99,9 @@ jobs:
           grep -q 'updated.openedAt, System.currentTimeMillis()' app/src/main/java/com/spledtrading/app/MainActivity.kt
           grep -q 'MIN_NET_REWARD_RISK = 1.0' app/src/main/java/com/spledtrading/app/ShortTermMovementIntelligence.kt
           grep -q 'netRewardRisk + 1e-9 < MIN_NET_REWARD_RISK' app/src/main/java/com/spledtrading/app/ShortTermMovementIntelligence.kt
+          grep -q 'MINIMUM_PROFIT_ARM_GROSS_PCT = 0.30' app/src/main/java/com/spledtrading/app/PaperExitPolicy.kt
+          grep -q 'decideMinimumProfitArmed' app/src/main/java/com/spledtrading/app/MainActivity.kt
+          grep -q 'Minimum net profit lock' app/src/main/java/com/spledtrading/app/PaperExitPolicy.kt
           grep -q 'refreshUsdtInrRateIfNeeded' app/src/main/java/com/spledtrading/app/MainActivity.kt
           grep -Fq 'MAX_DEEP_ANALYSIS_SYMBOLS = 600' app/src/main/java/com/spledtrading/app/MainActivity.kt
           grep -q 'ACTION_MONITOR' app/src/main/java/com/spledtrading/app/MainActivity.kt
@@ -113,7 +116,7 @@ jobs:
           grep -q 'MIN_GROSS_MOVE_PCT = 0.30' app/src/main/java/com/spledtrading/app/ShortTermMovementIntelligence.kt
           grep -q 'MIN_ACTIONABLE_NET_TARGET_PCT = MIN_NET_PROFIT_PCT' app/src/main/java/com/spledtrading/app/NetProfitPolicy.kt
           grep -q 'actualNetAtTarget + 1e-9 < NetProfitPolicy.MIN_ACTIONABLE_NET_TARGET_PCT' app/src/main/java/com/spledtrading/app/MainActivity.kt
-          grep -q 'MAX_GROSS_TARGET_PCT = 0.70' app/src/main/java/com/spledtrading/app/ShortTermMovementIntelligence.kt
+          grep -q 'MAX_GROSS_TARGET_PCT = 0.50' app/src/main/java/com/spledtrading/app/ShortTermMovementIntelligence.kt
           grep -q 'targetGrossPct' app/src/main/java/com/spledtrading/app/MainActivity.kt
           grep -q 'private fun directionalMovement' app/src/main/java/com/spledtrading/app/ShortTermMovementIntelligence.kt
           grep -q 'private fun takerBuyRatio' app/src/main/java/com/spledtrading/app/ShortTermMovementIntelligence.kt
