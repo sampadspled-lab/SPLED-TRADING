@@ -94,8 +94,6 @@ private const val START_CAPITAL = 350_000.0
 private const val SLOT_CAP = 50_000.0
 private const val USDT_TO_USD_ESTIMATE = 1.0
 private const val MAX_OPEN_POSITIONS = 5
-private const val MAX_SINGLE_TRADE_RISK_FRACTION = 0.005
-private const val MAX_AGGREGATE_RISK_FRACTION = 0.02
 
 data class OhlcCandle(
     val open: Double, val high: Double, val low: Double, val close: Double, val volume: Double,
@@ -1542,8 +1540,6 @@ private class PaperEngine private constructor(context: Context) {
     @Synchronized fun enter(signals: List<Signal>) {
         val used = positions.map { it.symbol }.toMutableSet()
         val current = positions.toMutableList()
-        val aggregateRiskLimit = START_CAPITAL * MAX_AGGREGATE_RISK_FRACTION
-        val singleTradeRiskLimit = START_CAPITAL * MAX_SINGLE_TRADE_RISK_FRACTION
         for (s in signals) {
             if (current.size >= MAX_OPEN_POSITIONS) break
             val signalKey = SignalFreshnessPolicy.signalKey(s.symbol, s.sourceCandleCloseTimeMs) ?: continue
@@ -1568,8 +1564,10 @@ private class PaperEngine private constructor(context: Context) {
             if (!lossDistance.isFinite() || lossDistance <= 0.0) continue
             val stopExitFee = adverseStopFill * qty * USDT_TO_USD_ESTIMATE * fee
             val risk = lossDistance * qty * USDT_TO_USD_ESTIMATE + exposure * fee + stopExitFee
-            if (!risk.isFinite() || risk > singleTradeRiskLimit) continue
-            if (current.sumOf { it.riskUsdt } + risk > aggregateRiskLimit) continue
+            // Keep the structural stop-loss estimate for reporting and P&L accounting,
+            // but do not reject technically valid signals against fixed INR/percentage
+            // per-trade or aggregate risk budgets. Capital usage is bounded by slot exposure. 
+            if (!risk.isFinite() || risk <= 0.0) continue
             current.add(PaperPosition(UUID.randomUUID().toString(),slot,s.symbol,s.side,entry,qty,exposure,
                 collateral,risk,s.stop,target,System.currentTimeMillis(),exposure*fee,fee,slip,
                 s.markPrice,s.markPrice,false,StrategyEpoch.ID,s.nextFundingTimeMs,0L,0.0,
