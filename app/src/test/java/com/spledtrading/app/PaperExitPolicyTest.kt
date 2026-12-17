@@ -47,11 +47,12 @@ class PaperExitPolicyTest {
             PaperExitPolicy.closeReason("LONG", 101.0, 99.0, 101.0, 1.0, opened, atLimit))
     }
 
-    @Test fun minimumProfitLockArmsOnlyAfterThreeTenthsGrossMove() {
-        assertFalse(PaperExitPolicy.decideMinimumProfitArmed("LONG", 100.0, 100.29))
-        assertTrue(PaperExitPolicy.decideMinimumProfitArmed("LONG", 100.0, 100.30))
-        assertFalse(PaperExitPolicy.decideMinimumProfitArmed("SHORT", 100.0, 99.71))
-        assertTrue(PaperExitPolicy.decideMinimumProfitArmed("SHORT", 100.0, 99.70))
+    @Test fun minimumProfitLockArmsOnlyAfterFeeAdjustedNetFloorWasReached() {
+        assertFalse(PaperExitPolicy.decideMinimumProfitArmed("LONG", 100.19, 100.20))
+        assertTrue(PaperExitPolicy.decideMinimumProfitArmed("LONG", 100.20, 100.20))
+        assertFalse(PaperExitPolicy.decideMinimumProfitArmed("SHORT", 99.81, 99.80))
+        assertTrue(PaperExitPolicy.decideMinimumProfitArmed("SHORT", 99.80, 99.80))
+        assertFalse(PaperExitPolicy.decideMinimumProfitArmed("LONG", 100.30, null))
     }
 
     @Test fun minimumProfitLockClosesOnlyOnRetracementWithPositiveNetPnl() {
