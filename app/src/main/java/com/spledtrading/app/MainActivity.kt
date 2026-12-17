@@ -1135,6 +1135,38 @@ class TradingForegroundService : Service() {
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
+        if (intent?.action == ACTION_CLOSE_POSITION) {
+            val prefs = getSharedPreferences("spled_bg_status", MODE_PRIVATE)
+            paper.reloadFromDisk()
+            val positionId = intent.getStringExtra(EXTRA_POSITION_ID).orEmpty()
+            paper.positions.firstOrNull { it.id == positionId }?.let { paper.close(it) }
+            val wasRunning = prefs.getBoolean("running", false) && worker?.isActive == true
+            if (!wasRunning) {
+                prefs.edit().putBoolean("running", false).putBoolean("monitor_only", true)
+                    .putString("status", "Paper position closed · market monitor active").apply()
+            }
+            startForeground(NOTIFICATION_ID, notification("Paper position update · existing positions remain monitored"))
+            val chart = prefs.getString("chart_symbol", "BTCUSDT") ?: "BTCUSDT"
+            val saved = prefs.getStringSet("ticker_symbols", emptySet())?.toList().orEmpty()
+            startTickerMonitor((paper.positions.map { it.symbol } + chart + saved).distinct())
+            startPositionWatchdog()
+            return START_STICKY
+        }
+        if (intent?.action == ACTION_RESET_PAPER) {
+            worker?.cancel()
+            worker = null
+            paper.reloadFromDisk()
+            paper.reset()
+            val prefs = getSharedPreferences("spled_bg_status", MODE_PRIVATE)
+            prefs.edit().putBoolean("running", false).putBoolean("monitor_only", true)
+                .putString("status", "Paper wallet reset · market monitor active").apply()
+            startForeground(NOTIFICATION_ID, notification("Paper wallet reset · manual scan only"))
+            val chart = prefs.getString("chart_symbol", "BTCUSDT") ?: "BTCUSDT"
+            val saved = prefs.getStringSet("ticker_symbols", emptySet())?.toList().orEmpty()
+            startTickerMonitor((listOf(chart) + saved).distinct())
+            startPositionWatchdog()
+            return START_STICKY
+        }
         if (intent?.action == ACTION_STOP) {
             // Pause new scans/entries only. Never tear down the mark feed or the
             // 15-minute exit watchdog while a virtual position is still open.
@@ -1371,6 +1403,9 @@ class TradingForegroundService : Service() {
         const val ACTION_START = "com.spledtrading.app.BG_START"
         const val ACTION_STOP = "com.spledtrading.app.BG_STOP"
         const val ACTION_MONITOR = "com.spledtrading.app.BG_MONITOR_ONLY"
+        const val ACTION_CLOSE_POSITION = "com.spledtrading.app.BG_CLOSE_POSITION"
+        const val ACTION_RESET_PAPER = "com.spledtrading.app.BG_RESET_PAPER"
+        const val EXTRA_POSITION_ID = "position_id"
         private const val CHANNEL_ID = "spled_paper_background"
         private const val NOTIFICATION_ID = 2501
     }
@@ -1702,12 +1737,12 @@ private fun SpledApp(engine: PaperEngine) {
                                     engine.positions.forEach { p ->
                                         Row(verticalAlignment = Alignment.CenterVertically) { Column(Modifier.weight(1f)) { Text("${p.symbol} · ${p.side}", color = Color.White, fontWeight = FontWeight.Bold); Text("Entry ${price(p.entry)} · Last ${price(p.lastPrice)}", color = Muted, fontSize = 10.sp) }; Text(inr(markPosition(p)), color = if (markPosition(p) >= 0) Green else Red) }
                                         Text("Exposure ${inr(p.exposureInr)} · Protective stop ${price(p.stop)} · Target ${price(p.target)} · Risk ${inr(p.riskInr)}", color = Muted, fontSize = 9.sp)
-                                        TextButton(onClick = { engine.close(p) }) { Text("Close paper position", color = Gold) }
+                                        TextButton(onClick = { context.startService(Intent(context, TradingForegroundService::class.java).setAction(TradingForegroundService.ACTION_CLOSE_POSITION).putExtra(TradingForegroundService.EXTRA_POSITION_ID, p.id)) }) { Text("Close paper position", color = Gold) }
                                         HorizontalDivider(color = Panel2)
                                     }
                                 } }
                                 item { PremiumCard("TRADE HISTORY", "Completed virtual trades") {
-                                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) { TextButton(onClick = { showHistory = !showHistory }) { Text(if (showHistory) "Hide history" else "Show history") }; TextButton(onClick = { engine.reset() }) { Text("Reset wallet") } }
+                                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) { TextButton(onClick = { showHistory = !showHistory }) { Text(if (showHistory) "Hide history" else "Show history") }; TextButton(onClick = { context.startService(Intent(context, TradingForegroundService::class.java).setAction(TradingForegroundService.ACTION_RESET_PAPER)) }) { Text("Reset wallet") } }
                                     if (showHistory) engine.history.take(50).forEach { t -> Row(Modifier.fillMaxWidth().padding(vertical = 5.dp), verticalAlignment = Alignment.CenterVertically) { Column(Modifier.weight(1f)) { Text("${t.symbol} · ${t.side}", color = Color.White, fontSize = 11.sp); Text(t.reason, color = Muted, fontSize = 9.sp) }; Text(inr(t.pnl), color = if (t.pnl >= 0) Green else Red, fontWeight = FontWeight.Bold) } }
                                 } }
                             }
