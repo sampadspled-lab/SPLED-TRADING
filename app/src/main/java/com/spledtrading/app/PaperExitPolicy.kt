@@ -53,7 +53,9 @@ internal object PaperExitPolicy {
 
         // Structural invalidation and the full planned target have priority.
         if (stopHit) return "Protective structural stop · invalidation"
-        if (targetHit && netPnl > 0.0) return "Net take-profit target reached"
+        // Exit when the planned price target is touched even if accumulated funding
+        // makes realised net P&L lower than expected; do not let a reached target reverse.
+        if (targetHit) return "Planned price target reached · funding-adjusted P&L recorded"
 
         val validProfitFloor = minimumProfitFloor?.let { floor ->
             floor.isFinite() && floor > 0.0 &&
