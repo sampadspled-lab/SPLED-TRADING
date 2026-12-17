@@ -357,7 +357,7 @@ class LiveHistoricalReplayTest {
                 val nextIndex = currentIndex + 1
                 if (nextIndex >= pair.oneMinute.lastIndex) continue
                 val nextBar = pair.oneMinute[nextIndex]
-                val plan = executablePlan(candidate, pair.tickSize)
+                val plan = executablePlan(candidate, pair.tickSize, nextBar.open)
                 if (plan == null) {
                     rejectedPlan++
                     continue
@@ -543,13 +543,16 @@ class LiveHistoricalReplayTest {
     }
 
     /** Faithful historical equivalent of ExecutableTradePlanPolicy.build(). */
-    private fun executablePlan(candidate: Candidate, tickSize: Double): ExecutablePlan? {
+    private fun executablePlan(candidate: Candidate, tickSize: Double, marketPriceAtEntry: Double): ExecutablePlan? {
         val signal = candidate.plan
         val side = signal.side
         val exitSlip = NetProfitPolicy.effectiveSlippageRate(SPREAD_ASSUMPTION_PCT) ?: return null
         val halfSpread = SPREAD_ASSUMPTION_PCT / 200.0
-        val quoteSide = if (side == "LONG") signal.entry * (1.0 + halfSpread)
-            else signal.entry * (1.0 - halfSpread)
+        if (!marketPriceAtEntry.isFinite() || marketPriceAtEntry <= 0.0) return null
+        // The executable plan is repriced from the next-bar executable market quote,
+        // matching the live path's fresh bid/ask snapshot rather than stale signal close.
+        val quoteSide = if (side == "LONG") marketPriceAtEntry * (1.0 + halfSpread)
+            else marketPriceAtEntry * (1.0 - halfSpread)
         val entry = if (side == "LONG")
             quoteSide * (1.0 + NetProfitPolicy.BASE_SLIPPAGE_PER_SIDE_RATE)
         else quoteSide * (1.0 - NetProfitPolicy.BASE_SLIPPAGE_PER_SIDE_RATE)
