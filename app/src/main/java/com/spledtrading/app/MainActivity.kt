@@ -1829,6 +1829,7 @@ private fun SpledApp(engine: PaperEngine) {
     var livePrices by remember { mutableStateOf(emptyMap<String, Double>()) }
     var futuresPremiums by remember { mutableStateOf(emptyMap<String, FuturesPremium>()) }
     var tickerState by remember { mutableStateOf("USDⓈ-M ticker waiting for scan") }
+    var orderFlowState by remember { mutableStateOf("Order flow · waiting for scan") }
     var updated by remember { mutableStateOf("—") }
     var running by remember { mutableStateOf(false) }
     var feedLive by remember { mutableStateOf(false) }
@@ -1922,6 +1923,7 @@ private fun SpledApp(engine: PaperEngine) {
             scanProgress = bgPrefs.getInt("scan_progress", scanProgress)
             scanTotal = bgPrefs.getInt("scan_total", scanTotal)
             tickerState = bgPrefs.getString("ticker_state", tickerState) ?: tickerState
+            orderFlowState = bgPrefs.getString("order_flow_state", orderFlowState) ?: orderFlowState
             fundingStatus = bgPrefs.getString("funding_status", "Funding settlement monitor · active") ?: "Funding settlement monitor · active"
             val savedFunnel = runCatching {
                 JSONObject(bgPrefs.getString("scan_funnel", "{}") ?: "{}")
@@ -2067,6 +2069,7 @@ private fun SpledApp(engine: PaperEngine) {
                     Column(horizontalAlignment = Alignment.End) {
                         Text(if (running && feedLive) "● PAPER LIVE" else if (running) "● FEED WAIT" else "● PAUSED", color = if (running && feedLive) Green else Muted, fontSize = 10.sp, fontWeight = FontWeight.Bold)
                         Text(apiStatus, color = Muted, fontSize = 8.sp, maxLines = 1)
+                        Text(orderFlowState, color = Muted, fontSize = 7.sp, maxLines = 1)
                     }
                 }
                 HorizontalDivider(color = Panel2)
