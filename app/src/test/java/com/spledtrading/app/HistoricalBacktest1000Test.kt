@@ -19,6 +19,8 @@ class HistoricalBacktest1000Test {
     )
     private data class Candidate(
         val sym: String, val plan: ShortTermMovementPlan, val closeT: Long,
+        val btcRegimeAdjustment: Double = 0.0,
+        val btcRegimeAlignment: Double = 0.0,
         val minuteCheck: ShortHorizonConfirmation? = null,
         val targetEtaMinutes: Double? = null,
         val contextScoreAdjustment: Double = 0.0,
@@ -57,7 +59,8 @@ class HistoricalBacktest1000Test {
         const val MIN_03 = 0.30
         const val MAX_HOLD_MS = 15L * 60L * 1_000L
         val FEATURE_KEYS = listOf(
-            "score", "directional_votes", "atr3m_pct", "rsi7", "directional_rsi_slope",
+            "score", "btc_regime_adjustment", "btc_regime_alignment",
+            "directional_votes", "atr3m_pct", "rsi7", "directional_rsi_slope",
             "directional_momentum3m_pct", "directional_ema_separation_pct", "relative_volume",
             "candle_body_fraction", "directional_close_location", "directional_vwap_distance_pct",
             "adx", "directional_di_gap", "directional_taker_ratio", "atr_expansion",
@@ -128,17 +131,27 @@ class HistoricalBacktest1000Test {
             if (entries >= WANTED || i >= axis.lastIndex - 4) continue
             scans++
 
+            // Mirror live scanner's BTC regime overlay using only the latest 80
+            // completed BTC 3m bars available at this historical decision time.
+            val btcThreeMinute = market["BTCUSDT"]?.candles
+                ?.let { btc -> btc.subList(maxOf(0, i - 79), i + 1) }.orEmpty()
+            val btcRegime = BtcMarketRegimePolicy.regime(btcThreeMinute)
+
             val candidates = mutableListOf<Candidate>()
             for (sym in symbols) {
                 val s = market.getValue(sym)
                 if (i < 29 || i + 1 >= s.bars.size) continue
                 val bar = s.bars[i]
                 val plan = ShortTermMovementIntelligence.analyze(
-                    s.candles.subList(maxOf(0, i - 98), i + 1), bar.sp
+                    s.candles.subList(maxOf(0, i - 99), i + 1), bar.sp
                 ) ?: continue
                 val closeTime = bar.t + STEP - 1L
                 if (!SignalFreshnessPolicy.isCandleClosed(closeTime, s.bars[i + 1].t + 501L)) continue
-                candidates += Candidate(sym, plan, closeTime)
+                candidates += Candidate(
+                    sym, plan, closeTime,
+                    btcRegimeAdjustment = BtcMarketRegimePolicy.scoreAdjustment(plan.side, btcRegime),
+                    btcRegimeAlignment = BtcMarketRegimePolicy.directionalAlignment(plan.side, btcRegime)
+                )
             }
             rawCandidates += candidates.size
             val preliminaryRanked = rankCandidates(candidates)
@@ -174,15 +187,13 @@ class HistoricalBacktest1000Test {
             val contextRanked = contextCandidates.map { candidate ->
                 val series = market.getValue(candidate.sym)
                 val throughTime = series.bars[i].t + STEP
-                val threeMinute = series.candles.subList(maxOf(0, i - 98), i + 1)
+                val threeMinute = series.candles.subList(maxOf(0, i - 99), i + 1)
                 val fifteenMinute = completedHigherBars(
                     series.fifteenMinuteBars, throughTime, 5L * STEP
                 )
                 val oneHour = completedHigherBars(
                     series.oneHourBars, throughTime, 20L * STEP
                 )
-                val btcThreeMinute = market["BTCUSDT"]?.candles
-                    ?.let { btc -> btc.subList(maxOf(0, i - 98), i + 1) }.orEmpty()
                 val context = AdvancedMarketIntelligence.evaluate(
                     candidate.plan.side, threeMinute, fifteenMinute, oneHour,
                     btcThreeMinute, openInterestChangePct = null, orderBook = null
@@ -247,11 +258,16 @@ class HistoricalBacktest1000Test {
                 }
                 val minute = c.minuteCheck ?: continue
                 val eta = c.targetEtaMinutes ?: continue
-                val rankedScore = (p.score + c.contextScoreAdjustment).coerceIn(0.0, 98.0)
+                val rankedScore = (
+                    p.score + c.btcRegimeAdjustment + c.contextScoreAdjustment
+                ).coerceIn(0.0, 98.0)
                 verified += Signal(
                     c.sym, p.side, rankedScore, p.score, entry, p.stop, p.targetGrossPct,
                     netTarget, p.spreadPct, i + 1, next.t,
-                    entryFeatures(p, minute, eta, c.contextScoreAdjustment, c.contextFeatures)
+                    entryFeatures(
+                        p, minute, eta, c.btcRegimeAdjustment, c.btcRegimeAlignment,
+                        c.contextScoreAdjustment, c.contextFeatures
+                    )
                 )
             }
             verifiedCandidates += verified.size
@@ -349,6 +365,7 @@ class HistoricalBacktest1000Test {
           "source_commit":"${System.getenv("GITHUB_SHA") ?: "not-set"}",
           "target_entries":$WANTED,
           "maximum_holding_time_minutes":15,
+          "btc_regime_overlay":"BtcMarketRegimePolicy reconstructed from the latest 80 completed BTC 3m bars; score adjustment applied before the one-minute shortlist, matching live scanner order.",
           "money_risk_limits_enabled":false,
           "stop_loss_source":"ShortTermMovementIntelligence structural four-bar swing level with ATR buffer; technical stop retained without fixed INR risk ceiling",
           "reporting_notional_inr_per_trade":$NOTIONAL,
@@ -406,8 +423,8 @@ class HistoricalBacktest1000Test {
           "same_bar_ambiguity":"if stop and target are both touched in a 3m mark bar, stop is assumed first",
           "limitations":[
             "Current top-of-book spread is held constant per symbol because historical order-book snapshots are unavailable.",
-            "Universe is ranked using current 24h movement/range/turnover and has survivorship bias.",
-            "15m/1h trend, BTC-relative strength, structure and taker-volume context are reconstructed from aligned 3m OHLCV; historical OI and order-book snapshots are unavailable.",
+            "Only the 60 symbols in the archived dataset are replayed, not the live scanner's 600-symbol analysis universe; symbols were selected using the final 24h movement/range/turnover and have survivorship/look-ahead bias.",
+            "15m/1h trend, BTC 3m regime, BTC-relative strength, structure and taker-volume context are reconstructed from completed 3m OHLCV; historical OI and order-book snapshots are unavailable and were left neutral.",
             "3m OHLC cannot reveal intrabar tick order; ambiguous bars are resolved stop-first.",
             "1m trade candles are included for independent execution-direction confirmation.",
             "15-minute maximum holding-time exit closes at historical mark close when neither stop nor target has triggered."
@@ -427,11 +444,17 @@ class HistoricalBacktest1000Test {
         plan: ShortTermMovementPlan,
         minute: ShortHorizonConfirmation,
         targetEtaMinutes: Double,
+        btcRegimeAdjustment: Double,
+        btcRegimeAlignment: Double,
         contextScoreAdjustment: Double,
         contextFeatures: Map<String, Double>
     ): Map<String, Double> = linkedMapOf(
         "score" to plan.score,
-        "advanced_ranked_score" to (plan.score + contextScoreAdjustment).coerceIn(0.0, 98.0),
+        "btc_regime_adjustment" to btcRegimeAdjustment,
+        "btc_regime_alignment" to btcRegimeAlignment,
+        "advanced_ranked_score" to (
+            plan.score + btcRegimeAdjustment + contextScoreAdjustment
+        ).coerceIn(0.0, 98.0),
         "directional_votes" to plan.directionalVotes.toDouble(),
         "atr3m_pct" to plan.atrPct,
         "rsi7" to plan.rsi7,
@@ -464,7 +487,9 @@ class HistoricalBacktest1000Test {
         "estimated_target_eta_minutes" to targetEtaMinutes
     ).apply {
         put("context_score_adjustment", contextScoreAdjustment)
-        put("advanced_ranked_score", (plan.score + contextScoreAdjustment).coerceIn(0.0, 98.0))
+        put("advanced_ranked_score", (
+            plan.score + btcRegimeAdjustment + contextScoreAdjustment
+        ).coerceIn(0.0, 98.0))
         putAll(contextFeatures)
     }
 
@@ -660,7 +685,8 @@ class HistoricalBacktest1000Test {
                     it.plan.targetGrossPct, it.plan.expectedGrossMovePct
                 ) ?: Double.POSITIVE_INFINITY
             }.thenByDescending {
-                (it.plan.score + it.contextScoreAdjustment).coerceIn(0.0, 98.0)
+                (it.plan.score + it.btcRegimeAdjustment + it.contextScoreAdjustment)
+                    .coerceIn(0.0, 98.0)
             }.thenByDescending { it.plan.score }
         )
 
