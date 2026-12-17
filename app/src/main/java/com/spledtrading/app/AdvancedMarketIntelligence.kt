@@ -42,7 +42,9 @@ internal object AdvancedMarketIntelligence {
         btcBaseTimeframeMinutes: Int = baseTimeframeMinutes,
         openInterestChangePct: Double? = null,
         orderBook: OrderBookNotional? = null,
-        orderFlow: OrderFlowMetrics? = null
+        orderFlow: OrderFlowMetrics? = null,
+        positioningSnapshot: FuturesPositioningSnapshot? = null,
+        ethBaseTimeframeBars: List<OhlcCandle> = emptyList()
     ): AdvancedContextAdjustment {
         if (side != "LONG" && side != "SHORT") {
             return AdvancedContextAdjustment(0.0, "advanced context unavailable")
@@ -181,6 +183,38 @@ internal object AdvancedMarketIntelligence {
             if (flow.liquidationSnapshotCount > 0) {
                 notes += "observed liquidation snapshots L=${"%.0f".format(flow.observedLongLiquidationNotional)} S=${"%.0f".format(flow.observedShortLiquidationNotional)}"
             }
+        }
+
+        // Futures positioning, broad market state and squeeze context are soft ranking inputs.
+        val contextNowMs = BinanceServerClock.nowMs().takeIf { it > 0L } ?: System.currentTimeMillis()
+        val positioning = FuturesPositioningIntelligence.evaluate(
+            side, positioningSnapshot, contextNowMs, recentReturnPct(baseTimeframeBars, 6)
+        )
+        if (positioning.usableFields > 0) {
+            adjustment += positioning.scoreAdjustment
+            notes += positioning.summary
+        }
+
+        val regime = MarketRegimeClassifier.classify(baseTimeframeBars)
+        when {
+            regime.directionalBias * direction > 0.0 -> adjustment += 0.50
+            regime.directionalBias * direction < 0.0 -> adjustment -= 0.50
+            regime.regime == MarketRegime.HIGH_VOLATILITY -> adjustment -= 0.25
+        }
+        if (regime.regime != MarketRegime.UNKNOWN) notes += regime.summary
+
+        val crossAsset = CrossAssetIntelligence.evaluate(
+            side, baseTimeframeBars, btcBaseTimeframeBars, ethBaseTimeframeBars
+        )
+        if (crossAsset.btcReturnPct != null) {
+            adjustment += crossAsset.scoreAdjustment
+            notes += crossAsset.summary
+        }
+
+        val squeeze = LiquidationSqueezeIntelligence.evaluate(side, orderFlow)
+        if (squeeze.pressure != SqueezePressure.UNKNOWN) {
+            adjustment += squeeze.scoreAdjustment
+            notes += squeeze.summary
         }
 
         val summary = if (notes.isEmpty()) {
