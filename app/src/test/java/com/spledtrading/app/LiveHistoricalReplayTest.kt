@@ -414,9 +414,7 @@ class LiveHistoricalReplayTest {
                 if (entryIndex >= pair.oneMinute.lastIndex) continue
                 val nextBar = pair.oneMinute[entryIndex]
                 val side = candidate.plan.side
-                val slip = plan.exitSlippageRate
-                val entryFill = if (side == "LONG") nextBar.open * (1.0 + slip)
-                    else nextBar.open * (1.0 - slip)
+                val entryFill = plan.signalEntryFill
                 if (!entryFill.isFinite() || entryFill <= 0.0) continue
                 val stopValid = if (side == "LONG") plan.stop < entryFill else plan.stop > entryFill
                 val targetValid = if (side == "LONG") plan.target > entryFill else plan.target < entryFill
