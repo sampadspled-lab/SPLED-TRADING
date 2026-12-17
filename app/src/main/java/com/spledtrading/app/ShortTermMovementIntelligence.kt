@@ -25,7 +25,7 @@ internal data class ShortTermMovementPlan(
 internal object ShortTermMovementIntelligence {
     const val INPUT_INTERVAL = "3m"
     const val MIN_GROSS_MOVE_PCT = 0.30
-    const val MAX_GROSS_TARGET_PCT = 0.70
+    const val MAX_GROSS_TARGET_PCT = 0.50
 
     private const val MIN_STOP_PCT = 0.05
     private const val MAX_STOP_PCT = 0.80
@@ -108,7 +108,7 @@ internal object ShortTermMovementIntelligence {
         )
         if (!grossCapacity.isFinite() || grossCapacity <= 0.0) return null
 
-        val capacityTarget = min(grossCapacity * 0.65, MAX_GROSS_TARGET_PCT)
+        val capacityTarget = min(grossCapacity * 0.55, MAX_GROSS_TARGET_PCT)
         val entrySlippageRate = NetProfitPolicy.BASE_SLIPPAGE_PER_SIDE_RATE + spreadPct / 200.0
         val sidePlans = mutableListOf<ShortTermMovementPlan>()
 
@@ -167,7 +167,7 @@ internal object ShortTermMovementIntelligence {
 
             val target = if (isLong) price * (1.0 + targetGrossPct / 100.0)
                 else price * (1.0 - targetGrossPct / 100.0)
-            val stopBars = candles.takeLast(8)
+            val stopBars = candles.takeLast(4)
             val structuralStop = if (isLong) {
                 stopBars.minOf { it.low } - recentAtr * 0.05
             } else {
