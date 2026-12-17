@@ -1301,9 +1301,9 @@ class TradingForegroundService : Service() {
                         markAge > LiveMarketDataFreshnessPolicy.MAX_LIVE_AGE_MS &&
                             now - lastPoll >= 5_000L
                     }
-                    val refreshes = kotlinx.coroutines.coroutineScope {
+                    val refreshes = coroutineScope {
                         duePositions.map { position ->
-                            kotlinx.coroutines.async(Dispatchers.IO) {
+                            async(Dispatchers.IO) {
                                 lastMarkPollAtBySymbol[position.symbol] = System.currentTimeMillis()
                                 position.symbol to runCatching {
                                     BinancePublic.fetchPremiumIndex(position.symbol)
