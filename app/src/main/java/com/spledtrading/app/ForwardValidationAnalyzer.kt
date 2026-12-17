@@ -48,9 +48,9 @@ internal data class ForwardValidationStats(
  * Legacy history and trades without entry-time/notional metadata are intentionally excluded.
  */
 internal object StrategyEpoch {
-    const val ID = "spled-2.9.17-parallel-1m-net-floor-lock-15m-v1"
+    const val ID = "spled-2.9.18-live-orderflow-net-floor-lock-15m-v1"
     const val LEGACY_ID = "legacy-unversioned"
-    const val LABEL = "2.9.17 NET FLOOR · 15M EXIT"
+    const val LABEL = "2.9.18 ORDER FLOW · 15M EXIT"
 }
 
 internal object ForwardValidationAnalyzer {
