@@ -331,9 +331,9 @@ class HistoricalBacktest1000Test {
     private fun settle(p: Position, b: Bar) {
         while (p.fundIndex < p.funds.size) {
             val f = p.funds[p.fundIndex]
-            if (f.time > b.t) break
+            if (f.t > b.t) break
             p.fundIndex++
-            if (f.time < p.opened) continue
+            if (f.t < p.opened) continue
             val mark = f.mark.takeIf { it > 0.0 } ?: b.mo
             val notional = NOTIONAL * mark / p.entry
             p.fundingPnl += (if (p.side == "LONG") -1.0 else 1.0) * notional * f.rate
@@ -391,7 +391,7 @@ class HistoricalBacktest1000Test {
                 grouped.getOrPut(f[0]) { mutableListOf() } += Fund(f[1].toLong(), f[2].toDouble(), f[3].toDouble())
             }
         }
-        return grouped.mapValues { it.value.sortedBy { x -> x.time } }
+        return grouped.mapValues { it.value.sortedBy { x -> x.t } }
     }
 
     private fun readResource(path: String): String =
