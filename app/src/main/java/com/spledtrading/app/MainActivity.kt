@@ -70,6 +70,7 @@ import okhttp3.Response
 import okhttp3.WebSocket
 import okhttp3.WebSocketListener
 import java.util.concurrent.TimeUnit
+import java.io.File
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicInteger
@@ -211,6 +212,8 @@ private object BinancePublic {
     private val orderFlowScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     @Volatile private var orderFlowSocket: WebSocket? = null
     @Volatile private var orderFlowSubscribedSymbols: Set<String> = emptySet()
+    @Volatile private var orderFlowRecorder: OrderFlowRecorder? = null
+    @Volatile private var orderFlowRecorderJob: kotlinx.coroutines.Job? = null
 
     // Reuse HTTP connections instead of negotiating a new connection for each candle request.
     private val restClient = OkHttpClient.Builder()
@@ -270,11 +273,16 @@ private object BinancePublic {
      * streams through /public, not the /market route used by ticker and mark-price streams.
      */
     @Synchronized
-    fun ensureOrderFlowStream(symbols: List<String>, onState: (String) -> Unit = {}) {
+    fun ensureOrderFlowStream(
+        symbols: List<String>,
+        context: Context? = null,
+        onState: (String) -> Unit = {}
+    ) {
         val eligible = symbols.distinct()
             .filter { it.matches(Regex("^[A-Z0-9_]{3,30}$")) }
             .take(MAX_ORDER_FLOW_SYMBOLS)
         if (eligible.isEmpty()) return
+        context?.applicationContext?.let { startOrderFlowRecorder(it) }
         val now = BinanceServerClock.nowMs().takeIf { it > 0L } ?: System.currentTimeMillis()
         val sameSymbols = eligible.toSet() == orderFlowSubscribedSymbols
         val allFresh = eligible.all { symbol ->
@@ -355,6 +363,22 @@ private object BinancePublic {
             }
         })
         orderFlowSocket = socket
+    }
+
+    private fun startOrderFlowRecorder(context: Context) {
+        if (orderFlowRecorderJob?.isActive == true) return
+        orderFlowRecorder = OrderFlowRecorder(File(context.filesDir, "order-flow"))
+        orderFlowRecorderJob = orderFlowScope.launch {
+            while (kotlinx.coroutines.currentCoroutineContext().isActive) {
+                val recorder = orderFlowRecorder ?: break
+                val symbols = orderFlowSubscribedSymbols.toList()
+                symbols.forEach { symbol ->
+                    val metrics = orderFlowMetrics(symbol)
+                    if (metrics != null) recorder.append(symbol, metrics)
+                }
+                delay(1_000L)
+            }
+        }
     }
 
     private fun parseOrderFlowLevels(rows: JSONArray?): List<OrderFlowLevel> {
@@ -592,6 +616,7 @@ private object BinancePublic {
     }
 
     suspend fun scan(
+        context: Context? = null,
         onUniverseReady: (Map<String, Double>) -> Unit = {},
         onProgress: (completed: Int, total: Int) -> Unit = { _, _ -> }
     ): ScanResult = withContext(Dispatchers.IO) {
@@ -856,7 +881,16 @@ private object BinancePublic {
         val contextCandidates = preliminaryCandidates.take(MAX_ADVANCED_CONTEXT_SYMBOLS)
         // The first scan starts capture; subsequent scans consume only synchronized rolling data.
         // The stream remains process-scoped so it also serves manual scans between paper cycles.
-        ensureOrderFlowStream(contextCandidates.map { it.symbol })
+        ensureOrderFlowStream(
+            contextCandidates.map { it.symbol },
+            context = context,
+            onState = { message ->
+                context?.getSharedPreferences("spled_bg_status", Context.MODE_PRIVATE)?.edit()
+                    ?.putString("order_flow_state", message)
+                    ?.putLong("order_flow_state_updated", System.currentTimeMillis())
+                    ?.apply()
+            }
+        )
         val contextSignals = coroutineScope {
             val gate = Semaphore(permits = MAX_CONCURRENT_ADVANCED_CONTEXT)
             contextCandidates.map { signal ->
@@ -1565,6 +1599,7 @@ class TradingForegroundService : Service() {
                 while (kotlinx.coroutines.currentCoroutineContext().isActive) {
                     try {
                         val result = BinancePublic.scan(
+                            context = this,
                             onUniverseReady = { universe ->
                                 val chartSymbol = getSharedPreferences("spled_bg_status", MODE_PRIVATE)
                                     .getString("chart_symbol", "BTCUSDT") ?: "BTCUSDT"
@@ -1838,7 +1873,7 @@ private fun SpledApp(engine: PaperEngine) {
         scanning = true
         status = "Fetching Binance USDⓈ-M Futures market data…"
         try {
-            val result = BinancePublic.scan(onProgress = { completed, total ->
+            val result = BinancePublic.scan(context = context, onProgress = { completed, total ->
                 context.getSharedPreferences("spled_bg_status", Context.MODE_PRIVATE).edit()
                     .putInt("scan_progress", completed).putInt("scan_total", total).apply()
             })
