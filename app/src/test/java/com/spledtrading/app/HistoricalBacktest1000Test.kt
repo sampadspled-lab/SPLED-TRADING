@@ -108,7 +108,14 @@ class HistoricalBacktest1000Test {
                 val lastClosedMinuteOpen = bar.t + STEP - 60_000L
                 val minuteContext = lastClosedMinuteCandles(s.minutes, lastClosedMinuteOpen)
                 val minuteCheck = ShortHorizonConfirmationPolicy.assess(plan.side, minuteContext)
-                if (!minuteCheck.accepted) {
+                val targetEtaMinutes = if (minuteCheck.accepted) {
+                    ShortHorizonConfirmationPolicy.estimateMinutesToTarget(
+                        plan.targetGrossPct, minuteCheck.signedMomentumPct
+                    )
+                } else null
+                if (!minuteCheck.accepted || targetEtaMinutes == null ||
+                    targetEtaMinutes > ShortHorizonConfirmationPolicy.MAX_ESTIMATED_TARGET_MINUTES
+                ) {
                     rejectOneMinute++
                     continue
                 }
@@ -295,6 +302,8 @@ class HistoricalBacktest1000Test {
           "period_start_utc":"$periodStart",
           "period_end_utc":"$periodEnd",
           "one_minute_confirmation":"Six latest completed 1m bars aligned to the final closed 3m bar; same-trade lookahead is excluded",
+          "maximum_estimated_target_eta_minutes":12.0,
+          "target_eta_method":"Five-interval signed 1m movement is discounted to 70% before estimating time to planned gross target",
           "fees":"0.0375% per side; 0.075% round trip",
           "funding":"historical Binance funding rates included",
           "gross_0_30_definition":"mark price reaches +0.30% in trade direction relative to actual entry fill before fees and exit slippage",
