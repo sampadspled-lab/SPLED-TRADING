@@ -168,6 +168,31 @@ private object BinancePublic {
     )
     private val openInterestSnapshots = ConcurrentHashMap<String, OpenInterestObservation>()
 
+    // Exchange candle/mark timestamps are compared against Binance server time,
+    // not the handset wall clock. Re-sync periodically to limit clock drift.
+    @Volatile private var exchangeClockOffsetMs: Long = 0L
+    @Volatile private var exchangeClockSyncedAtLocalMs: Long = 0L
+    private const val MAX_EXCHANGE_CLOCK_SYNC_AGE_MS = 5L * 60L * 1000L
+
+    private fun exchangeNowMs(): Long = System.currentTimeMillis() + exchangeClockOffsetMs
+
+    private fun syncExchangeClockIfNeeded() {
+        val localNow = System.currentTimeMillis()
+        if (exchangeClockSyncedAtLocalMs > 0L &&
+            localNow >= exchangeClockSyncedAtLocalMs &&
+            localNow - exchangeClockSyncedAtLocalMs < MAX_EXCHANGE_CLOCK_SYNC_AGE_MS
+        ) return
+
+        val requestStartedAtMs = System.currentTimeMillis()
+        val serverTimeMs = JSONObject(get("/fapi/v1/time")).optLong("serverTime", 0L)
+        val requestFinishedAtMs = System.currentTimeMillis()
+        val offset = ExchangeClockPolicy.offsetMs(
+            serverTimeMs, requestStartedAtMs, requestFinishedAtMs
+        ) ?: throw IllegalStateException("Binance server clock could not be synchronised safely")
+        exchangeClockOffsetMs = offset
+        exchangeClockSyncedAtLocalMs = requestFinishedAtMs
+    }
+
     // Reuse HTTP connections instead of negotiating a new connection for each candle request.
     private val restClient = OkHttpClient.Builder()
         .connectTimeout(5, TimeUnit.SECONDS)
@@ -272,7 +297,7 @@ private object BinancePublic {
                 val funding = row.optString("lastFundingRate").toDoubleOrNull() ?: continue
                 val nextFunding = row.optLong("nextFundingTime", 0L)
                 if (symbol.isNotBlank() && mark > 0.0 && index > 0.0 && nextFunding > 0L) {
-                    put(symbol, FuturesPremium(mark, index, funding, nextFunding, row.optLong("time", System.currentTimeMillis())))
+                    put(symbol, FuturesPremium(mark, index, funding, nextFunding, row.optLong("time", exchangeNowMs())))
                 }
             }
         }
@@ -312,7 +337,7 @@ private object BinancePublic {
             )))
         }.orEmpty()
 
-        val now = System.currentTimeMillis()
+        val now = exchangeNowMs()
         val currentOpenInterest = optionalMarketData {
             JSONObject(get("/fapi/v1/openInterest?symbol=$symbol"))
                 .optString("openInterest").toDoubleOrNull()
@@ -367,6 +392,7 @@ private object BinancePublic {
         onProgress: (completed: Int, total: Int) -> Unit = { _, _ -> }
     ): ScanResult = withContext(Dispatchers.IO) {
         scanMutex.withLock {
+        syncExchangeClockIfNeeded()
         val info = JSONObject(get("/fapi/v1/exchangeInfo")).getJSONArray("symbols")
         val tickers = JSONArray(get("/fapi/v1/ticker/24hr"))
         val books = JSONArray(get("/fapi/v1/ticker/bookTicker"))
@@ -390,7 +416,7 @@ private object BinancePublic {
             val quote = BestBidAskQuote(
                 bidPrice = bid,
                 askPrice = ask,
-                updatedAtMs = row.optLong("time", System.currentTimeMillis())
+                updatedAtMs = row.optLong("time", exchangeNowMs())
             )
             if (symbol.isNotBlank() && quote.spreadPct() != null) {
                 bookQuotes[symbol] = quote
@@ -544,7 +570,7 @@ private object BinancePublic {
             runCatching { fetchPrices(candidates.map { it.symbol }) }.getOrDefault(emptyMap())
         val allPremiums = runCatching { fetchPremiumIndex() }.getOrDefault(emptyMap())
         // Take the executable quote snapshot last so it stays fresh through all candidate checks.
-        val quoteSnapshotTime = System.currentTimeMillis()
+        val quoteSnapshotTime = exchangeNowMs()
         val freshBookQuotes = runCatching {
             val rows = JSONArray(get("/fapi/v1/ticker/bookTicker"))
             buildMap {
@@ -559,7 +585,7 @@ private object BinancePublic {
             }
         }.getOrDefault(emptyMap())
         onProgress(scanTotal, scanTotal)
-        val now = System.currentTimeMillis()
+        val now = exchangeNowMs()
         val verified = mutableListOf<Signal>()
         for (signal in candidates) {
             val livePrice = livePrices[signal.symbol]
@@ -648,7 +674,7 @@ private object BinancePublic {
 
     private fun closedCandles(raw: JSONArray): JSONArray {
         val out = JSONArray()
-        val now = System.currentTimeMillis()
+        val now = exchangeNowMs()
         for (i in 0 until raw.length()) {
             val candle = raw.optJSONArray(i) ?: continue
             val closeTime = candle.optLong(6, 0L)
@@ -673,7 +699,7 @@ private object BinancePublic {
         val candles = parseCandles(bars)
         val plan = ShortTermMovementIntelligence.analyze(candles, spreadPct) ?: return null
         val closeTime = bars.getJSONArray(bars.length() - 1).optLong(6, 0L)
-        if (!SignalFreshnessPolicy.isCandleClosed(closeTime, System.currentTimeMillis())) return null
+        if (!SignalFreshnessPolicy.isCandleClosed(closeTime, exchangeNowMs())) return null
         return Signal(
             symbol = symbol,
             side = plan.side,
