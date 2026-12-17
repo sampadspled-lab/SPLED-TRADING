@@ -27,7 +27,9 @@ internal class OrderFlowRecorder(
             listOf(
                 metrics.bestBidPrice, metrics.bestAskPrice, metrics.midPrice, metrics.spreadPct,
                 metrics.depthImbalance, metrics.orderFlowImbalance, metrics.takerBuyRatio,
-                metrics.signedTradePressure, metrics.micropriceBiasPct
+                metrics.signedTradePressure, metrics.micropriceBiasPct,
+                metrics.observedLongLiquidationNotional, metrics.observedShortLiquidationNotional,
+                metrics.observedLiquidationSkew
             ).any { !it.isFinite() } ||
             metrics.bestBidPrice <= 0.0 || metrics.bestAskPrice <= metrics.bestBidPrice ||
             metrics.midPrice <= 0.0 || metrics.tradeCount < 0
@@ -45,7 +47,8 @@ internal class OrderFlowRecorder(
                     writer.appendLine(
                         "timestamp_ms,symbol,best_bid,best_ask,mid_price,spread_pct,depth_imbalance," +
                             "ofi,taker_buy_ratio,signed_trade_pressure,microprice_bias_pct," +
-                            "potential_buy_absorption,potential_sell_absorption,trade_count,book_age_ms"
+                            "potential_buy_absorption,potential_sell_absorption,long_liquidation_notional," +
+                            "short_liquidation_notional,liquidation_skew,liquidation_snapshot_count,trade_count,book_age_ms"
                     )
                 }
                 writer.appendLine(listOf(
@@ -62,6 +65,10 @@ internal class OrderFlowRecorder(
                     metrics.micropriceBiasPct.toString(),
                     metrics.potentialBuyAbsorption.toString(),
                     metrics.potentialSellAbsorption.toString(),
+                    metrics.observedLongLiquidationNotional.toString(),
+                    metrics.observedShortLiquidationNotional.toString(),
+                    metrics.observedLiquidationSkew.toString(),
+                    metrics.liquidationSnapshotCount.toString(),
                     metrics.tradeCount.toString(),
                     metrics.bookAgeMs.toString()
                 ).joinToString(","))
