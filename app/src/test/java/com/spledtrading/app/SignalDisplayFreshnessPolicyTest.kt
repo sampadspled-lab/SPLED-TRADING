@@ -32,6 +32,18 @@ class SignalDisplayFreshnessPolicyTest {
         ))
     }
 
+    @Test fun scanTimeOneMinuteConfirmationExpiresAfterSixtySeconds() {
+        val now = 1_000_000L
+        assertTrue(SignalDisplayFreshnessPolicy.isActionable(
+            "LONG", now - 60_000L, 100.0, 99.0, 101.0,
+            100.02, now, 100.02, now, now, now
+        ))
+        assertFalse(SignalDisplayFreshnessPolicy.isActionable(
+            "LONG", now - 60_001L, 100.0, 99.0, 101.0,
+            100.02, now, 100.02, now, now, now
+        ))
+    }
+
     @Test fun staleOrInvalidMarkPriceAlsoRejects() {
         val now = 1_000_000L
         assertFalse(SignalDisplayFreshnessPolicy.isActionable(
