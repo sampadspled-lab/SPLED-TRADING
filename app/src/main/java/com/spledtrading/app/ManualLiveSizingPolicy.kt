@@ -14,7 +14,7 @@ internal data class ManualLiveSizingInput(
     val maxLeverage: Double = 5.0,
     val maxRiskPerTradeInr: Double = 250.0,
     val maxAggregateRiskInr: Double = 750.0,
-    val feeRatePerSide: Double = 0.00075,
+    val feeRatePerSide: Double = 0.000375,
     val stopExitSlippageRate: Double = 0.0005
 )
 
@@ -46,7 +46,7 @@ internal object ManualLiveSizingPolicy {
     const val DEFAULT_MAX_RISK_PER_TRADE_INR = 250.0
     const val DEFAULT_MAX_AGGREGATE_RISK_INR = 750.0
     const val DEFAULT_MAX_LEVERAGE = 5.0
-    const val DEFAULT_FEE_PER_SIDE_RATE = 0.00075
+    const val DEFAULT_FEE_PER_SIDE_RATE = 0.000375
     const val DEFAULT_STOP_EXIT_SLIPPAGE_RATE = 0.0005
 
     fun calculate(input: ManualLiveSizingInput): ManualLiveSizingDecision {
