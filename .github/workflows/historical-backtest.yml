@@ -8,6 +8,8 @@ on:
     paths:
       - '.github/workflows/historical-backtest.yml'
       - 'app/src/test/java/com/spledtrading/app/HistoricalBacktest1000Test.kt'
+      - 'app/src/main/java/com/spledtrading/app/**'
+      - 'tools/backtest_2_9_15/download_binance_data.py'
   workflow_dispatch:
 
 permissions:
@@ -95,7 +97,7 @@ jobs:
 
       - name: Replay 2.9.16 strategy using production Kotlin policies
         run: |
-          gradle --no-daemon --stacktrace :app:testDebugUnitTest \
+          gradle --no-daemon --stacktrace -PspledRunHistoricalReplay=true :app:testDebugUnitTest \
             --tests com.spledtrading.app.HistoricalBacktest1000Test
 
       - name: Upload historical replay report
@@ -106,5 +108,6 @@ jobs:
           path: |
             app/build/reports/historical-backtest/**
             app/src/test/resources/spled_2_9_16_dataset_metadata.json
+            app/src/test/resources/spled_2_9_16_one_minute.csv.gz
           if-no-files-found: warn
           retention-days: 30
