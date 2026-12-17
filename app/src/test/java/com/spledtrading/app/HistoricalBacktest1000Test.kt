@@ -1,0 +1,419 @@
+package com.spledtrading.app
+
+import java.io.File
+import java.util.Locale
+import java.util.zip.GZIPInputStream
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+class HistoricalBacktest1000Test {
+    private data class Bar(val t: Long, val c: OhlcCandle, val mo: Double, val mh: Double, val ml: Double, val sp: Double)
+    private data class Fund(val t: Long, val rate: Double, val mark: Double)
+    private data class Series(val bars: List<Bar>, val candles: List<OhlcCandle>, val funds: List<Fund>)
+    private data class Candidate(val sym: String, val plan: ShortTermMovementPlan, val closeT: Long)
+    private data class Signal(
+        val sym: String, val side: String, val score: Double, val entry: Double, val stop: Double,
+        val grossTarget: Double, val netTarget: Double, val spread: Double, val entryIndex: Int, val entryTime: Long
+    )
+    private data class Position(
+        val sym: String, val side: String, val score: Double, val entry: Double, val stop: Double,
+        val target: Double, val grossTarget: Double, val spread: Double, val slip: Double,
+        val opened: Long, val entryIndex: Int, val funds: List<Fund>, var fundIndex: Int,
+        var fundingPnl: Double = 0.0, var fundingCount: Int = 0,
+        var hit03: Boolean = false, var maxFav: Double = 0.0
+    )
+    private data class Closed(
+        val sym: String, val side: String, val opened: Long, val closed: Long,
+        val entry: Double, val exit: Double, val targetGross: Double, val gross: Double,
+        val net: Double, val hit03: Boolean, val maxFav: Double, val funding: Double,
+        val fundCount: Int, val reason: String
+    )
+
+    private companion object {
+        const val STEP = 180_000L
+        const val WANTED = 1_000
+        const val MAX_OPEN = 5
+        const val NOTIONAL = 50_000.0
+        const val ONE_RISK = 1_750.0
+        const val ALL_RISK = 7_000.0
+        const val MIN_03 = 0.30
+    }
+
+    @Test fun historicalReplay() {
+        val meta = resource("/spled_2_9_15_dataset_metadata.json")
+        val funds = readFunds()
+        val market = readMarket(funds)
+        assertTrue("Need >=30 liquid symbols", market.size >= 30)
+        val axis = market.values.first().bars
+        assertTrue("Need >=10k 3m candles", axis.size >= 10_000)
+        for ((sym, s) in market) {
+            assertTrue("$sym row count mismatch", s.bars.size == axis.size)
+            for (i in axis.indices) assertTrue("$sym time mismatch at $i", s.bars[i].t == axis[i].t)
+        }
+
+        val symbols = market.keys.toList()
+        val positions = mutableListOf<Position>()
+        val done = mutableListOf<Closed>()
+        val processed = mutableSetOf<String>()
+        var entries = 0
+        var scans = 0
+        var rawCandidates = 0
+        var verifiedCandidates = 0
+        var rejectDrift = 0
+        var rejectCost = 0
+        var rejectStructure = 0
+        var rejectRisk = 0
+        var rejectScore = 0
+        var slotFull = 0
+
+        for (i in axis.indices) {
+            val survivors = mutableListOf<Position>()
+            for (p in positions) {
+                if (i < p.entryIndex) {
+                    survivors += p
+                    continue
+                }
+                val b = market.getValue(p.sym).bars[i]
+                settle(p, b)
+                val outcome = update(p, b)
+                if (outcome == null) survivors += p else done += outcome
+            }
+            positions.clear()
+            positions.addAll(survivors)
+            if (entries >= WANTED || i >= axis.lastIndex) continue
+            scans++
+
+            val candidates = mutableListOf<Candidate>()
+            for (sym in symbols) {
+                val s = market.getValue(sym)
+                if (i < 29 || i + 1 >= s.bars.size) continue
+                val bar = s.bars[i]
+                val plan = ShortTermMovementIntelligence.analyze(
+                    s.candles.subList(maxOf(0, i - 98), i + 1), bar.sp
+                ) ?: continue
+                val closeTime = bar.t + STEP - 1L
+                if (!SignalFreshnessPolicy.isCandleClosed(closeTime, s.bars[i + 1].t + 501L)) continue
+                candidates += Candidate(sym, plan, closeTime)
+            }
+            rawCandidates += candidates.size
+            val ranked = candidates.sortedWith(
+                compareBy<Candidate> {
+                    FastTargetPriorityPolicy.targetEffortRatio(it.plan.targetGrossPct, it.plan.expectedGrossMovePct)
+                        ?: Double.POSITIVE_INFINITY
+                }.thenByDescending { it.plan.score }
+            )
+
+            val verified = mutableListOf<Signal>()
+            for (c in ranked) {
+                if (verified.size >= 10) break
+                val p = c.plan
+                val next = market.getValue(c.sym).bars[i + 1]
+                val live = next.c.open
+                val mark = next.mo
+                val halfSpread = p.spreadPct / 200.0
+                val quote = if (p.side == "LONG") live * (1.0 + halfSpread) else live * (1.0 - halfSpread)
+                if (!SignalFreshnessPolicy.isFresh(c.closeT, next.t) ||
+                    !SignalFreshnessPolicy.isEntryDriftAcceptable(p.entry, live) ||
+                    !SignalFreshnessPolicy.isEntryDriftAcceptable(p.entry, quote) ||
+                    !WrongWayTradeGuard.liveDirectionIntact(p.side, p.entry, live, mark, quote) ||
+                    !SignalFreshnessPolicy.isPriceInsidePlan(p.side, live, p.stop, p.target) ||
+                    !SignalFreshnessPolicy.isPriceInsidePlan(p.side, mark, p.stop, p.target)
+                ) {
+                    rejectDrift++
+                    continue
+                }
+                val entry = if (p.side == "LONG") quote * (1.0 + NetProfitPolicy.BASE_SLIPPAGE_PER_SIDE_RATE)
+                    else quote * (1.0 - NetProfitPolicy.BASE_SLIPPAGE_PER_SIDE_RATE)
+                val slip = NetProfitPolicy.effectiveSlippageRate(p.spreadPct) ?: continue
+                val target = if (p.side == "LONG") entry * (1.0 + p.targetGrossPct / 100.0)
+                    else entry * (1.0 - p.targetGrossPct / 100.0)
+                val netTarget = NetProfitPolicy.netReturnPct(
+                    p.side, entry, target, NetProfitPolicy.FEE_PER_SIDE_RATE, slip
+                ) ?: continue
+                if (netTarget + 1e-9 < NetProfitPolicy.MIN_ACTIONABLE_NET_TARGET_PCT) {
+                    rejectCost++
+                    continue
+                }
+                val stopPct = kotlin.math.abs(entry - p.stop) / entry * 100.0
+                val correct = if (p.side == "LONG") p.stop < entry else p.stop > entry
+                val stopFill = if (p.side == "LONG") p.stop * (1.0 - slip) else p.stop * (1.0 + slip)
+                val grossStopPct = if (p.side == "LONG") (entry - stopFill) / entry * 100.0
+                    else (stopFill - entry) / entry * 100.0
+                val feeStopPct = (NetProfitPolicy.FEE_PER_SIDE_RATE +
+                    stopFill / entry * NetProfitPolicy.FEE_PER_SIDE_RATE) * 100.0
+                val netStopPct = grossStopPct + feeStopPct
+                if (!correct || !stopPct.isFinite() || stopPct !in 0.05..0.80 ||
+                    !netStopPct.isFinite() || netStopPct <= 0.0 || netStopPct > 1.0 ||
+                    !SignalFreshnessPolicy.isPriceInsidePlan(p.side, live, p.stop, target) ||
+                    !SignalFreshnessPolicy.isPriceInsidePlan(p.side, mark, p.stop, target)
+                ) {
+                    rejectStructure++
+                    continue
+                }
+                verified += Signal(c.sym, p.side, p.score, entry, p.stop, p.targetGrossPct,
+                    netTarget, p.spreadPct, i + 1, next.t)
+            }
+            verifiedCandidates += verified.size
+
+            val used = positions.map { it.sym }.toMutableSet()
+            for (s in verified) {
+                if (entries >= WANTED) break
+                if (positions.size >= MAX_OPEN) {
+                    slotFull++
+                    break
+                }
+                val key = SignalFreshnessPolicy.signalKey(s.sym, s.entryTime - 1L) ?: continue
+                if (key in processed || s.score < 60.0 || s.sym in used) {
+                    rejectScore++
+                    continue
+                }
+                val slip = NetProfitPolicy.effectiveSlippageRate(s.spread) ?: continue
+                val target = NetProfitPolicy.marketPriceForNetTarget(
+                    s.side, s.entry, s.netTarget, NetProfitPolicy.FEE_PER_SIDE_RATE, slip
+                ) ?: continue
+                val q = NOTIONAL / s.entry
+                val stopFill = if (s.side == "LONG") s.stop * (1.0 - slip) else s.stop * (1.0 + slip)
+                val loss = if (s.side == "LONG") s.entry - stopFill else stopFill - s.entry
+                if (!loss.isFinite() || loss <= 0.0) continue
+                val stopFee = stopFill * q * NetProfitPolicy.FEE_PER_SIDE_RATE
+                val risk = loss * q + NOTIONAL * NetProfitPolicy.FEE_PER_SIDE_RATE + stopFee
+                if (!risk.isFinite() || risk > ONE_RISK ||
+                    positions.sumOf { riskFor(it) } + risk > ALL_RISK
+                ) {
+                    rejectRisk++
+                    continue
+                }
+                val fundList = market.getValue(s.sym).funds
+                positions += Position(
+                    s.sym, s.side, s.score, s.entry, s.stop, target, s.grossTarget,
+                    s.spread, slip, s.entryTime, s.entryIndex, fundList, lowerBound(fundList, s.entryTime)
+                )
+                used += s.sym
+                processed += key
+                entries++
+            }
+        }
+
+        val unresolved = positions.toList()
+        val targetHits = done.count { it.reason == "TARGET" }
+        val stopFirst = done.count { it.reason == "STOP" }
+        val gross03Hits = done.count { it.hit03 }
+        val gross03OnMisses = done.count { it.reason == "STOP" && it.hit03 }
+        val no03AfterStop = stopFirst - gross03OnMisses
+        val totalNet = done.sumOf { it.net }
+        val avgNet = done.map { it.net / NOTIONAL * 100.0 }.average().let { if (it.isFinite()) it else 0.0 }
+        val up = done.filter { it.net > 0.0 }.sumOf { it.net }
+        val down = done.filter { it.net < 0.0 }.sumOf { -it.net }
+        val pf = if (down > 0.0) fmt(up / down) else "null"
+        val targetRate = if (done.isNotEmpty()) pct(targetHits.toDouble() / done.size) else "0.0000"
+        val gross03Rate = if (done.isNotEmpty()) pct(gross03Hits.toDouble() / done.size) else "0.0000"
+        val missRate = if (stopFirst > 0) pct(gross03OnMisses.toDouble() / stopFirst) else "0.0000"
+        val winRate = if (done.isNotEmpty()) pct(done.count { it.net > 0.0 }.toDouble() / done.size) else "0.0000"
+        val avgTarget = done.map { it.targetGross }.average().let { if (it.isFinite()) it else 0.0 }
+        val hold = done.map { (it.closed - it.opened).coerceAtLeast(0L) / 60_000.0 }.sorted()
+        val medianHold = if (hold.isEmpty()) 0.0 else if (hold.size % 2 == 0) {
+            (hold[hold.size / 2 - 1] + hold[hold.size / 2]) / 2.0
+        } else hold[hold.size / 2]
+        val unresolved03 = unresolved.count { it.hit03 }
+        val report = File(reportRoot(), "app/build/reports/historical-backtest")
+        report.mkdirs()
+        writeTrades(File(report, "trades.csv"), done)
+
+        val closedCount = done.size
+        val unresolvedCount = unresolved.size
+        val periodStart = java.time.Instant.ofEpochMilli(axis.first().t).toString()
+        val periodEnd = java.time.Instant.ofEpochMilli(axis.last().t + STEP - 1L).toString()
+        val symbolsJson = symbols.joinToString(",") { "\"$it\"" }
+        val summary = """
+        {
+          "strategy_version":"2.9.15",
+          "source_commit":"ff5032c5a13015e9c031c9ce95acd48d5fb4a8b6",
+          "target_entries":$WANTED,
+          "entries_opened":$entries,
+          "closed_trades":$closedCount,
+          "unresolved_open_positions_at_data_end":$unresolvedCount,
+          "unresolved_with_0_30_gross_touch":$unresolved03,
+          "target_hits":$targetHits,
+          "stop_first_misses":$stopFirst,
+          "target_hit_rate_among_closed_pct":$targetRate,
+          "gross_0_30_touch_among_closed":$gross03Hits,
+          "gross_0_30_touch_rate_among_closed_pct":$gross03Rate,
+          "target_misses_stop_first_with_0_30_touch":$gross03OnMisses,
+          "among_target_misses_stop_first_0_30_rate_pct":$missRate,
+          "target_misses_stop_first_without_0_30_touch":$no03AfterStop,
+          "net_win_rate_pct":$winRate,
+          "average_net_return_pct_per_closed_trade":$avgNet,
+          "total_net_pnl_inr":$totalNet,
+          "profit_factor":$pf,
+          "average_planned_target_gross_pct":$avgTarget,
+          "median_holding_minutes":$medianHold,
+          "scan_timestamps":$scans,
+          "raw_signal_candidates":$rawCandidates,
+          "final_quote_verified_candidates":$verifiedCandidates,
+          "rejected_entry_drift_or_direction":$rejectDrift,
+          "rejected_net_cost_floor":$rejectCost,
+          "rejected_structural":$rejectStructure,
+          "rejected_risk":$rejectRisk,
+          "rejected_score_or_duplicate":$rejectScore,
+          "full_five_slot_skips":$slotFull,
+          "period_start_utc":"$periodStart",
+          "period_end_utc":"$periodEnd",
+          "fees":"0.0375% per side; 0.075% round trip",
+          "funding":"historical Binance funding rates included",
+          "gross_0_30_definition":"mark price reaches +0.30% in trade direction relative to actual entry fill before fees and exit slippage",
+          "unresolved_policy":"no time exit; open positions at data end are unresolved and excluded from closed hit-rate denominators",
+          "same_bar_ambiguity":"if stop and target are both touched in a 3m mark bar, stop is assumed first",
+          "limitations":[
+            "Current top-of-book spread is held constant per symbol because historical order-book snapshots are unavailable.",
+            "Universe is ranked using current 24h movement/range/turnover and has survivorship bias.",
+            "Soft BTC/15m/1h/OI/order-book context re-ranking is not recreated; core 3m engine and paper execution/risk/funding rules are replayed.",
+            "3m OHLC cannot reveal intrabar tick order; ambiguous bars are resolved stop-first.",
+            "No time-based exits are added."
+          ],
+          "symbols":[$symbolsJson],
+          "dataset_metadata":$meta
+        }
+        """.trimIndent()
+        File(report, "summary.json").writeText(summary, Charsets.UTF_8)
+        println("2.9.15 replay entries=$entries closed=$closedCount target=$targetHits stop=$stopFirst gross03=$gross03Hits unresolved=$unresolvedCount")
+        assertTrue("No accepted entries", entries > 0)
+        assertTrue("No completed trades", closedCount > 0)
+    }
+
+    private fun update(p: Position, b: Bar): Closed? {
+        val long = p.side == "LONG"
+        fun netAt(exit: Double): Double {
+            val fill = if (long) exit * (1.0 - p.slip) else exit * (1.0 + p.slip)
+            val q = NOTIONAL / p.entry
+            val gross = if (long) (fill - p.entry) * q else (p.entry - fill) * q
+            return gross - NOTIONAL * NetProfitPolicy.FEE_PER_SIDE_RATE -
+                fill * q * NetProfitPolicy.FEE_PER_SIDE_RATE + p.fundingPnl
+        }
+        val openStop = if (long) b.mo <= p.stop else b.mo >= p.stop
+        val openTarget = if (long) b.mo >= p.target else b.mo <= p.target
+        val stopExit = if (long) if (b.mo <= p.stop) b.mo else p.stop
+            else if (b.mo >= p.stop) b.mo else p.stop
+        val targetExit = if (long) if (b.mo >= p.target) b.mo else p.target
+            else if (b.mo <= p.target) b.mo else p.target
+        if (openStop) return close(p, b, stopExit, "STOP")
+        if (openTarget && netAt(targetExit) > 0.0) {
+            p.hit03 = true
+            p.maxFav = maxOf(p.maxFav, MIN_03)
+            return close(p, b, targetExit, "TARGET")
+        }
+        val stopHit = if (long) b.ml <= p.stop else b.mh >= p.stop
+        val targetHit = if (long) b.mh >= p.target else b.ml <= p.target
+        if (stopHit && targetHit) return close(p, b, stopExit, "STOP")
+        if (stopHit) return close(p, b, stopExit, "STOP")
+        if (targetHit && netAt(targetExit) > 0.0) {
+            p.hit03 = true
+            p.maxFav = maxOf(p.maxFav, MIN_03)
+            return close(p, b, targetExit, "TARGET")
+        }
+        val fav = if (long) (b.mh / p.entry - 1.0) * 100.0 else (1.0 - b.ml / p.entry) * 100.0
+        if (fav.isFinite()) p.maxFav = maxOf(p.maxFav, fav)
+        if (fav + 1e-9 >= MIN_03) p.hit03 = true
+        return null
+    }
+
+    private fun close(p: Position, b: Bar, exit: Double, reason: String): Closed {
+        val long = p.side == "LONG"
+        val fill = if (long) exit * (1.0 - p.slip) else exit * (1.0 + p.slip)
+        val q = NOTIONAL / p.entry
+        val gross = if (long) (fill - p.entry) * q else (p.entry - fill) * q
+        val net = gross - NOTIONAL * NetProfitPolicy.FEE_PER_SIDE_RATE -
+            fill * q * NetProfitPolicy.FEE_PER_SIDE_RATE + p.fundingPnl
+        val grossPct = if (long) (exit / p.entry - 1.0) * 100.0 else (1.0 - exit / p.entry) * 100.0
+        return Closed(p.sym, p.side, p.opened, b.t + STEP - 1L, p.entry, exit,
+            p.targetGross, grossPct, net, p.hit03, p.maxFav, p.fundingPnl, p.fundingCount, reason)
+    }
+
+    private fun settle(p: Position, b: Bar) {
+        while (p.fundingIndex < p.funding.size) {
+            val f = p.funding[p.fundingIndex]
+            if (f.time > b.t) break
+            p.fundingIndex++
+            if (f.time < p.opened) continue
+            val mark = f.mark.takeIf { it > 0.0 } ?: b.mo
+            val notional = NOTIONAL * mark / p.entry
+            p.fundingPnl += (if (p.side == "LONG") -1.0 else 1.0) * notional * f.rate
+            p.fundingCount++
+        }
+    }
+
+    private fun riskFor(p: Position): Double {
+        val stopFill = if (p.side == "LONG") p.stop * (1.0 - p.slip) else p.stop * (1.0 + p.slip)
+        val loss = if (p.side == "LONG") p.entry - stopFill else stopFill - p.entry
+        val q = NOTIONAL / p.entry
+        return loss * q + NOTIONAL * NetProfitPolicy.FEE_PER_SIDE_RATE +
+            stopFill * q * NetProfitPolicy.FEE_PER_SIDE_RATE
+    }
+
+    private fun lowerBound(list: List<Funding>, time: Long): Int {
+        var lo = 0
+        var hi = list.size
+        while (lo < hi) {
+            val mid = (lo + hi) ushr 1
+            if (list[mid].time < time) lo = mid + 1 else hi = mid
+        }
+        return lo
+    }
+
+    private fun readMarket(funds: Map<String, List<Funding>>): Map<String, Series> {
+        val input = javaClass.getResourceAsStream("/spled_2_9_15_market.csv.gz")
+            ?: error("Missing market data; downloader did not run.")
+        val grouped = linkedMapOf<String, MutableList<Bar>>()
+        GZIPInputStream(input).bufferedReader().use { r ->
+            r.readLine()
+            while (true) {
+                val f = r.readLine()?.split(',') ?: break
+                if (f.size < 13) continue
+                grouped.getOrPut(f[0]) { mutableListOf() } += Bar(
+                    f[1].toLong(),
+                    OhlcCandle(f[2].toDouble(), f[3].toDouble(), f[4].toDouble(),
+                        f[5].toDouble(), f[6].toDouble(), f[7].toDouble()),
+                    f[8].toDouble(), f[9].toDouble(), f[10].toDouble(), f[12].toDouble()
+                )
+            }
+        }
+        return grouped.mapValues { (sym, bars) -> Series(bars, bars.map { it.c }, funds[sym].orEmpty()) }
+    }
+
+    private fun readFunds(): Map<String, List<Funding>> {
+        val input = javaClass.getResourceAsStream("/spled_2_9_15_funding.csv.gz")
+            ?: error("Missing funding data; downloader did not run.")
+        val grouped = linkedMapOf<String, MutableList<Funding>>()
+        GZIPInputStream(input).bufferedReader().use { r ->
+            r.readLine()
+            while (true) {
+                val f = r.readLine()?.split(',') ?: break
+                if (f.size < 4) continue
+                grouped.getOrPut(f[0]) { mutableListOf() } += Funding(f[1].toLong(), f[2].toDouble(), f[3].toDouble())
+            }
+        }
+        return grouped.mapValues { it.value.sortedBy { x -> x.time } }
+    }
+
+    private fun readResource(path: String): String =
+        javaClass.getResourceAsStream(path)?.bufferedReader()?.use { it.readText() } ?: error("Missing $path")
+
+    private fun reportRoot(): File {
+        var d = File(System.getProperty("user.dir")).absoluteFile
+        while (d.parentFile != null && !File(d, "settings.gradle.kts").exists()) d = d.parentFile
+        return d
+    }
+
+    private fun fmt(x: Double) = String.format(Locale.US, "%.8f", x)
+    private fun pct(x: Double) = String.format(Locale.US, "%.4f", x * 100.0)
+
+    private fun writeTrades(file: File, trades: List<Closed>) {
+        file.bufferedWriter().use { out ->
+            out.appendLine("symbol,side,openedAt,closedAt,entryFill,exitMark,targetGrossPct,realisedGrossPct,netPnlInr,gross03Reached,maxFavourableGrossPct,fundingPnlInr,fundingSettlements,reason")
+            for (t in trades) out.appendLine(listOf(
+                t.sym, t.side, t.opened.toString(), t.closed.toString(), fmt(t.entry), fmt(t.exit),
+                fmt(t.targetGross), fmt(t.gross), fmt(t.net), t.hit03.toString(), fmt(t.maxFav),
+                fmt(t.fundingPnl), t.fundCount.toString(), t.reason
+            ).joinToString(","))
+        }
+    }
+}
