@@ -1,0 +1,74 @@
+name: SPLED 2.9.15 historical 1000-trade replay
+
+on:
+  push:
+    branches:
+      - upgrade/2.9.10-time-and-freshness-audit
+    paths:
+      - 'tools/spled_1000_replay_download.py'
+      - 'app/src/test/java/com/spledtrading/app/HistoricalReplay1000Test.kt'
+      - '.github/workflows/spled-1000-historical-replay.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: spled-historical-1000-replay
+  cancel-in-progress: false
+
+jobs:
+  replay:
+    name: Download Binance history and replay production signal engine
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    steps:
+      - name: Checkout exact branch commit
+        uses: actions/checkout@v4
+
+      - name: Set up JDK 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - name: Set up Android SDK
+        uses: android-actions/setup-android@v4
+        with:
+          packages: 'platform-tools platforms;android-35 build-tools;35.0.0'
+          accept-android-sdk-licenses: true
+          log-accepted-android-sdk-licenses: false
+
+      - name: Set up Gradle 8.9
+        uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.9'
+
+      - name: Set up Python 3.12
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+
+      - name: Download 90 days of completed Binance USD-M 3m candles
+        run: python tools/spled_1000_replay_download.py
+        env:
+          SPLED_REPLAY_DAYS: '90'
+          SPLED_REPLAY_SYMBOLS: '100'
+          SPLED_REPLAY_DIR: build/replay_data
+
+      - name: Run 1,000-trade replay using production Kotlin engine
+        run: gradle --no-daemon --stacktrace :app:testDebugUnitTest --tests com.spledtrading.app.HistoricalReplay1000Test
+        env:
+          SPLED_REPLAY_DIR: build/replay_data
+
+      - name: Upload replay report, trade ledger and data manifest
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: SPLED-2.9.15-HISTORICAL-1000-TRADE-REPLAY
+          path: |
+            build/replay-results/summary.md
+            build/replay-results/trade-details.csv
+            build/replay_data/manifest.json
+          if-no-files-found: warn
+          retention-days: 30
