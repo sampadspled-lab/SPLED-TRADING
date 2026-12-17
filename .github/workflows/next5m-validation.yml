@@ -53,6 +53,8 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
+          grep -Fq 'versionCode = 29' app/build.gradle.kts
+          grep -Fq 'versionName = "2.9.11"' app/build.gradle.kts
           test -s app/src/main/java/com/spledtrading/app/MainActivity.kt
           test -s app/src/main/java/com/spledtrading/app/ShortTermMovementIntelligence.kt
           test -s app/src/main/java/com/spledtrading/app/NetProfitPolicy.kt
@@ -113,7 +115,7 @@ jobs:
       - name: Upload verified APK
         uses: actions/upload-artifact@v4
         with:
-          name: SPLED-TRADING-2.9.10-AUDITED-DEBUG-APK
+          name: SPLED-TRADING-2.9.11-BASED-ON-2.9.10-DEBUG-APK
           path: app/build/outputs/apk/debug/app-debug.apk
           if-no-files-found: error
           retention-days: 14
@@ -122,7 +124,7 @@ jobs:
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: SPLED-2.9.10-VALIDATION-REPORTS
+          name: SPLED-2.9.11-VALIDATION-REPORTS
           path: |
             unit-test.log
             assemble.log
