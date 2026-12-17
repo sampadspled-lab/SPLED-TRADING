@@ -306,6 +306,7 @@ class HistoricalBacktest1000Test {
         }
         val longSummary = sideSummary(done.filter { it.side == "LONG" })
         val shortSummary = sideSummary(done.filter { it.side == "SHORT" })
+        val featureAnalysis = entryFeatureAnalysis(done)
         val unresolved03 = unresolved.count { it.hit03 }
         val report = File(reportRoot(), "app/build/reports/historical-backtest")
         report.mkdirs()
@@ -348,6 +349,7 @@ class HistoricalBacktest1000Test {
           "average_losing_trade_abs_inr":$averageLossInr,
           "long":$longSummary,
           "short":$shortSummary,
+          "entry_feature_analysis":$featureAnalysis,
           "scan_timestamps":$scans,
           "raw_signal_candidates":$rawCandidates,
           "final_quote_verified_candidates":$verifiedCandidates,
@@ -623,17 +625,168 @@ class HistoricalBacktest1000Test {
         return d
     }
 
+    private data class FeatureRanking(
+        val key: String,
+        val auc: Double,
+        val higherIsBetter: Boolean,
+        val threshold: Double,
+        val targetMedian: Double,
+        val missMedian: Double
+    )
+
+    private fun entryFeatureAnalysis(trades: List<Closed>): String {
+        val chronological = trades.sortedBy { it.opened }
+        if (chronological.size < 100) {
+            return """{"status":"insufficient_sample","trades":${chronological.size},"minimum_required":100}"""
+        }
+        val splitIndex = (chronological.size * 0.70).toInt().coerceIn(1, chronological.lastIndex)
+        val splitTime = chronological[splitIndex].opened
+        // Drop boundary-crossing trades from calibration so no outcome straddles
+        // the chronological train/holdout boundary.
+        val training = chronological.filter { it.closed < splitTime }
+        val holdout = chronological.filter { it.opened >= splitTime }
+        val trainingTargets = training.filter { it.reason == "TARGET" }
+        val trainingMisses = training.filter { it.reason != "TARGET" }
+        val holdoutTargets = holdout.filter { it.reason == "TARGET" }
+        val holdoutMisses = holdout.filter { it.reason != "TARGET" }
+
+        fun quantile(values: List<Double>, q: Double): Double? {
+            val sorted = values.filter { it.isFinite() }.sorted()
+            if (sorted.isEmpty()) return null
+            val index = ((sorted.size - 1) * q).toInt().coerceIn(0, sorted.lastIndex)
+            return sorted[index]
+        }
+        fun auc(targets: List<Double>, misses: List<Double>): Double? {
+            val a = targets.filter { it.isFinite() }
+            val b = misses.filter { it.isFinite() }
+            if (a.isEmpty() || b.isEmpty()) return null
+            var wins = 0.0
+            for (x in a) for (y in b) {
+                wins += when {
+                    x > y -> 1.0
+                    x == y -> 0.5
+                    else -> 0.0
+                }
+            }
+            return wins / (a.size.toDouble() * b.size.toDouble())
+        }
+        fun medianFor(rows: List<Closed>, key: String): Double? =
+            quantile(rows.mapNotNull { it.features[key] }, 0.50)
+        fun targetRate(rows: List<Closed>): Double =
+            if (rows.isEmpty()) 0.0 else rows.count { it.reason == "TARGET" }.toDouble() / rows.size
+        fun netWinRate(rows: List<Closed>): Double =
+            if (rows.isEmpty()) 0.0 else rows.count { it.net > 0.0 }.toDouble() / rows.size
+        fun profitFactor(rows: List<Closed>): Double? {
+            val gains = rows.filter { it.net > 0.0 }.sumOf { it.net }
+            val losses = rows.filter { it.net < 0.0 }.sumOf { -it.net }
+            return if (losses > 0.0) gains / losses else null
+        }
+        fun averageNet(rows: List<Closed>): Double =
+            if (rows.isEmpty()) 0.0 else rows.sumOf { it.net } / rows.size
+
+        val rankings = FEATURE_KEYS.mapNotNull { key ->
+            val targetValues = trainingTargets.mapNotNull { it.features[key] }.filter { it.isFinite() }
+            val missValues = trainingMisses.mapNotNull { it.features[key] }.filter { it.isFinite() }
+            if (targetValues.size < 20 || missValues.size < 20) return@mapNotNull null
+            val rawAuc = auc(targetValues, missValues) ?: return@mapNotNull null
+            val higherIsBetter = rawAuc >= 0.5
+            val directionalAuc = maxOf(rawAuc, 1.0 - rawAuc)
+            val all = targetValues + missValues
+            val threshold = quantile(all, if (higherIsBetter) 0.40 else 0.60)
+                ?: return@mapNotNull null
+            FeatureRanking(
+                key, directionalAuc, higherIsBetter, threshold,
+                medianFor(trainingTargets, key) ?: Double.NaN,
+                medianFor(trainingMisses, key) ?: Double.NaN
+            )
+        }.sortedByDescending { it.auc }
+
+        val best = rankings.firstOrNull()?.takeIf { it.auc >= 0.58 }
+        val baseTargetRate = targetRate(holdout)
+        val baseNetWinRate = netWinRate(holdout)
+        val basePf = profitFactor(holdout)
+        val baseAvgNet = averageNet(holdout)
+        val filtered = if (best == null) emptyList() else holdout.filter { trade ->
+            val value = trade.features[best.key]
+            value != null && value.isFinite() &&
+                if (best.higherIsBetter) value >= best.threshold else value <= best.threshold
+        }
+        val filteredTargetRate = if (best == null) 0.0 else targetRate(filtered)
+        val filteredPf = if (best == null) null else profitFactor(filtered)
+        val filteredAvgNet = if (best == null) 0.0 else averageNet(filtered)
+        val coveragePct = if (holdout.isEmpty()) 0.0 else filtered.size.toDouble() / holdout.size * 100.0
+        val liftPp = (filteredTargetRate - baseTargetRate) * 100.0
+        val enoughValidation = holdout.size >= 100 && filtered.size >= 30
+        val profitableImprovement = enoughValidation && coveragePct >= 30.0 &&
+            liftPp >= 5.0 && filteredAvgNet > baseAvgNet &&
+            filteredPf != null && (basePf == null || filteredPf > basePf)
+        val status = when {
+            holdout.size < 100 || trainingTargets.size < 20 || trainingMisses.size < 20 ->
+                "insufficient_sample_for_out_of_sample_decision"
+            best == null -> "no_feature_with_training_auc_at_least_0_58"
+            profitableImprovement -> "out_of_sample_lift_and_net_expectancy_improved_candidate_rule"
+            else -> "candidate_rule_failed_out_of_sample_acceptance_criteria"
+        }
+        val rankingsJson = rankings.take(10).joinToString(",") { item ->
+            """{"feature":"${item.key}","training_auc":${fmt(item.auc)},"keep":"${if (item.higherIsBetter) "above_or_equal" else "below_or_equal"}","threshold":${fmt(item.threshold)},"train_target_median":${fmt(item.targetMedian)},"train_miss_median":${fmt(item.missMedian)}}"""
+        }
+        val ruleJson = if (best == null) "null" else
+            """{"feature":"${best.key}","keep":"${if (best.higherIsBetter) "above_or_equal" else "below_or_equal"}","threshold":${fmt(best.threshold)},"training_auc":${fmt(best.auc)}}"""
+        val holdoutPfJson = basePf?.let(::fmt) ?: "null"
+        val filteredPfJson = filteredPf?.let(::fmt) ?: "null"
+        val outcomesJson = listOf("TARGET", "STOP", "TIMEOUT_15M", "PROFIT_LOCK").joinToString(",") { reason ->
+            """{"reason":"$reason","count":${trades.count { it.reason == reason }}}"""
+        }
+        return """
+        {
+          "status":"$status",
+          "label_definition":"TARGET means the planned price target was hit before stop or 15-minute exit; every other exit is a target miss.",
+          "feature_scope":"Only entry-time 3m plan and completed 1m confirmation values; no post-entry excursion or outcome values are used as predictors.",
+          "chronological_split":"70% calibration / 30% untouched holdout by entry time; boundary-crossing trades are excluded from calibration.",
+          "training_trades":${training.size},
+          "training_target_hits":${trainingTargets.size},
+          "training_target_misses":${trainingMisses.size},
+          "holdout_trades":${holdout.size},
+          "holdout_target_hits":${holdoutTargets.size},
+          "holdout_target_misses":${holdoutMisses.size},
+          "candidate_rule":$ruleJson,
+          "holdout_baseline_target_hit_pct":${fmt(baseTargetRate * 100.0)},
+          "holdout_filtered_target_hit_pct":${if (best == null) "null" else fmt(filteredTargetRate * 100.0)},
+          "holdout_target_hit_lift_percentage_points":${if (best == null) "null" else fmt(liftPp)},
+          "holdout_filter_coverage_pct":${if (best == null || holdout.isEmpty()) "null" else fmt(coveragePct)},
+          "holdout_baseline_net_win_rate_pct":${fmt(baseNetWinRate * 100.0)},
+          "holdout_baseline_average_net_inr_per_trade":${fmt(baseAvgNet)},
+          "holdout_filtered_average_net_inr_per_trade":${if (best == null) "null" else fmt(filteredAvgNet)},
+          "holdout_baseline_profit_factor":$holdoutPfJson,
+          "holdout_filtered_profit_factor":$filteredPfJson,
+          "accepted_for_implementation":${profitableImprovement},
+          "implementation_gate":"Require at least 100 holdout trades, at least 30 retained trades, at least 30% coverage, +5 percentage-point target-hit lift, higher average net P&L per trade and higher profit factor.",
+          "outcome_counts":[ $outcomesJson ],
+          "top_training_features":[ $rankingsJson ]
+        }
+        """.trimIndent()
+    }
+
     private fun fmt(x: Double) = String.format(Locale.US, "%.8f", x)
     private fun pct(x: Double) = String.format(Locale.US, "%.4f", x * 100.0)
 
     private fun writeTrades(file: File, trades: List<Closed>) {
         file.bufferedWriter().use { out ->
-            out.appendLine("symbol,side,openedAt,closedAt,entryFill,exitMark,targetGrossPct,realisedGrossPct,netPnlInr,gross03Reached,maxFavourableGrossPct,maxAdverseGrossPct,fundingPnlInr,fundingSettlements,reason")
-            for (t in trades) out.appendLine(listOf(
-                t.sym, t.side, t.opened.toString(), t.closed.toString(), fmt(t.entry), fmt(t.exit),
-                fmt(t.targetGross), fmt(t.gross), fmt(t.net), t.hit03.toString(), fmt(t.maxFav),
-                fmt(t.maxAdverse), fmt(t.funding), t.fundCount.toString(), t.reason
-            ).joinToString(","))
+            out.appendLine(
+                "symbol,side,openedAt,closedAt,entryFill,exitMark,targetGrossPct,realisedGrossPct,netPnlInr,gross03Reached,maxFavourableGrossPct,maxAdverseGrossPct,fundingPnlInr,fundingSettlements,reason," +
+                    FEATURE_KEYS.joinToString(",")
+            )
+            for (t in trades) {
+                val base = listOf(
+                    t.sym, t.side, t.opened.toString(), t.closed.toString(), fmt(t.entry), fmt(t.exit),
+                    fmt(t.targetGross), fmt(t.gross), fmt(t.net), t.hit03.toString(), fmt(t.maxFav),
+                    fmt(t.maxAdverse), fmt(t.funding), t.fundCount.toString(), t.reason
+                )
+                val features = FEATURE_KEYS.map { key ->
+                    t.features[key]?.takeIf { it.isFinite() }?.let(::fmt).orEmpty()
+                }
+                out.appendLine((base + features).joinToString(","))
+            }
         }
     }
 }
