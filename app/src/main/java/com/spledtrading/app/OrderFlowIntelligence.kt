@@ -83,7 +83,7 @@ internal class OrderFlowIntelligence {
                 applyLevels(update)
                 lastUpdateId = update.finalUpdateId
                 awaitingBridge = false
-                lastBookEventAtMs = update.eventTimeMs
+                lastBookEventAtMs = max(lastBookEventAtMs, update.eventTimeMs)
                 val bestBid = bids.firstKeyOrNull()
                 val bestAsk = asks.firstKeyOrNull()
                 if (bestBid == null || bestAsk == null || bestBid >= bestAsk) {
