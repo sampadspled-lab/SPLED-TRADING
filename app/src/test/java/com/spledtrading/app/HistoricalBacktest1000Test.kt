@@ -376,24 +376,26 @@ class HistoricalBacktest1000Test {
             return close(p, b, targetExit, "TARGET")
         }
 
-        // Conservative OHLC lock: only arm from a prior completed candle's +0.30% MFE.
-        // If the +0.30% arm and retracement happen in the same 3m candle, do not
-        // assume their intrabar order; the lock becomes active on the next candle.
-        if (p.maxFav + 1e-9 >= MIN_03) {
-            val floor = NetProfitPolicy.marketPriceForNetTarget(
-                p.side, p.entry, NetProfitPolicy.MIN_ACTIONABLE_NET_TARGET_PCT,
-                NetProfitPolicy.FEE_PER_SIDE_RATE, p.slip
-            )
-            if (floor != null) {
-                val floorTouched = if (long) b.ml <= floor else b.mh >= floor
-                if (floorTouched) {
-                    val lockExit = if (long) {
-                        if (b.mo <= floor) b.mo else floor
-                    } else {
-                        if (b.mo >= floor) b.mo else floor
-                    }
-                    if (netAt(lockExit) > 0.0) return close(p, b, lockExit, "PROFIT_LOCK")
+        // Conservative OHLC lock: arm only after a prior completed candle reached
+        // the fee/slippage-adjusted minimum net-profit floor. If arm and retracement
+        // occur in the same 3m bar, intrabar order is unknown, so do not assume it.
+        val floor = NetProfitPolicy.marketPriceForNetTarget(
+            p.side, p.entry, NetProfitPolicy.MIN_ACTIONABLE_NET_TARGET_PCT,
+            NetProfitPolicy.FEE_PER_SIDE_RATE, p.slip
+        )
+        val floorGrossPct = NetProfitPolicy.grossMovePctForNetTarget(
+            p.side, p.entry, NetProfitPolicy.MIN_ACTIONABLE_NET_TARGET_PCT,
+            NetProfitPolicy.FEE_PER_SIDE_RATE, p.slip
+        )
+        if (floor != null && floorGrossPct != null && p.maxFav + 1e-9 >= floorGrossPct) {
+            val floorTouched = if (long) b.ml <= floor else b.mh >= floor
+            if (floorTouched) {
+                val lockExit = if (long) {
+                    if (b.mo <= floor) b.mo else floor
+                } else {
+                    if (b.mo >= floor) b.mo else floor
                 }
+                if (netAt(lockExit) > 0.0) return close(p, b, lockExit, "PROFIT_LOCK")
             }
         }
 
