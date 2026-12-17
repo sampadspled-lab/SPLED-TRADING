@@ -12,8 +12,8 @@ class SignalFreshnessPolicyTest {
     }
     @Test fun sourceSignalHasBoundedFreshnessWindow(){
         val now=2_000_000L
-        assertEquals(15L*60L*1000L,SignalFreshnessPolicy.MAX_SIGNAL_AGE_MS)
-        assertTrue(SignalFreshnessPolicy.isFresh(now-14L*60L*1000L,now))
+        assertEquals(9L*60L*1000L,SignalFreshnessPolicy.MAX_SIGNAL_AGE_MS)
+        assertTrue(SignalFreshnessPolicy.isFresh(now-8L*60L*1000L,now))
         assertFalse(SignalFreshnessPolicy.isFresh(now-SignalFreshnessPolicy.MAX_SIGNAL_AGE_MS-1L,now))
         assertFalse(SignalFreshnessPolicy.isFresh(now+1L,now))
         assertFalse(SignalFreshnessPolicy.isFresh(0L,now))

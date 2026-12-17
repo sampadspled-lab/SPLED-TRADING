@@ -19,7 +19,7 @@ class ForwardValidationAnalyzerTest {
         reason = "test",
         closedAt = closedAt,
         openedAt = openedAt,
-        notionalUsdt = notional
+        notionalInr = notional
     )
 
     @Test fun calculatesNetExpectancyWinRateProfitFactorAndSideBreakdown() {
@@ -30,7 +30,7 @@ class ForwardValidationAnalyzerTest {
                 trade("LONG", 25.0, 3_000L)
             ),
             validationStartedAtMs = 1_000L,
-            startingCapitalUsdt = 350_000.0
+            startingCapitalInr = 350_000.0
         )
 
         assertEquals(3, stats.trades)
@@ -54,7 +54,7 @@ class ForwardValidationAnalyzerTest {
                 trade("LONG", 10.0, 1_100L, notional = Double.NaN)
             ),
             validationStartedAtMs = 1_000L,
-            startingCapitalUsdt = 350_000.0
+            startingCapitalInr = 350_000.0
         )
 
         assertEquals(1, stats.trades)
@@ -70,7 +70,7 @@ class ForwardValidationAnalyzerTest {
                 trade("LONG", 200.0, 5_000L, closedAt = 6_000L)
             ),
             validationStartedAtMs = 1_000L,
-            startingCapitalUsdt = 10_000.0
+            startingCapitalInr = 10_000.0
         )
 
         assertEquals((300.0 / 10_100.0) * 100.0, stats.closedTradeDrawdownPct!!, 1e-9)
