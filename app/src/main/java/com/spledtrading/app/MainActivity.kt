@@ -1608,7 +1608,7 @@ class TradingForegroundService : Service() {
                 while (kotlinx.coroutines.currentCoroutineContext().isActive) {
                     try {
                         val result = BinancePublic.scan(
-                            context = this,
+                            context = this@TradingForegroundService,
                             onUniverseReady = { universe ->
                                 val chartSymbol = getSharedPreferences("spled_bg_status", MODE_PRIVATE)
                                     .getString("chart_symbol", "BTCUSDT") ?: "BTCUSDT"
