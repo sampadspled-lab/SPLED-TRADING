@@ -1445,7 +1445,7 @@ private fun SpledApp(engine: PaperEngine) {
             rejectionReasons = result.rejectionReasons
             trackedSymbols = result.prices.keys.toList()
             engine.updatePremiums(result.futuresPremiums)
-            if (running && mode == "VIRTUAL") engine.enter(signals)
+            // Paper auto entries are owned only by the foreground service; manual refresh is display-only.
             if (!running) {
                 val monitorSymbols = (engine.positions.map { it.symbol } + selectedSymbol + result.prices.keys)
                     .distinct().take(250).toSet()
