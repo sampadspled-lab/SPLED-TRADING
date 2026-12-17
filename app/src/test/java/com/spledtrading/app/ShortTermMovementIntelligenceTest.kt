@@ -7,17 +7,31 @@ class ShortTermMovementIntelligenceTest {
     private fun trend(up: Boolean, withTakerFlow: Boolean = false): List<OhlcCandle> {
         var price = 100.0
         return (0 until 70).map { i ->
-            val delta = if (up) {
-                if (i % 4 == 0) -0.05 else 0.10
-            } else {
-                if (i % 4 == 0) 0.05 else -0.10
+            val delta = when {
+                i < 55 -> if (up) {
+                    if (i % 4 == 0) -0.045 else 0.09
+                } else {
+                    if (i % 4 == 0) 0.045 else -0.09
+                }
+                i < 65 -> if (up) {
+                    if (i % 3 == 0) -0.10 else 0.17
+                } else {
+                    if (i % 3 == 0) 0.10 else -0.17
+                }
+                i == 65 -> if (up) 0.15 else -0.15
+                else -> if (up) 0.02 else -0.02
+            }
+            val wick = when {
+                i < 55 -> 0.035
+                i < 65 -> 0.12
+                else -> 0.004
             }
             val open = price
             price += delta
             val volume = if (i >= 68) 2_200.0 else 1_000.0
             val takerBuy = if (!withTakerFlow) null else volume * if (up) 0.68 else 0.32
             OhlcCandle(
-                open, maxOf(open, price) + 0.04, minOf(open, price) - 0.04,
+                open, maxOf(open, price) + wick, minOf(open, price) - wick,
                 price, volume, takerBuy
             )
         }
