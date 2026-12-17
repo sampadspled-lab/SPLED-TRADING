@@ -1,120 +1,163 @@
 #!/usr/bin/env python3
-"""Download reproducible Binance USD-M 3m trade/mark/funding data for SPLED 2.9.15 replay."""
+"""Download Binance Vision USD-M 3m trade/mark/funding archives for SPLED 2.9.15 replay."""
 from __future__ import annotations
 
 import argparse
 import csv
 import gzip
+import io
 import json
 import math
-import os
-import threading
 import time
+import zipfile
 from concurrent.futures import ThreadPoolExecutor, as_completed
-from datetime import datetime, timezone
+from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
 from typing import Any
 
 import requests
 
-BASE = "https://fapi.binance.com"
+BASE = "https://data.binance.vision/data/futures/um"
 INTERVAL_MS = 180_000
-LIMIT = 1_500
-MIN_REQUEST_GAP_SECONDS = 0.38  # conservative aggregate pacing for weighted kline endpoints
+SPREAD_PROXY_PCT = 0.05  # no historical bid/ask snapshots in the public archives
+CANDIDATE_SYMBOLS = [
+    "BTCUSDT", "ETHUSDT", "SOLUSDT", "BNBUSDT", "XRPUSDT", "DOGEUSDT",
+    "ADAUSDT", "LINKUSDT", "AVAXUSDT", "LTCUSDT", "BCHUSDT", "DOTUSDT",
+    "TRXUSDT", "ETCUSDT", "NEARUSDT", "APTUSDT", "ARBUSDT", "OPUSDT",
+    "SUIUSDT", "TONUSDT", "INJUSDT", "UNIUSDT", "AAVEUSDT", "FILUSDT",
+    "ATOMUSDT", "ICPUSDT", "XLMUSDT", "HBARUSDT", "VETUSDT", "ALGOUSDT",
+    "FETUSDT", "RENDERUSDT", "TAOUSDT", "WLDUSDT", "SEIUSDT", "TIAUSDT",
+    "JUPUSDT", "ONDOUSDT", "PENDLEUSDT", "CRVUSDT", "MKRUSDT", "SNXUSDT",
+    "DYDXUSDT", "ZROUSDT", "STXUSDT", "ORDIUSDT", "GALAUSDT", "SANDUSDT",
+    "MANAUSDT", "COMPUSDT", "EGLDUSDT", "RUNEUSDT", "LDOUSDT", "ENSUSDT",
+    "TRBUSDT", "WIFUSDT", "PEPEUSDT", "SHIBUSDT", "1000PEPEUSDT",
+    "1000SHIBUSDT", "1000BONKUSDT", "1000FLOKIUSDT", "1000SATSUSDT",
+    "1000RATSUSDT", "1000XECUSDT", "1000LUNCUSDT", "1000CATIUSDT",
+    "1000CHEEMSUSDT", "BOMEUSDT", "MEWUSDT", "TURBOUSDT", "NOTUSDT",
+    "IOUSDT", "ENAUSDT", "ETHFIUSDT", "EIGENUSDT", "STRKUSDT",
+    "PYTHUSDT", "JTOUSDT", "GMTUSDT", "APEUSDT", "AXSUSDT", "CHZUSDT",
+    "ZKUSDT", "BLURUSDT", "MASKUSDT", "CFXUSDT", "KASUSDT", "MINAUSDT",
+    "QNTUSDT", "XMRUSDT", "ZECUSDT", "DASHUSDT", "XTZUSDT", "IOTAUSDT",
+    "KAVAUSDT", "ARUSDT", "STORJUSDT", "LPTUSDT", "BANDUSDT", "ANKRUSDT",
+    "HOTUSDT", "RSRUSDT", "COTIUSDT", "ONEUSDT", "ZILUSDT", "SKLUSDT",
+    "OCEANUSDT", "ACHUSDT", "API3USDT", "YFIUSDT", "SUSHIUSDT", "BALUSDT",
+    "1INCHUSDT", "LRCUSDT", "ENJUSDT", "IMXUSDT", "GRTUSDT", "ROSEUSDT",
+    "CELOUSDT", "FLOWUSDT", "THETAUSDT", "NEOUSDT", "ONTUSDT", "WAVESUSDT",
+    "QTUMUSDT", "IOSTUSDT", "ICXUSDT", "RVNUSDT", "DENTUSDT", "CELRUSDT",
+]
 
 
-class GlobalPacer:
-    def __init__(self, gap: float) -> None:
-        self.gap = gap
-        self.lock = threading.Lock()
-        self.next_at = 0.0
-
-    def wait(self) -> None:
-        with self.lock:
-            now = time.monotonic()
-            delay = max(0.0, self.next_at - now)
-            self.next_at = max(now, self.next_at) + self.gap
-        if delay:
-            time.sleep(delay)
-
-
-PACER = GlobalPacer(MIN_REQUEST_GAP_SECONDS)
-LOCAL = threading.local()
-
-
-def session() -> requests.Session:
-    if not hasattr(LOCAL, "session"):
-        s = requests.Session()
-        s.headers.update({"User-Agent": "SPLED-2.9.15-historical-audit/1.0"})
-        LOCAL.session = s
-    return LOCAL.session
-
-
-def api_get(path: str, params: dict[str, Any] | None = None) -> Any:
-    url = BASE + path
-    for attempt in range(9):
-        PACER.wait()
+def http_get(url: str) -> bytes | None:
+    # Binance Vision is a static public archive host and avoids the REST API's 451 restriction.
+    for attempt in range(7):
         try:
-            response = session().get(url, params=params, timeout=(10, 45))
-            if response.status_code in (418, 429):
-                retry_after = float(response.headers.get("Retry-After", "2"))
-                time.sleep(max(retry_after, 2.0) * (attempt + 1))
+            response = requests.get(
+                url, timeout=(15, 60),
+                headers={"User-Agent": "SPLED-2.9.15-historical-audit/1.0"}
+            )
+            if response.status_code == 404:
+                return None
+            if response.status_code in (429, 500, 502, 503, 504):
+                time.sleep(min(2 ** attempt, 20))
                 continue
             response.raise_for_status()
-            return response.json()
-        except (requests.RequestException, ValueError):
-            if attempt == 8:
+            return response.content
+        except requests.RequestException:
+            if attempt == 6:
                 raise
             time.sleep(min(2 ** attempt, 20))
-    raise RuntimeError(f"Request retries exhausted: {url}")
+    return None
 
 
-def fmt_utc(ms: int) -> str:
-    return datetime.fromtimestamp(ms / 1000, tz=timezone.utc).isoformat()
+def zip_rows(url: str) -> list[list[str]] | None:
+    payload = http_get(url)
+    if payload is None:
+        return None
+    with zipfile.ZipFile(io.BytesIO(payload)) as archive:
+        names = [n for n in archive.namelist() if n.lower().endswith(".csv")]
+        if not names:
+            raise ValueError(f"No CSV member in {url}")
+        with archive.open(names[0]) as raw:
+            text = io.TextIOWrapper(raw, encoding="utf-8")
+            return list(csv.reader(text))
 
 
-def fetch_klines(path: str, symbol: str, start_ms: int, end_open_ms: int) -> dict[int, list[Any]]:
-    rows: dict[int, list[Any]] = {}
-    cursor = start_ms
-    while cursor <= end_open_ms:
-        page = api_get(path, {
-            "symbol": symbol,
-            "interval": "3m",
-            "startTime": cursor,
-            "endTime": end_open_ms + INTERVAL_MS - 1,
-            "limit": LIMIT,
-        })
-        if not page:
-            break
-        for row in page:
-            open_ms = int(row[0])
-            if start_ms <= open_ms <= end_open_ms:
-                rows[open_ms] = row
-        last_open = int(page[-1][0])
-        next_cursor = last_open + INTERVAL_MS
-        if next_cursor <= cursor or next_cursor > end_open_ms:
-            break
-        cursor = next_cursor
-    return rows
+def month_starts(start: date, end: date) -> list[date]:
+    cur = date(start.year, start.month, 1)
+    result = []
+    while cur <= end:
+        result.append(cur)
+        cur = date(cur.year + (cur.month == 12), 1 if cur.month == 12 else cur.month + 1, 1)
+    return result
 
 
-def fetch_funding(symbol: str, start_ms: int, end_ms: int) -> list[dict[str, Any]]:
-    data = api_get("/fapi/v1/fundingRate", {
-        "symbol": symbol,
-        "startTime": start_ms,
-        "endTime": end_ms,
-        "limit": 1000,
-    })
-    return [
-        {
-            "symbol": symbol,
-            "fundingTime": int(x["fundingTime"]),
-            "fundingRate": float(x["fundingRate"]),
-            "markPrice": float(x.get("markPrice", 0.0) or 0.0),
-        }
-        for x in data
-        if start_ms <= int(x["fundingTime"]) <= end_ms
-    ]
+def parse_kline_rows(rows: list[list[str]] | None, start_ms: int, end_ms: int) -> dict[int, list[str]]:
+    result: dict[int, list[str]] = {}
+    if not rows:
+        return result
+    for row in rows:
+        if len(row) < 11:
+            continue
+        try:
+            t = int(float(row[0]))
+        except (ValueError, TypeError):
+            continue  # defensive header handling
+        if start_ms <= t <= end_ms:
+            result[t] = row
+    return result
+
+
+def fetch_kline_archive(dataset: str, symbol: str, start_ms: int, end_ms: int) -> dict[int, list[str]]:
+    start_date = datetime.fromtimestamp(start_ms / 1000, timezone.utc).date()
+    end_date = datetime.fromtimestamp(end_ms / 1000, timezone.utc).date()
+    result: dict[int, list[str]] = {}
+    for month in month_starts(start_date, end_date):
+        month_end = date(month.year + (month.month == 12), 1 if month.month == 12 else month.month + 1, 1) - timedelta(days=1)
+        monthly_name = f"{symbol}-3m-{month:%Y-%m}.zip"
+        monthly_url = f"{BASE}/monthly/{dataset}/{symbol}/3m/{monthly_name}"
+        monthly_rows = zip_rows(monthly_url)
+        if monthly_rows is not None:
+            result.update(parse_kline_rows(monthly_rows, start_ms, end_ms))
+            continue
+
+        # Current/partially published month: use daily files (daily archives are published next day).
+        day = max(month, start_date)
+        last_day = min(month_end, end_date)
+        while day <= last_day:
+            daily_name = f"{symbol}-3m-{day:%Y-%m-%d}.zip"
+            daily_url = f"{BASE}/daily/{dataset}/{symbol}/3m/{daily_name}"
+            result.update(parse_kline_rows(zip_rows(daily_url), start_ms, end_ms))
+            day += timedelta(days=1)
+    return result
+
+
+def fetch_funding_archive(symbol: str, start_ms: int, end_ms: int) -> tuple[list[dict[str, Any]], list[str]]:
+    start_date = datetime.fromtimestamp(start_ms / 1000, timezone.utc).date()
+    end_date = datetime.fromtimestamp(end_ms / 1000, timezone.utc).date()
+    rows_out: dict[int, dict[str, Any]] = {}
+    missing_months: list[str] = []
+    for month in month_starts(start_date, end_date):
+        filename = f"{symbol}-fundingRate-{month:%Y-%m}.zip"
+        url = f"{BASE}/monthly/fundingRate/{symbol}/{filename}"
+        rows = zip_rows(url)
+        if rows is None:
+            missing_months.append(month.strftime("%Y-%m"))
+            continue
+        for row in rows:
+            if len(row) < 3 or row[0].lower() == "calc_time":
+                continue
+            try:
+                t, hours, rate = int(float(row[0])), float(row[1]), float(row[2])
+            except (ValueError, TypeError):
+                continue
+            if start_ms <= t <= end_ms:
+                rows_out[t] = {
+                    "symbol": symbol,
+                    "fundingTime": t,
+                    "fundingIntervalHours": hours,
+                    "fundingRate": rate,
+                }
+    return [rows_out[t] for t in sorted(rows_out)], missing_months
 
 
 def main() -> None:
@@ -124,113 +167,82 @@ def main() -> None:
     parser.add_argument("--out-dir", default="app/src/test/resources")
     args = parser.parse_args()
 
-    now_ms = int(time.time() * 1000)
-    end_open_ms = ((now_ms // INTERVAL_MS) * INTERVAL_MS) - INTERVAL_MS
-    start_ms = (((now_ms - args.lookback_days * 86_400_000) // INTERVAL_MS) * INTERVAL_MS)
-    expected_times = list(range(start_ms, end_open_ms + 1, INTERVAL_MS))
+    now = datetime.now(timezone.utc)
+    end_ms = (int(now.timestamp() * 1000) // INTERVAL_MS) * INTERVAL_MS - INTERVAL_MS
+    start_ms = (int((now - timedelta(days=args.lookback_days)).timestamp() * 1000) // INTERVAL_MS) * INTERVAL_MS
+    expected_times = list(range(start_ms, end_ms + 1, INTERVAL_MS))
     if len(expected_times) < args.lookback_days * 24 * 20 * 0.98:
         raise RuntimeError("Historical window unexpectedly short")
 
-    exchange_info, tickers, book_rows = (
-        api_get("/fapi/v1/exchangeInfo"),
-        api_get("/fapi/v1/ticker/24hr"),
-        api_get("/fapi/v1/ticker/bookTicker"),
-    )
-    eligible = {
-        x["symbol"] for x in exchange_info["symbols"]
-        if x.get("status") == "TRADING"
-        and x.get("contractType") == "PERPETUAL"
-        and x.get("quoteAsset") == "USDT"
-        and x.get("marginAsset") == "USDT"
-        and x.get("symbol", "").endswith("USDT")
-    }
-    tick_by_symbol = {x["symbol"]: x for x in tickers if x.get("symbol") in eligible}
-    book_by_symbol = {x["symbol"]: x for x in book_rows if x.get("symbol") in eligible}
-
-    ranked: list[tuple[float, str, float]] = []
-    for symbol, ticker in tick_by_symbol.items():
-        last = float(ticker.get("lastPrice", 0.0))
-        quote_volume = float(ticker.get("quoteVolume", 0.0))
-        if last <= 0 or quote_volume < 1_000_000:
-            continue
-        book = book_by_symbol.get(symbol)
-        if not book:
-            continue
-        bid, ask = float(book.get("bidPrice", 0)), float(book.get("askPrice", 0))
-        if bid <= 0 or ask < bid:
-            continue
-        spread_pct = (ask - bid) / ((ask + bid) / 2) * 100
-        if not math.isfinite(spread_pct) or spread_pct > 0.12:
-            continue
-        daily_move = min(abs(float(ticker.get("priceChangePercent", 0))), 60.0)
-        daily_range = min(max(float(ticker.get("highPrice", 0)) - float(ticker.get("lowPrice", 0),) , 0.0) / last * 100, 60.0)
-        turnover = math.log1p(max(quote_volume, 0.0))
-        rank_score = daily_move * 0.45 + daily_range * 0.35 + turnover * 0.20
-        ranked.append((rank_score, symbol, spread_pct))
-    ranked.sort(reverse=True)
-    if len(ranked) < args.symbols:
-        raise RuntimeError(f"Only {len(ranked)} eligible liquid contracts; need {args.symbols}")
-
+    # The REST exchange-info/ticker endpoints return HTTP 451 from this CI region.
+    # Use a fixed broad USD-M symbol candidate set and retain only pairs with full archives.
+    candidates = list(dict.fromkeys(CANDIDATE_SYMBOLS))
     selected: list[dict[str, Any]] = []
     failures: list[dict[str, str]] = []
 
-    def fetch_one(item: tuple[float, str, float]) -> dict[str, Any]:
-        rank_score, symbol, spread = item
-        trade = fetch_klines("/fapi/v1/klines", symbol, start_ms, end_open_ms)
-        mark = fetch_klines("/fapi/v1/markPriceKlines", symbol, start_ms, end_open_ms)
-        funding = fetch_funding(symbol, start_ms, end_open_ms)
+    def fetch_one(symbol: str) -> dict[str, Any]:
+        trade = fetch_kline_archive("klines", symbol, start_ms, end_ms)
+        mark = fetch_kline_archive("markPriceKlines", symbol, start_ms, end_ms)
         common = sorted(set(trade).intersection(mark).intersection(expected_times))
         coverage = len(common) / max(len(expected_times), 1)
         if coverage < 0.985:
-            raise ValueError(f"{symbol}: only {coverage:.2%} aligned trade/mark coverage")
+            raise ValueError(f"{symbol}: aligned trade/mark coverage only {coverage:.2%}")
+        funds, missing_funding_months = fetch_funding_archive(symbol, start_ms, end_ms)
+        # 24h turnover/movement ranking cannot be fetched from the restricted REST API.
+        # Rank the surviving universe by mean historical dollar volume and daily range
+        # measured at the end of the backtest window. This selection bias is documented.
+        last_day = [t for t in common if t >= end_ms - 86_400_000]
+        quote_vol = 0.0
+        abs_move = 0.0
+        if last_day:
+            for t in last_day:
+                k = trade[t]
+                quote_vol += float(k[7])
+            first = trade[last_day[0]]
+            last = trade[last_day[-1]]
+            ref = max(float(last[4]), 1e-12)
+            abs_move = abs(float(last[4]) / max(float(first[1]), 1e-12) - 1.0) * 100.0
+        rank = math.log1p(max(quote_vol, 0.0)) + abs_move * 0.1
         return {
-            "rank_score": rank_score,
             "symbol": symbol,
-            "spreadPct": spread,
             "trade": trade,
             "mark": mark,
             "times": common,
-            "funding": funding,
+            "funding": funds,
             "coverage": coverage,
+            "ranking_score": rank,
+            "missing_funding_months": missing_funding_months,
         }
 
-    # Fetch candidates in ranked order, allowing newer listings with short history to be skipped.
-    # A bounded thread pool is used; the global pacer still controls aggregate request rate.
-    with ThreadPoolExecutor(max_workers=5) as pool:
-        futures = {pool.submit(fetch_one, item): item for item in ranked[: min(len(ranked), args.symbols + 35)]}
+    with ThreadPoolExecutor(max_workers=6) as pool:
+        futures = {pool.submit(fetch_one, symbol): symbol for symbol in candidates}
         for future in as_completed(futures):
-            item = futures[future]
+            symbol = futures[future]
             try:
                 selected.append(future.result())
             except Exception as exc:
-                failures.append({"symbol": item[1], "reason": str(exc)[:240]})
-            if len(selected) >= args.symbols:
-                # Remaining in-flight requests are allowed to complete, but only the top
-                # ranked successful contracts are kept in the final audit set.
-                pass
+                failures.append({"symbol": symbol, "reason": str(exc)[:240]})
 
-    selected.sort(key=lambda x: x["rank_score"], reverse=True)
+    selected.sort(key=lambda x: x["ranking_score"], reverse=True)
     selected = selected[:args.symbols]
     if len(selected) < 30:
-        raise RuntimeError(f"Only {len(selected)} symbols had aligned full history")
+        raise RuntimeError(f"Only {len(selected)} symbols had complete Binance Vision history; need >=30")
 
-    # Use a common time axis so the Kotlin replay can model the scanner's simultaneous market scan.
+    # Restrict to a common 3m time axis to ensure simultaneous scanner decisions.
     common_times = set(selected[0]["times"])
     for item in selected[1:]:
         common_times.intersection_update(item["times"])
     common_list = sorted(common_times)
     common_coverage = len(common_list) / max(len(expected_times), 1)
     while common_coverage < 0.90 and len(selected) > 30:
-        # Drop the weakest coverage/rank symbol and recompute the common time axis.
-        drop = min(selected, key=lambda x: (x["coverage"], x["rank_score"]))
-        selected.remove(drop)
+        selected.remove(min(selected, key=lambda x: (x["coverage"], x["ranking_score"])))
         common_times = set(selected[0]["times"])
         for item in selected[1:]:
             common_times.intersection_update(item["times"])
         common_list = sorted(common_times)
         common_coverage = len(common_list) / max(len(expected_times), 1)
     if common_coverage < 0.90:
-        raise RuntimeError(f"Aligned common time coverage too low: {common_coverage:.2%}")
+        raise RuntimeError(f"Aligned common coverage only {common_coverage:.2%}")
 
     out_dir = Path(args.out_dir)
     out_dir.mkdir(parents=True, exist_ok=True)
@@ -245,13 +257,12 @@ def main() -> None:
         ])
         for item in selected:
             symbol = item["symbol"]
-            spread = item["spreadPct"]
             for t in common_list:
                 a, m = item["trade"][t], item["mark"][t]
                 taker_buy = float(a[9]) if len(a) > 9 else 0.0
                 writer.writerow([
                     symbol, t, a[1], a[2], a[3], a[4], a[5], taker_buy,
-                    m[1], m[2], m[3], m[4], f"{spread:.8f}",
+                    m[1], m[2], m[3], m[4], f"{SPREAD_PROXY_PCT:.8f}",
                 ])
 
     funding_count = 0
@@ -259,44 +270,57 @@ def main() -> None:
         writer = csv.writer(gz)
         writer.writerow(["symbol", "fundingTime", "fundingRate", "markPrice"])
         for item in selected:
+            symbol = item["symbol"]
+            marks = item["mark"]
             for f in item["funding"]:
-                if common_list[0] <= f["fundingTime"] <= common_list[-1] + INTERVAL_MS:
-                    writer.writerow([item["symbol"], f["fundingTime"], f["fundingRate"], f["markPrice"]])
-                    funding_count += 1
+                # Use the mark-price candle close nearest before the settlement instant as proxy.
+                prior_times = [t for t in marks.keys() if t <= f["fundingTime"]]
+                if not prior_times:
+                    continue
+                mark = float(marks[max(prior_times)][4])
+                writer.writerow([symbol, f["fundingTime"], f["fundingRate"], mark])
+                funding_count += 1
 
     metadata = {
         "strategy_version": "2.9.15",
         "source_commit": "ff5032c5a13015e9c031c9ce95acd48d5fb4a8b6",
-        "data_source": "Binance USD-M Futures public REST API",
+        "data_source": "Binance public data archive at data.binance.vision; official USD-M trade klines, mark-price klines and funding-rate ZIP files",
         "interval": "3m",
-        "start_utc": fmt_utc(common_list[0]),
-        "end_utc": fmt_utc(common_list[-1] + INTERVAL_MS - 1),
-        "requested_lookback_days": args.lookback_days,
-        "requested_symbols": args.symbols,
-        "symbols_used": [
-            {"symbol": x["symbol"], "current_spread_pct_assumption": x["spreadPct"],
-             "universe_rank_score_at_download": x["rank_score"], "individual_data_coverage": x["coverage"]}
-            for x in selected
-        ],
+        "start_utc": datetime.fromtimestamp(common_list[0] / 1000, timezone.utc).isoformat(),
+        "end_utc": datetime.fromtimestamp((common_list[-1] + INTERVAL_MS - 1) / 1000, timezone.utc).isoformat(),
+        "lookback_days": args.lookback_days,
+        "symbols_requested": args.symbols,
+        "symbols_used": [x["symbol"] for x in selected],
+        "symbol_coverage": {x["symbol"]: x["coverage"] for x in selected},
+        "ranking": "REST ticker unavailable (451); selected current candidates by last-window 24h quote turnover proxy plus absolute 24h move. This is a survivorship/look-ahead selection bias.",
         "common_bar_count_per_symbol": len(common_list),
         "common_time_coverage": common_coverage,
         "market_rows": len(selected) * len(common_list),
-        "funding_events": funding_count,
-        "selection_note": "Universe is ranked using the app's 24h movement/range/turnover formula at download time; this introduces current-universe survivorship bias.",
-        "spread_note": "Current top-of-book spread is held constant per symbol over the historical window because historical order-book snapshots are not included.",
-        "exit_data_note": "Historical mark-price OHLC is used for position management, matching the app's mark-price paper valuation more closely than last-trade candles.",
-        "funding_note": "Historical funding rates and reported funding mark prices are included and replayed at settlement timestamps.",
-        "failed_candidates": failures[:50],
+        "funding_rows": funding_count,
+        "funding_missing_months": {x["symbol"]: x["missing_funding_months"] for x in selected if x["missing_funding_months"]},
+        "spread_assumption_pct": SPREAD_PROXY_PCT,
+        "spread_note": "Uniform 0.05% spread proxy held constant because historic bookTicker snapshots are not included in these kline archives; not actual historical bid/ask.",
+        "funding_mark_note": "Funding rate settlement mark is approximated by the last 3m mark-price close at or before calc_time.",
+        "same_bar_note": "The replay resolves a 3m candle that touches both target and stop as stop-first.",
+        "limitations": [
+            "This archive-based universe is not a perfect reconstruction of the app's live 24h ticker selection.",
+            "Historical order-book bid/ask data is unavailable in this archive; spread is a fixed proxy.",
+            "Soft BTC/15m/1h/OI/order-book re-ranking is not reconstructed.",
+            "Current symbol list and ranking introduce survivorship/look-ahead selection bias.",
+        ],
+        "failed_candidates": failures,
     }
-    (out_dir / "spled_2_9_15_dataset_metadata.json").write_text(json.dumps(metadata, indent=2), encoding="utf-8")
+    (out_dir / "spled_2_9_15_dataset_metadata.json").write_text(
+        json.dumps(metadata, indent=2), encoding="utf-8"
+    )
     print(json.dumps({
         "market_file": str(market_path),
         "funding_file": str(funding_path),
         "symbols": len(selected),
         "bars_per_symbol": len(common_list),
         "market_rows": len(selected) * len(common_list),
-        "funding_events": funding_count,
-        "common_time_coverage": common_coverage,
+        "funding_rows": funding_count,
+        "common_coverage": common_coverage,
         "start_utc": metadata["start_utc"],
         "end_utc": metadata["end_utc"],
     }, indent=2))
