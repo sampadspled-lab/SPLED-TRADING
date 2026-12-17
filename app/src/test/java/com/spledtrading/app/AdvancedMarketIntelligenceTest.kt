@@ -140,4 +140,70 @@ class AdvancedMarketIntelligenceTest {
         assertNull(OrderBookNotional(Double.NaN, 10.0).imbalance())
         assertNull(OrderBookNotional(0.0, 0.0).imbalance())
     }
+
+    @Test fun freshSynchronizedOrderFlowImprovesAlignedLongContext() {
+        val common = AdvancedMarketIntelligence.evaluate(
+            side = "LONG",
+            baseTimeframeBars = candles(up = true, takerBuyRatio = 0.65),
+            fifteenMinuteBars = emptyList(),
+            oneHourBars = emptyList(),
+            btcBaseTimeframeBars = emptyList()
+        )
+        val now = BinanceServerClock.nowMs()
+        val withFlow = AdvancedMarketIntelligence.evaluate(
+            side = "LONG",
+            baseTimeframeBars = candles(up = true, takerBuyRatio = 0.65),
+            fifteenMinuteBars = emptyList(),
+            oneHourBars = emptyList(),
+            btcBaseTimeframeBars = emptyList(),
+            orderFlow = OrderFlowMetrics(
+                observedAtMs = now,
+                bookAgeMs = 500L,
+                spreadPct = 0.02,
+                depthImbalance = 0.25,
+                orderFlowImbalance = 0.55,
+                takerBuyRatio = 0.78,
+                signedTradePressure = 0.56,
+                micropriceBiasPct = 0.01,
+                potentialBuyAbsorption = false,
+                potentialSellAbsorption = false,
+                tradeCount = 12
+            )
+        )
+        assertTrue(withFlow.scoreAdjustment > common.scoreAdjustment)
+        assertTrue(withFlow.summary.contains("live OFI supportive"))
+        assertTrue(withFlow.summary.contains("aggressive flow aligned"))
+    }
+
+    @Test fun staleOrderFlowIsNeutralRatherThanPenalizingOrRejectingSetup() {
+        val withoutFlow = AdvancedMarketIntelligence.evaluate(
+            side = "SHORT",
+            baseTimeframeBars = candles(up = false, takerBuyRatio = 0.35),
+            fifteenMinuteBars = emptyList(),
+            oneHourBars = emptyList(),
+            btcBaseTimeframeBars = emptyList()
+        )
+        val stale = AdvancedMarketIntelligence.evaluate(
+            side = "SHORT",
+            baseTimeframeBars = candles(up = false, takerBuyRatio = 0.35),
+            fifteenMinuteBars = emptyList(),
+            oneHourBars = emptyList(),
+            btcBaseTimeframeBars = emptyList(),
+            orderFlow = OrderFlowMetrics(
+                observedAtMs = BinanceServerClock.nowMs() - 20_000L,
+                bookAgeMs = 20_000L,
+                spreadPct = 0.02,
+                depthImbalance = -0.30,
+                orderFlowImbalance = -0.70,
+                takerBuyRatio = 0.20,
+                signedTradePressure = -0.60,
+                micropriceBiasPct = -0.02,
+                potentialBuyAbsorption = false,
+                potentialSellAbsorption = true,
+                tradeCount = 20
+            )
+        )
+        assertEquals(withoutFlow.scoreAdjustment, stale.scoreAdjustment, 1e-9)
+        assertFalse(stale.summary.contains("live OFI"))
+    }
 }
