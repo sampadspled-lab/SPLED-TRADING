@@ -51,6 +51,17 @@ class HistoricalBacktest1000Test {
         const val ALL_RISK = 7_000.0
         const val MIN_03 = 0.30
         const val MAX_HOLD_MS = 15L * 60L * 1_000L
+        val FEATURE_KEYS = listOf(
+            "score", "directional_votes", "atr3m_pct", "rsi7", "directional_rsi_slope",
+            "directional_momentum3m_pct", "directional_ema_separation_pct", "relative_volume",
+            "candle_body_fraction", "directional_close_location", "directional_vwap_distance_pct",
+            "adx", "directional_di_gap", "directional_taker_ratio", "atr_expansion",
+            "ema_stretch3m_pct", "directional_breakout", "structural_room_pct", "stop_pct",
+            "target_gross_pct", "expected_move_pct", "capacity_to_target_ratio",
+            "net_reward_risk", "spread_pct", "minute_momentum_pct", "minute_ema_stretch_pct",
+            "minute_aligned_bars", "minute_atr_pct", "minute_directional_close_location",
+            "minute_directional_ema_slope_pct", "estimated_target_eta_minutes"
+        )
     }
 
     @Test fun historicalReplay() {
@@ -378,6 +389,44 @@ class HistoricalBacktest1000Test {
         assertEquals("All 1,000 trades must close inside the dataset under the 15m exit", WANTED, closedCount)
         assertEquals("No position may remain unresolved after the replay window", 0, unresolvedCount)
     }
+
+    private fun entryFeatures(
+        plan: ShortTermMovementPlan,
+        minute: ShortHorizonConfirmation,
+        targetEtaMinutes: Double
+    ): Map<String, Double> = linkedMapOf(
+        "score" to plan.score,
+        "directional_votes" to plan.directionalVotes.toDouble(),
+        "atr3m_pct" to plan.atrPct,
+        "rsi7" to plan.rsi7,
+        "directional_rsi_slope" to plan.directionalRsiSlope,
+        "directional_momentum3m_pct" to plan.directionalMomentumPct,
+        "directional_ema_separation_pct" to plan.directionalEmaSeparationPct,
+        "relative_volume" to plan.relativeVolume,
+        "candle_body_fraction" to plan.candleBodyFraction,
+        "directional_close_location" to plan.directionalCloseLocation,
+        "directional_vwap_distance_pct" to plan.directionalVwapDistancePct,
+        "adx" to plan.adx,
+        "directional_di_gap" to plan.directionalDiGap,
+        "directional_taker_ratio" to plan.directionalTakerRatio,
+        "atr_expansion" to plan.atrExpansion,
+        "ema_stretch3m_pct" to plan.emaStretchPct,
+        "directional_breakout" to if (plan.directionalBreakout) 1.0 else 0.0,
+        "structural_room_pct" to plan.structuralRoomPct,
+        "stop_pct" to plan.stopPct,
+        "target_gross_pct" to plan.targetGrossPct,
+        "expected_move_pct" to plan.expectedGrossMovePct,
+        "capacity_to_target_ratio" to (plan.expectedGrossMovePct / plan.targetGrossPct),
+        "net_reward_risk" to plan.netRewardRisk,
+        "spread_pct" to plan.spreadPct,
+        "minute_momentum_pct" to minute.signedMomentumPct,
+        "minute_ema_stretch_pct" to minute.emaStretchPct,
+        "minute_aligned_bars" to minute.alignedBars.toDouble(),
+        "minute_atr_pct" to minute.atrPct,
+        "minute_directional_close_location" to minute.directionalCloseLocation,
+        "minute_directional_ema_slope_pct" to minute.directionalEmaSlopePct,
+        "estimated_target_eta_minutes" to targetEtaMinutes
+    )
 
     private fun update(p: Position, b: Bar): Closed? {
         val long = p.side == "LONG"
