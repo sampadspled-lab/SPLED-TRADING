@@ -91,6 +91,7 @@ private const val SLOT_CAP = 50_000.0
 private const val MAX_LEVERAGE = 5.0
 private const val MAX_OPEN_POSITIONS = 5
 private const val MAX_MANUAL_SIGNAL_SLOTS = 10
+private const val MAX_MARK_PRICE_STREAMS = MAX_OPEN_POSITIONS + MAX_MANUAL_SIGNAL_SLOTS + 1
 private const val MAX_SINGLE_TRADE_RISK_FRACTION = 0.005
 private const val MAX_AGGREGATE_RISK_FRACTION = 0.02
 
