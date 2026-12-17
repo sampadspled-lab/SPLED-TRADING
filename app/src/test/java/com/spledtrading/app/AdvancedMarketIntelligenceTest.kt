@@ -159,6 +159,9 @@ class AdvancedMarketIntelligenceTest {
             orderFlow = OrderFlowMetrics(
                 observedAtMs = now,
                 bookAgeMs = 500L,
+                bestBidPrice = 99.99,
+                bestAskPrice = 100.01,
+                midPrice = 100.0,
                 spreadPct = 0.02,
                 depthImbalance = 0.25,
                 orderFlowImbalance = 0.55,
@@ -192,6 +195,9 @@ class AdvancedMarketIntelligenceTest {
             orderFlow = OrderFlowMetrics(
                 observedAtMs = BinanceServerClock.nowMs() - 20_000L,
                 bookAgeMs = 20_000L,
+                bestBidPrice = 99.99,
+                bestAskPrice = 100.01,
+                midPrice = 100.0,
                 spreadPct = 0.02,
                 depthImbalance = -0.30,
                 orderFlowImbalance = -0.70,
