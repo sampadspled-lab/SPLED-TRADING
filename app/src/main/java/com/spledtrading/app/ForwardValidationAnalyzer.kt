@@ -34,7 +34,7 @@ internal object ForwardValidationAnalyzer {
     fun calculate(
         history: List<ClosedTrade>,
         validationStartedAtMs: Long,
-        startingCapitalUsdt: Double
+        startingCapitalInr: Double
     ): ForwardValidationStats {
         val trades = history
             .filter {
@@ -59,10 +59,10 @@ internal object ForwardValidationAnalyzer {
             null
         }
 
-        var equity = startingCapitalUsdt
-        var peak = startingCapitalUsdt
+        var equity = startingCapitalInr
+        var peak = startingCapitalInr
         var maxDrawdown = 0.0
-        if (startingCapitalUsdt.isFinite() && startingCapitalUsdt > 0.0) {
+        if (startingCapitalInr.isFinite() && startingCapitalInr > 0.0) {
             for (trade in trades) {
                 equity += trade.pnl
                 peak = max(peak, equity)
