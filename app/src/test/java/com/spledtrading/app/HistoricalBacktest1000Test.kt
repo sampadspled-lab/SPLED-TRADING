@@ -144,37 +144,11 @@ class HistoricalBacktest1000Test {
             }
             rawCandidates += candidates.size
             val preliminaryRanked = rankCandidates(candidates)
-            // Match live scanner: enrich only the preliminary top 40 with completed
-            // 15m/1h, BTC-relative strength, structure and taker-volume context.
-            val contextRanked = preliminaryRanked.take(MAX_ADVANCED_CONTEXT_CANDIDATES).map { candidate ->
-                val series = market.getValue(candidate.sym)
-                val throughTime = series.bars[i].t + STEP
-                val threeMinute = series.candles.subList(maxOf(0, i - 98), i + 1)
-                val fifteenMinute = completedHigherBars(
-                    series.fifteenMinuteBars, throughTime, 5L * STEP
-                )
-                val oneHour = completedHigherBars(
-                    series.oneHourBars, throughTime, 20L * STEP
-                )
-                val btcThreeMinute = market["BTCUSDT"]?.candles
-                    ?.let { btc -> btc.subList(maxOf(0, i - 98), i + 1) }.orEmpty()
-                val context = AdvancedMarketIntelligence.evaluate(
-                    candidate.plan.side, threeMinute, fifteenMinute, oneHour,
-                    btcThreeMinute, openInterestChangePct = null, orderBook = null
-                )
-                candidate.copy(
-                    contextScoreAdjustment = context.scoreAdjustment,
-                    contextFeatures = context.featureValues
-                )
-            }
-            val enrichedBySymbol = contextRanked.associateBy { it.sym }
-            val withContext = preliminaryRanked.map { enrichedBySymbol[it.sym] ?: it }
-            val ranked = rankCandidates(withContext)
 
-            // Match live scanner: apply the bounded 1m confirmation stage only
-            // after preliminary and advanced-context re-ranking.
-            val oneMinuteShortlist = ranked.take(30)
-            rejectBeyondShortlist += (ranked.size - oneMinuteShortlist.size)
+            // Match live scanner ordering: take the preliminary top 30 and perform
+            // 1m direction/ETA confirmation BEFORE advanced-context ranking.
+            val oneMinuteShortlist = preliminaryRanked.take(30)
+            rejectBeyondShortlist += (preliminaryRanked.size - oneMinuteShortlist.size)
             val confirmedCandidates = mutableListOf<Candidate>()
             for (candidate in oneMinuteShortlist) {
                 val series = market.getValue(candidate.sym)
@@ -197,8 +171,35 @@ class HistoricalBacktest1000Test {
                 )
             }
 
+            // Live scanner now applies the advanced context to the survivors only.
+            val contextCandidates = confirmedCandidates.take(MAX_ADVANCED_CONTEXT_CANDIDATES)
+            val contextRanked = contextCandidates.map { candidate ->
+                val series = market.getValue(candidate.sym)
+                val throughTime = series.bars[i].t + STEP
+                val threeMinute = series.candles.subList(maxOf(0, i - 98), i + 1)
+                val fifteenMinute = completedHigherBars(
+                    series.fifteenMinuteBars, throughTime, 5L * STEP
+                )
+                val oneHour = completedHigherBars(
+                    series.oneHourBars, throughTime, 20L * STEP
+                )
+                val btcThreeMinute = market["BTCUSDT"]?.candles
+                    ?.let { btc -> btc.subList(maxOf(0, i - 98), i + 1) }.orEmpty()
+                val context = AdvancedMarketIntelligence.evaluate(
+                    candidate.plan.side, threeMinute, fifteenMinute, oneHour,
+                    btcThreeMinute, openInterestChangePct = null, orderBook = null
+                )
+                candidate.copy(
+                    contextScoreAdjustment = context.scoreAdjustment,
+                    contextFeatures = context.featureValues
+                )
+            }
+            val enrichedBySymbol = contextRanked.associateBy { it.sym }
+            val withContext = confirmedCandidates.map { enrichedBySymbol[it.sym] ?: it }
+            val ranked = rankCandidates(withContext)
+
             val verified = mutableListOf<Signal>()
-            for (c in confirmedCandidates) {
+            for (c in ranked) {
                 if (verified.size >= 10) break
                 val p = c.plan
                 val next = market.getValue(c.sym).bars[i + 1]
