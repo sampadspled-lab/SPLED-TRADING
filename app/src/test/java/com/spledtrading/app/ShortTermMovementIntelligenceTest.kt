@@ -28,7 +28,7 @@ class ShortTermMovementIntelligenceTest {
         val plan = ShortTermMovementIntelligence.analyze(trend(true), 0.02)
         assertNotNull(plan)
         assertEquals("LONG", plan!!.side)
-        assertTrue(plan.reason.contains("base votes"))
+        assertTrue(plan.reason.contains("directional votes"))
         assertTrue(plan.reason.contains("RSI7"))
         assertTrue(plan.reason.contains("ATR"))
         assertTrue(plan.reason.contains("DMI ADX"))
