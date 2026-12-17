@@ -21,7 +21,7 @@ class ManualRiskSizingPolicyTest {
     @Test fun invalidStopsAndMissingExchangeLotFiltersFailClosed() {
         assertNull(ManualRiskSizingPolicy.plan(100.0, 101.0, "LONG", 92.0, 0.04, 0.01, 0.01))
         assertNull(ManualRiskSizingPolicy.plan(100.0, 99.0, "LONG", 92.0, 0.04, 0.0, 0.01))
-        assertNull(ManualRiskSizingPolicy.plan(100.0, 101.0, "SHORT", 92.0, 0.04, 0.01, 0.01))
+        assertNull(ManualRiskSizingPolicy.plan(100.0, 99.0, "SHORT", 92.0, 0.04, 0.01, 0.01))
         assertNull(ManualRiskSizingPolicy.plan(100.0, 99.0, "LONG", 92.0, 0.13, 0.01, 0.01))
     }
 
