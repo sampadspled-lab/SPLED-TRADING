@@ -701,8 +701,9 @@ private object BinancePublic {
         val premiumRow = optionalMarketData { JSONObject(get("/fapi/v1/premiumIndex?symbol=$symbol")) }
         val ratioTime = globalLongShortRow?.optLong("timestamp", 0L)?.takeIf { it > 0L }
         val takerTime = takerRatioRow?.optLong("timestamp", 0L)?.takeIf { it > 0L }
+        val exchangeObservedAt = BinanceServerClock.nowMs().takeIf { it > 0L }
         val positioningObservedAt = listOfNotNull(
-            ratioTime, takerTime, now.takeIf { openInterestChangePct != null || premiumRow != null }
+            ratioTime, takerTime, exchangeObservedAt.takeIf { openInterestChangePct != null || premiumRow != null }
         ).minOrNull() ?: 0L
         val mark = premiumRow?.optString("markPrice")?.toDoubleOrNull()
         val index = premiumRow?.optString("indexPrice")?.toDoubleOrNull()
