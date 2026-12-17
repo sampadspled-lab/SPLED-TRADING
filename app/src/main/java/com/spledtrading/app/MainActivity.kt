@@ -1144,6 +1144,7 @@ class TradingForegroundService : Service() {
     private val liveFuturesPremiums = ConcurrentHashMap<String, FuturesPremium>()
     private val lastMarkPollAtBySymbol = ConcurrentHashMap<String, Long>()
     private var positionWatchdogJob: kotlinx.coroutines.Job? = null
+    private var markFallbackJob: kotlinx.coroutines.Job? = null
     @Volatile private var lastPricePersistAt: Long = 0L
     @Volatile private var lastPremiumPersistAt: Long = 0L
 
@@ -1276,49 +1277,65 @@ class TradingForegroundService : Service() {
         return START_STICKY
     }
 
-    /**
-     * Per-position watchdog independent from the shared socket's global activity.
-     * One busy ticker must not mask a missing mark feed for an open contract.
-     */
+    /** Checks the 15-minute paper exit deadline independently of network I/O. */
     private fun startPositionWatchdog() {
-        if (positionWatchdogJob?.isActive == true) return
-        positionWatchdogJob = serviceScope.launch {
-            while (kotlinx.coroutines.currentCoroutineContext().isActive) {
-                val now = System.currentTimeMillis()
-                val openPositions = paper.positions.toList()
-                for (position in openPositions) {
-                    val cached = liveFuturesPremiums[position.symbol]
-                    val markAge = if (cached == null) Long.MAX_VALUE else now - cached.updatedAt
-                    val lastPoll = lastMarkPollAtBySymbol[position.symbol] ?: 0L
-                    if (markAge > LiveMarketDataFreshnessPolicy.MAX_LIVE_AGE_MS &&
-                        now - lastPoll >= 5_000L
-                    ) {
-                        lastMarkPollAtBySymbol[position.symbol] = now
-                        runCatching { BinancePublic.fetchPremiumIndex(position.symbol) }
-                            .getOrNull()
-                            ?.let { fresh ->
-                                liveFuturesPremiums[position.symbol] = fresh
-                                paper.updatePremiums(mapOf(position.symbol to fresh))
-                                val payload = JSONObject()
-                                liveFuturesPremiums.forEach { (symbol, value) ->
-                                    payload.put(symbol, JSONObject()
-                                        .put("markPrice", value.markPrice)
-                                        .put("indexPrice", value.indexPrice)
-                                        .put("fundingRate", value.fundingRate)
-                                        .put("nextFundingTime", value.nextFundingTimeMs)
-                                        .put("updatedAt", value.updatedAt))
-                                }
-                                getSharedPreferences("spled_bg_status", MODE_PRIVATE).edit()
-                                    .putString("futures_premium", payload.toString())
-                                    .putLong("last_tick", System.currentTimeMillis())
-                                    .putString("ticker_state", "USDⓈ-M · mark REST fallback active")
-                                    .apply()
-                            }
-                    }
+        if (positionWatchdogJob?.isActive != true) {
+            positionWatchdogJob = serviceScope.launch {
+                while (kotlinx.coroutines.currentCoroutineContext().isActive) {
+                    paper.checkExitClock()
+                    kotlinx.coroutines.delay(1_000L)
                 }
-                // Enforce the time exit even during a quiet/disconnected WebSocket.
-                paper.checkExitClock()
-                kotlinx.coroutines.delay(1_000L)
+            }
+        }
+
+        // Mark refresh is deliberately a separate job: slow REST calls must not delay
+        // the time-based exit loop for a paper position.
+        if (markFallbackJob?.isActive != true) {
+            markFallbackJob = serviceScope.launch {
+                while (kotlinx.coroutines.currentCoroutineContext().isActive) {
+                    val now = System.currentTimeMillis()
+                    val duePositions = paper.positions.toList().filter { position ->
+                        val cached = liveFuturesPremiums[position.symbol]
+                        val markAge = if (cached == null) Long.MAX_VALUE else now - cached.updatedAt
+                        val lastPoll = lastMarkPollAtBySymbol[position.symbol] ?: 0L
+                        markAge > LiveMarketDataFreshnessPolicy.MAX_LIVE_AGE_MS &&
+                            now - lastPoll >= 5_000L
+                    }
+                    val refreshes = kotlinx.coroutines.coroutineScope {
+                        duePositions.map { position ->
+                            kotlinx.coroutines.async(Dispatchers.IO) {
+                                lastMarkPollAtBySymbol[position.symbol] = System.currentTimeMillis()
+                                position.symbol to runCatching {
+                                    BinancePublic.fetchPremiumIndex(position.symbol)
+                                }.getOrNull()
+                            }
+                        }.awaitAll()
+                    }
+                    var changed = false
+                    for ((symbol, fresh) in refreshes) {
+                        if (fresh == null) continue
+                        liveFuturesPremiums[symbol] = fresh
+                        paper.updatePremiums(mapOf(symbol to fresh))
+                        changed = true
+                    }
+                    if (changed) {
+                        val payload = JSONObject()
+                        liveFuturesPremiums.forEach { (symbol, value) ->
+                            payload.put(symbol, JSONObject()
+                                .put("markPrice", value.markPrice)
+                                .put("indexPrice", value.indexPrice)
+                                .put("fundingRate", value.fundingRate)
+                                .put("nextFundingTime", value.nextFundingTimeMs)
+                                .put("updatedAt", value.updatedAt))
+                        }
+                        getSharedPreferences("spled_bg_status", MODE_PRIVATE).edit()
+                            .putString("futures_premium", payload.toString())
+                            .putLong("last_tick", System.currentTimeMillis())
+                            .putString("ticker_state", "USDⓈ-M · per-position mark REST fallback active")
+                            .apply()
+                    }
+                    kotlinx.coroutines.delay(5_000L)
+                }
             }
         }
     }
@@ -1424,7 +1441,7 @@ class TradingForegroundService : Service() {
         .setContentText(message).setStyle(NotificationCompat.BigTextStyle().bigText(message))
         .setOngoing(true).setOnlyAlertOnce(true).build()
 
-    override fun onDestroy() { positionWatchdogJob?.cancel(); tickerReconnectJob?.cancel(); tickerSocket?.close(1000, "Service stopped"); worker?.cancel(); serviceScope.cancel(); super.onDestroy() }
+    override fun onDestroy() { positionWatchdogJob?.cancel(); markFallbackJob?.cancel(); tickerReconnectJob?.cancel(); tickerSocket?.close(1000, "Service stopped"); worker?.cancel(); serviceScope.cancel(); super.onDestroy() }
     override fun onBind(intent: Intent?): IBinder? = null
 
     companion object {
