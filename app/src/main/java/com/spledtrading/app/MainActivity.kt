@@ -281,7 +281,14 @@ private object BinancePublic {
         val eligible = symbols.distinct()
             .filter { it.matches(Regex("^[A-Z0-9_]{3,30}$")) }
             .take(MAX_ORDER_FLOW_SYMBOLS)
-        if (eligible.isEmpty()) return
+        if (eligible.isEmpty()) {
+            orderFlowSocket?.cancel()
+            orderFlowSocket = null
+            orderFlowSubscribedSymbols = emptySet()
+            orderFlowEngines.clear()
+            orderFlowSnapshotRetryAfterMs.clear()
+            return
+        }
         context?.applicationContext?.let { startOrderFlowRecorder(it) }
         val now = BinanceServerClock.nowMs().takeIf { it > 0L } ?: System.currentTimeMillis()
         val sameSymbols = eligible.toSet() == orderFlowSubscribedSymbols
@@ -293,6 +300,8 @@ private object BinancePublic {
 
         orderFlowSocket?.cancel()
         orderFlowSocket = null
+        orderFlowEngines.keys.toList().filterNot { it in eligible }.forEach { orderFlowEngines.remove(it) }
+        orderFlowSnapshotRetryAfterMs.keys.toList().filterNot { it in eligible }.forEach { orderFlowSnapshotRetryAfterMs.remove(it) }
         orderFlowSubscribedSymbols = eligible.toSet()
         val streams = eligible.flatMap { symbol ->
             val key = symbol.lowercase(Locale.US)
@@ -405,7 +414,7 @@ private object BinancePublic {
         if (!orderFlowSnapshotInFlight.add(symbol)) return
         orderFlowScope.launch {
             try {
-                val body = JSONObject(get("/fapi/v1/depth?symbol=$symbol&limit=1000"))
+                val body = JSONObject(get("/fapi/v1/depth?symbol=$symbol&limit=100"))
                 val snapshot = OrderFlowDepthSnapshot(
                     lastUpdateId = body.optLong("lastUpdateId", 0L),
                     bids = parseOrderFlowLevels(body.optJSONArray("bids")),
