@@ -31,6 +31,9 @@ internal data class OrderFlowAggressorTrade(
 internal data class OrderFlowMetrics(
     val observedAtMs: Long,
     val bookAgeMs: Long,
+    val bestBidPrice: Double,
+    val bestAskPrice: Double,
+    val midPrice: Double,
     val spreadPct: Double,
     val depthImbalance: Double,
     val orderFlowImbalance: Double,
@@ -224,6 +227,9 @@ internal class OrderFlowIntelligence {
         return OrderFlowMetrics(
             observedAtMs = nowMs,
             bookAgeMs = age,
+            bestBidPrice = bidPrice,
+            bestAskPrice = askPrice,
+            midPrice = mid,
             spreadPct = ((askPrice - bidPrice) / mid * 100.0).coerceAtLeast(0.0),
             depthImbalance = depthImbalance,
             orderFlowImbalance = ofi,
