@@ -7,7 +7,7 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class HistoricalBacktest1000Test {
-    private data class Bar(val t: Long, val c: OhlcCandle, val mo: Double, val mh: Double, val ml: Double, val sp: Double)
+    private data class Bar(val t: Long, val c: OhlcCandle, val mo: Double, val mh: Double, val ml: Double, val mc: Double, val sp: Double)
     private data class Fund(val t: Long, val rate: Double, val mark: Double)
     private data class Series(val bars: List<Bar>, val candles: List<OhlcCandle>, val funds: List<Fund>)
     private data class Candidate(val sym: String, val plan: ShortTermMovementPlan, val closeT: Long)
@@ -37,6 +37,7 @@ class HistoricalBacktest1000Test {
         const val ONE_RISK = 1_750.0
         const val ALL_RISK = 7_000.0
         const val MIN_03 = 0.30
+        const val MAX_HOLD_MS = 15L * 60L * 1_000L
     }
 
     @Test fun historicalReplay() {
@@ -197,6 +198,7 @@ class HistoricalBacktest1000Test {
         val unresolved = positions.toList()
         val targetHits = done.count { it.reason == "TARGET" }
         val stopFirst = done.count { it.reason == "STOP" }
+        val timeExits = done.count { it.reason == "TIMEOUT_15M" }
         val gross03Hits = done.count { it.hit03 }
         val gross03OnMisses = done.count { it.reason == "STOP" && it.hit03 }
         val no03AfterStop = stopFirst - gross03OnMisses
@@ -229,6 +231,8 @@ class HistoricalBacktest1000Test {
           "strategy_version":"2.9.15",
           "source_commit":"ff5032c5a13015e9c031c9ce95acd48d5fb4a8b6",
           "target_entries":$WANTED,
+          "maximum_holding_time_minutes":15,
+          "time_exit_count":$timeExits,
           "entries_opened":$entries,
           "closed_trades":$closedCount,
           "unresolved_open_positions_at_data_end":$unresolvedCount,
@@ -261,14 +265,14 @@ class HistoricalBacktest1000Test {
           "fees":"0.0375% per side; 0.075% round trip",
           "funding":"historical Binance funding rates included",
           "gross_0_30_definition":"mark price reaches +0.30% in trade direction relative to actual entry fill before fees and exit slippage",
-          "unresolved_policy":"no time exit; open positions at data end are unresolved and excluded from closed hit-rate denominators",
+          "unresolved_policy":"positions close at structural stop, profitable target, or 15-minute mark-price close; data-end open positions remain unresolved and are excluded from closed hit-rate denominators",
           "same_bar_ambiguity":"if stop and target are both touched in a 3m mark bar, stop is assumed first",
           "limitations":[
             "Current top-of-book spread is held constant per symbol because historical order-book snapshots are unavailable.",
             "Universe is ranked using current 24h movement/range/turnover and has survivorship bias.",
             "Soft BTC/15m/1h/OI/order-book context re-ranking is not recreated; core 3m engine and paper execution/risk/funding rules are replayed.",
             "3m OHLC cannot reveal intrabar tick order; ambiguous bars are resolved stop-first.",
-            "No time-based exits are added."
+            "15-minute maximum holding-time exit closes at historical mark close when neither stop nor target has triggered."
           ],
           "symbols":[$symbolsJson],
           "dataset_metadata":$meta
@@ -313,6 +317,9 @@ class HistoricalBacktest1000Test {
         val fav = if (long) (b.mh / p.entry - 1.0) * 100.0 else (1.0 - b.ml / p.entry) * 100.0
         if (fav.isFinite()) p.maxFav = maxOf(p.maxFav, fav)
         if (fav + 1e-9 >= MIN_03) p.hit03 = true
+        if (b.t + STEP - p.opened >= MAX_HOLD_MS) {
+            return close(p, b, b.mc, "TIMEOUT_15M")
+        }
         return null
     }
 
@@ -372,7 +379,7 @@ class HistoricalBacktest1000Test {
                     f[1].toLong(),
                     OhlcCandle(f[2].toDouble(), f[3].toDouble(), f[4].toDouble(),
                         f[5].toDouble(), f[6].toDouble(), f[7].toDouble()),
-                    f[8].toDouble(), f[9].toDouble(), f[10].toDouble(), f[12].toDouble()
+                    f[8].toDouble(), f[9].toDouble(), f[10].toDouble(), f[11].toDouble(), f[12].toDouble()
                 )
             }
         }
