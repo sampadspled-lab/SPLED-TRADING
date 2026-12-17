@@ -1078,7 +1078,7 @@ private class PaperEngine(context: Context) {
                 updated.feeRate, updated.slipRate
             )
             val minimumProfitArmed = PaperExitPolicy.decideMinimumProfitArmed(
-                updated.side, updated.entry, updated.peakPrice
+                updated.side, updated.peakPrice, minimumProfitFloor
             )
             val reason = PaperExitPolicy.closeReason(
                 updated.side, updated.lastPrice, updated.stop, updated.target, netNow,
