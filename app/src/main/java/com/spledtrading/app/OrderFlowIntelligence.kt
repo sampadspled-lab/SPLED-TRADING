@@ -28,6 +28,12 @@ internal data class OrderFlowAggressorTrade(
     val buyerIsMaker: Boolean,
     val eventTimeMs: Long
 )
+internal data class OrderFlowLiquidation(
+    /** BUY is a forced buy-to-close of shorts; SELL is a forced sell-to-close of longs. */
+    val orderSide: String,
+    val notional: Double,
+    val eventTimeMs: Long
+)
 internal data class OrderFlowMetrics(
     val observedAtMs: Long,
     val bookAgeMs: Long,
@@ -42,6 +48,10 @@ internal data class OrderFlowMetrics(
     val micropriceBiasPct: Double,
     val potentialBuyAbsorption: Boolean,
     val potentialSellAbsorption: Boolean,
+    val observedLongLiquidationNotional: Double,
+    val observedShortLiquidationNotional: Double,
+    val observedLiquidationSkew: Double,
+    val liquidationSnapshotCount: Int,
     val tradeCount: Int
 )
 
@@ -58,6 +68,7 @@ internal class OrderFlowIntelligence {
     private val pendingDepth = ArrayDeque<OrderFlowDepthUpdate>()
     private val ofiSamples = ArrayDeque<Pair<Long, Double>>()
     private val trades = ArrayDeque<OrderFlowAggressorTrade>()
+    private val liquidations = ArrayDeque<OrderFlowLiquidation>()
     private val midHistory = ArrayDeque<Pair<Long, Double>>()
 
     private var lastUpdateId = 0L
@@ -180,6 +191,18 @@ internal class OrderFlowIntelligence {
     }
 
     @Synchronized
+    fun onLiquidation(orderSide: String, averagePrice: Double, lastFillQuantity: Double, eventTimeMs: Long) {
+        if ((orderSide != "BUY" && orderSide != "SELL") ||
+            !averagePrice.isFinite() || averagePrice <= 0.0 ||
+            !lastFillQuantity.isFinite() || lastFillQuantity <= 0.0 ||
+            eventTimeMs <= 0L
+        ) return
+        liquidations.addLast(OrderFlowLiquidation(orderSide, averagePrice * lastFillQuantity, eventTimeMs))
+        prune(eventTimeMs)
+        while (liquidations.size > MAX_LIQUIDATION_SNAPSHOTS) liquidations.removeFirst()
+    }
+
+    @Synchronized
     fun metrics(nowMs: Long, maximumBookAgeMs: Long = MAX_BOOK_AGE_MS): OrderFlowMetrics? {
         if (awaitingSnapshot || awaitingBridge || bids.isEmpty() || asks.isEmpty() ||
             nowMs <= 0L || lastBookEventAtMs <= 0L
@@ -207,6 +230,15 @@ internal class OrderFlowIntelligence {
             (recentOfi.sumOf { it.second } / ofiAbsolute).coerceIn(-1.0, 1.0) else 0.0
 
         val recentTrades = trades.filter { nowMs - it.eventTimeMs in 0L..FLOW_WINDOW_MS }
+        val recentLiquidations = liquidations.filter { nowMs - it.eventTimeMs in 0L..FLOW_WINDOW_MS }
+        // Force-order feed reports at most the largest liquidation snapshot per symbol per second.
+        // Use last-fill quantity, not cumulative filled quantity, to avoid counting an order twice.
+        val longLiquidationNotional = recentLiquidations.filter { it.orderSide == "SELL" }.sumOf { it.notional }
+        val shortLiquidationNotional = recentLiquidations.filter { it.orderSide == "BUY" }.sumOf { it.notional }
+        val totalLiquidationNotional = longLiquidationNotional + shortLiquidationNotional
+        val liquidationSkew = if (totalLiquidationNotional > 0.0)
+            ((shortLiquidationNotional - longLiquidationNotional) / totalLiquidationNotional).coerceIn(-1.0, 1.0)
+        else 0.0
         val buyNotional = recentTrades.filterNot { it.buyerIsMaker }.sumOf { it.price * it.quantity }
         val sellNotional = recentTrades.filter { it.buyerIsMaker }.sumOf { it.price * it.quantity }
         val tradeNotional = buyNotional + sellNotional
@@ -238,6 +270,10 @@ internal class OrderFlowIntelligence {
             micropriceBiasPct = micropriceBias,
             potentialBuyAbsorption = buyAbsorption,
             potentialSellAbsorption = sellAbsorption,
+            observedLongLiquidationNotional = longLiquidationNotional,
+            observedShortLiquidationNotional = shortLiquidationNotional,
+            observedLiquidationSkew = liquidationSkew,
+            liquidationSnapshotCount = recentLiquidations.size,
             tradeCount = recentTrades.size
         )
     }
@@ -315,6 +351,7 @@ internal class OrderFlowIntelligence {
     private fun prune(nowMs: Long) {
         while (ofiSamples.isNotEmpty() && nowMs - ofiSamples.first().first > FLOW_WINDOW_MS) ofiSamples.removeFirst()
         while (trades.isNotEmpty() && nowMs - trades.first().eventTimeMs > FLOW_WINDOW_MS) trades.removeFirst()
+        while (liquidations.isNotEmpty() && nowMs - liquidations.first().eventTimeMs > FLOW_WINDOW_MS) liquidations.removeFirst()
         while (midHistory.isNotEmpty() && nowMs - midHistory.first().first > MID_HISTORY_MS) midHistory.removeFirst()
     }
 
@@ -339,6 +376,7 @@ internal class OrderFlowIntelligence {
         private const val ABSORPTION_MAX_ADVERSE_MOVE_PCT = 0.03
         private const val MAX_PENDING_DEPTH_EVENTS = 2_000
         private const val MAX_TRADES = 5_000
+        private const val MAX_LIQUIDATION_SNAPSHOTS = 1_000
         const val MAX_BOOK_AGE_MS = 3_000L
     }
 }
