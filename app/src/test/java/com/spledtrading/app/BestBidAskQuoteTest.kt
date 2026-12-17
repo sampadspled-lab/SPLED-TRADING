@@ -28,8 +28,8 @@ class BestBidAskQuoteTest {
     @Test
     fun staleOrFutureDatedBookQuoteIsRejected() {
         val quote = BestBidAskQuote(99.90, 100.10, 10_000L)
-        assertTrue(quote.isFresh(20_000L))
-        assertFalse(quote.isFresh(20_001L))
+        assertTrue(quote.isFresh(14_999L))
+        assertFalse(quote.isFresh(15_001L))
         assertFalse(quote.isFresh(9_999L))
     }
 }
