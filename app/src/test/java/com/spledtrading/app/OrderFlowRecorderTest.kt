@@ -20,6 +20,10 @@ class OrderFlowRecorderTest {
         micropriceBiasPct = 0.004,
         potentialBuyAbsorption = false,
         potentialSellAbsorption = false,
+        observedLongLiquidationNotional = 1_250.0,
+        observedShortLiquidationNotional = 2_500.0,
+        observedLiquidationSkew = 0.3333333333,
+        liquidationSnapshotCount = 2,
         tradeCount = 23
     )
 
