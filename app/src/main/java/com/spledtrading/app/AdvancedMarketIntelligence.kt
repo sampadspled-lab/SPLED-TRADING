@@ -130,9 +130,10 @@ internal object AdvancedMarketIntelligence {
 
         // Tick-level flow is used only when the local futures book is synchronized and fresh.
         // Missing/stale flow is neutral; it never becomes an unconditional trade veto.
+        val flowNowMs = BinanceServerClock.nowMs().takeIf { it > 0L } ?: System.currentTimeMillis()
         val flowIsFresh = orderFlow != null &&
             orderFlow.bookAgeMs in 0L..OrderFlowIntelligence.MAX_BOOK_AGE_MS &&
-            System.currentTimeMillis() - orderFlow.observedAtMs in 0L..3_000L
+            flowNowMs - orderFlow.observedAtMs in 0L..3_000L
         if (flowIsFresh) {
             val flow = orderFlow!!
             val signedOfi = flow.orderFlowImbalance * direction
