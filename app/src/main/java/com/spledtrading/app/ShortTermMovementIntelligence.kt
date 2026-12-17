@@ -25,7 +25,7 @@ internal data class ShortTermMovementPlan(
 internal object ShortTermMovementIntelligence {
     const val INPUT_INTERVAL = "3m"
     const val MIN_GROSS_MOVE_PCT = 0.30
-    const val MAX_GROSS_TARGET_PCT = 0.50
+    const val MAX_GROSS_TARGET_PCT = 0.45
 
     private const val MIN_STOP_PCT = 0.05
     private const val MAX_STOP_PCT = 0.80
@@ -45,6 +45,7 @@ internal object ShortTermMovementIntelligence {
         val macdNow = ema(closes, 8) - ema(closes, 21)
         val macdBefore = ema(closes.dropLast(2), 8) - ema(closes.dropLast(2), 21)
         val momentumPct = (price / closes[closes.lastIndex - 3] - 1.0) * 100.0
+        val momentumThresholdPct = max(0.035, atrPct * 0.15)
 
         val volumeBase = median(candles.dropLast(1).takeLast(20).map { it.volume })
         val relativeVolume = if (volumeBase > 0.0) last.volume / volumeBase else 1.0
@@ -60,8 +61,8 @@ internal object ShortTermMovementIntelligence {
         val currentBarRange = (last.high - last.low).coerceAtLeast(1e-12)
         val bodyFraction = abs(last.close - last.open) / currentBarRange
         val closeLocation = (last.close - last.low) / currentBarRange
-        val bullishBar = last.close > last.open && bodyFraction >= 0.25 && closeLocation >= 0.58
-        val bearishBar = last.close < last.open && bodyFraction >= 0.25 && closeLocation <= 0.42
+        val bullishBar = last.close > last.open && bodyFraction >= 0.35 && closeLocation >= 0.62
+        val bearishBar = last.close < last.open && bodyFraction >= 0.35 && closeLocation <= 0.38
         val bullishBreakout = last.close > priorHigh
         val bearishBreakout = last.close < priorLow
         val vwap = rollingVwap(candles.takeLast(12))
@@ -69,16 +70,16 @@ internal object ShortTermMovementIntelligence {
         // Six directional votes. Relative volume is activity confirmation, not a direction vote.
         val longVotes = listOf(
             emaFast > emaSlow,
-            rsiNow in 45.0..88.0 && rsiSlope >= -0.10,
-            momentumPct > 0.005,
+            rsiNow in 45.0..82.0 && rsiSlope >= 0.0,
+            momentumPct >= momentumThresholdPct,
             macdNow > 0.0 || macdNow >= macdBefore,
             bullishBar || bullishBreakout,
             price >= vwap
         ).count { it }
         val shortVotes = listOf(
             emaFast < emaSlow,
-            rsiNow in 12.0..55.0 && rsiSlope <= 0.10,
-            momentumPct < -0.005,
+            rsiNow in 18.0..55.0 && rsiSlope <= 0.0,
+            momentumPct <= -momentumThresholdPct,
             macdNow < 0.0 || macdNow <= macdBefore,
             bearishBar || bearishBreakout,
             price <= vwap
@@ -102,6 +103,9 @@ internal object ShortTermMovementIntelligence {
         val previousAtr = atr(candles.dropLast(5).takeLast(14))
         val recentAtrExpansion = if (previousAtr > 1e-12) recentAtr / previousAtr else 1.0
         val volatilityExpanding = recentAtrExpansion >= 1.12
+        val emaStretchPct = abs(price - emaFast) / price * 100.0
+        val maximumEmaStretchPct = max(0.12, atrPct * 1.5)
+        if (!emaStretchPct.isFinite() || emaStretchPct > maximumEmaStretchPct) return null
         val grossCapacity = max(
             atrPct * 3.8,
             max(shortRangePct * 1.10, abs(momentumPct) * 1.80)
@@ -121,6 +125,10 @@ internal object ShortTermMovementIntelligence {
             } ?: false
             val breakoutConfirmed = if (isLong) bullishBreakout && relativeVolume >= 1.10
                 else bearishBreakout && relativeVolume >= 1.10
+            // A setup needs at least one independent direction check beyond the six
+            // highly correlated price/oscillator votes. A high confluence score alone
+            // is not enough to justify a scalp entry.
+            if (!dmiAligned && !takerFlowAligned && !breakoutConfirmed) continue
             val extraConfluence = (if (dmiAligned) 5.0 else 0.0) +
                 (if (takerFlowAligned) 4.0 else 0.0) +
                 (if (volatilityExpanding) 3.0 else 0.0) +
@@ -226,6 +234,7 @@ internal object ShortTermMovementIntelligence {
                 flowText +
                 " · ATR expansion %.2fx".format(recentAtrExpansion) +
                 " · estimated movement capacity %.2f%%".format(grossCapacity) +
+                " · EMA stretch %.3f%% / limit %.3f%%".format(emaStretchPct, maximumEmaStretchPct) +
                 " · net reward/risk %.2f".format(netRewardRisk) +
                 " · target %.2f%% gross / %.3f%% estimated net".format(targetGrossPct, expectedNet)
 
