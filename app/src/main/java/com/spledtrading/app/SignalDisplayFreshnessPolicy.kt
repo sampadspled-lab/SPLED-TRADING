@@ -2,6 +2,8 @@ package com.spledtrading.app
 
 /** Final UI-side veto so a once-valid signal cannot remain actionable after its quote moves. */
 internal object SignalDisplayFreshnessPolicy {
+    // The 1m confirmation is a scan-time check; force a rescan after one minute.
+    const val MAX_ACTIONABLE_SIGNAL_AGE_MS = 60_000L
     fun isActionable(
         side: String,
         sourceCandleCloseTimeMs: Long,
@@ -15,7 +17,7 @@ internal object SignalDisplayFreshnessPolicy {
         localNowMs: Long,
         exchangeNowMs: Long
     ): Boolean {
-        if (!SignalFreshnessPolicy.isFresh(sourceCandleCloseTimeMs, exchangeNowMs)) return false
+        if (!SignalFreshnessPolicy.isFresh(sourceCandleCloseTimeMs, exchangeNowMs, MAX_ACTIONABLE_SIGNAL_AGE_MS)) return false
         if (!LiveMarketDataFreshnessPolicy.isFresh(livePriceUpdatedAtMs, localNowMs)) return false
         if (!SignalFreshnessPolicy.isEntryDriftAcceptable(entry, livePrice)) return false
         if (!SignalFreshnessPolicy.isPriceInsidePlan(side, livePrice, stop, target)) return false
