@@ -197,6 +197,7 @@ internal class OrderFlowIntelligence {
             !lastFillQuantity.isFinite() || lastFillQuantity <= 0.0 ||
             eventTimeMs <= 0L
         ) return
+        lastAnyEventAtMs = max(lastAnyEventAtMs, eventTimeMs)
         liquidations.addLast(OrderFlowLiquidation(orderSide, averagePrice * lastFillQuantity, eventTimeMs))
         prune(eventTimeMs)
         while (liquidations.size > MAX_LIQUIDATION_SNAPSHOTS) liquidations.removeFirst()
