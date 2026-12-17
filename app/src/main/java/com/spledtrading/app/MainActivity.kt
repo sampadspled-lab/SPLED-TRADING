@@ -181,7 +181,7 @@ private object BinancePublic {
         val rate = runCatching {
             val request = Request.Builder()
                 .url("https://open.er-api.com/v6/latest/USD")
-                .header("User-Agent", "SPLED-TRADING-Paper/2.9.10")
+                .header("User-Agent", "SPLED-TRADING-Paper/2.9.11")
                 .get().build()
             restClient.newCall(request).execute().use { response ->
                 if (!response.isSuccessful) return@use null
@@ -1346,7 +1346,7 @@ private fun SpledApp(engine: PaperEngine) {
                     Spacer(Modifier.width(11.dp))
                     Column(Modifier.weight(1f)) {
                         Text("SPLED TRADING", fontSize = 19.sp, fontWeight = FontWeight.Black, color = Color.White)
-                        Text("USDⓈ-M FUTURES INTELLIGENCE · by Sampad · v2.9.10", fontSize = 9.sp, color = Gold)
+                        Text("USDⓈ-M FUTURES INTELLIGENCE · by Sampad · v2.9.11", fontSize = 9.sp, color = Gold)
                     }
                     Column(horizontalAlignment = Alignment.End) {
                         Text(if (running) "● LIVE" else "● PAUSED", color = if (running) Green else Muted, fontSize = 10.sp, fontWeight = FontWeight.Bold)
