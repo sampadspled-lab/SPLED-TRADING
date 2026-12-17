@@ -20,8 +20,11 @@ class PaperExitPolicyTest {
             PaperExitPolicy.closeReason("SHORT", 101.0, 101.0, 99.0, -2.0))
     }
 
-    @Test fun targetTouchDoesNotCloseWhenNetPnlIsNotPositive() {
-        assertNull(PaperExitPolicy.closeReason("LONG", 101.0, 99.0, 101.0, 0.0))
+    @Test fun plannedTargetClosesEvenWhenFundingMakesNetPnlNonPositive() {
+        assertEquals(
+            "Planned price target reached · funding-adjusted P&L recorded",
+            PaperExitPolicy.closeReason("LONG", 101.0, 99.0, 101.0, -0.05)
+        )
     }
 
     @Test fun invalidMarketValuesFailClosed() {
