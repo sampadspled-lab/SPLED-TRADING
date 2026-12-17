@@ -754,9 +754,46 @@ private object BinancePublic {
 
 private class PaperEngine(context: Context) {
     private val prefs = context.getSharedPreferences("spled_paper_v1", Context.MODE_PRIVATE)
-    private val validationStartedAtMs: Long = prefs.getLong("forward_validation_started_at_298", 0L)
+
+    init {
+        migrateLegacyPaperLedger()
+    }
+
+    private fun migrateLegacyPaperLedger() {
+        if (prefs.getInt("paper_units_version", 0) >= 2) return
+        val fxRate = BinancePublic.usdtInrRate()
+        val oldHistory = JSONArray(prefs.getString("history", "[]"))
+        val convertedHistory = JSONArray()
+        for (i in 0 until oldHistory.length()) {
+            val old = oldHistory.optJSONObject(i) ?: continue
+            val converted = JSONObject(old.toString())
+            val oldPnl = old.optDouble("pnl", Double.NaN)
+            if (oldPnl.isFinite()) converted.put("pnl", oldPnl * fxRate)
+            val oldNotionalUsdt = old.optDouble("notionalUsdt", 0.0)
+            val oldNotionalInr = old.optDouble("notionalInr", 0.0)
+            val convertedNotional = when {
+                oldNotionalInr.isFinite() && oldNotionalInr > 0.0 -> oldNotionalInr
+                oldNotionalUsdt.isFinite() && oldNotionalUsdt > 0.0 -> oldNotionalUsdt * fxRate
+                else -> 0.0
+            }
+            if (convertedNotional > 0.0) converted.put("notionalInr", convertedNotional)
+            converted.remove("notionalUsdt")
+            converted.put("reason", "Legacy paper result converted to INR · " + old.optString("reason"))
+            convertedHistory.put(converted)
+        }
+        prefs.edit()
+            .putString("positions", "[]")
+            .putString("history", convertedHistory.toString())
+            .putString("processed_signal_keys", "")
+            .putInt("tradesToday", 0)
+            .putInt("paper_units_version", 2)
+            .putLong("forward_validation_started_at_2910_inr", System.currentTimeMillis())
+            .apply()
+    }
+
+    private val validationStartedAtMs: Long = prefs.getLong("forward_validation_started_at_2910_inr", 0L)
         .takeIf { it > 0L } ?: System.currentTimeMillis().also {
-            prefs.edit().putLong("forward_validation_started_at_298", it).apply()
+            prefs.edit().putLong("forward_validation_started_at_2910_inr", it).apply()
         }
 
     fun forwardValidationStats(): ForwardValidationStats =
