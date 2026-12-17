@@ -4,9 +4,9 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class PaperExitPolicyTest {
-    @Test fun longPositionStaysOpenUntilStopOrNetTargetPriceIsReached() {
+    @Test fun longPositionClosesAtPlannedTargetOrProtectiveStop() {
         assertNull(PaperExitPolicy.closeReason("LONG", 100.5, 99.0, 101.0, 2.0))
-        assertEquals("Net take-profit target reached",
+        assertEquals("Planned price target reached · funding-adjusted P&L recorded",
             PaperExitPolicy.closeReason("LONG", 101.0, 99.0, 101.0, 1.0))
         assertEquals("Protective structural stop · invalidation",
             PaperExitPolicy.closeReason("LONG", 99.0, 99.0, 101.0, -2.0))
@@ -14,7 +14,7 @@ class PaperExitPolicyTest {
 
     @Test fun shortPositionUsesTheOppositePriceDirection() {
         assertNull(PaperExitPolicy.closeReason("SHORT", 99.5, 101.0, 99.0, 2.0))
-        assertEquals("Net take-profit target reached",
+        assertEquals("Planned price target reached · funding-adjusted P&L recorded",
             PaperExitPolicy.closeReason("SHORT", 99.0, 101.0, 99.0, 1.0))
         assertEquals("Protective structural stop · invalidation",
             PaperExitPolicy.closeReason("SHORT", 101.0, 101.0, 99.0, -2.0))
@@ -46,7 +46,7 @@ class PaperExitPolicyTest {
         val atLimit = opened + PaperExitPolicy.MAX_HOLDING_TIME_MS
         assertEquals("Protective structural stop · invalidation",
             PaperExitPolicy.closeReason("SHORT", 102.0, 101.0, 99.0, -3.0, opened, atLimit))
-        assertEquals("Net take-profit target reached",
+        assertEquals("Planned price target reached · funding-adjusted P&L recorded",
             PaperExitPolicy.closeReason("LONG", 101.0, 99.0, 101.0, 1.0, opened, atLimit))
     }
 
@@ -63,7 +63,7 @@ class PaperExitPolicyTest {
             "LONG", 100.14, 99.0, 101.0, 0.15,
             minimumProfitFloor = 100.15, minimumProfitArmed = false
         ))
-        assertEquals("Minimum net profit lock · +0.30% gross was reached",
+        assertEquals("Minimum net profit lock · net floor protected",
             PaperExitPolicy.closeReason(
                 "LONG", 100.14, 99.0, 101.0, 0.15,
                 minimumProfitFloor = 100.15, minimumProfitArmed = true
@@ -72,7 +72,7 @@ class PaperExitPolicyTest {
             "LONG", 100.14, 99.0, 101.0, -0.01,
             minimumProfitFloor = 100.15, minimumProfitArmed = true
         ))
-        assertEquals("Minimum net profit lock · +0.30% gross was reached",
+        assertEquals("Minimum net profit lock · net floor protected",
             PaperExitPolicy.closeReason(
                 "SHORT", 99.86, 101.0, 99.0, 0.15,
                 minimumProfitFloor = 99.85, minimumProfitArmed = true
