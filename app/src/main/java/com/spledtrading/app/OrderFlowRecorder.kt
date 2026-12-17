@@ -4,8 +4,9 @@ import java.io.BufferedWriter
 import java.io.File
 import java.io.FileOutputStream
 import java.io.OutputStreamWriter
-import java.time.Instant
-import java.time.ZoneOffset
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
 
 /**
  * Low-volume, one-second feature snapshots for later chronological research.
@@ -33,9 +34,10 @@ internal class OrderFlowRecorder(
         ) return false
 
         if (!directory.exists() && !directory.mkdirs()) return false
-        val date = Instant.ofEpochMilli(metrics.observedAtMs)
-            .atZone(ZoneOffset.UTC).toLocalDate().toString()
-        val file = File(directory, "order-flow-$date.csv")
+        val hour = SimpleDateFormat("yyyy-MM-dd-HH", Locale.US).apply {
+            timeZone = java.util.TimeZone.getTimeZone("UTC")
+        }.format(Date(metrics.observedAtMs))
+        val file = File(directory, "order-flow-$hour.csv")
         val needsHeader = !file.exists() || file.length() == 0L
         return try {
             BufferedWriter(OutputStreamWriter(FileOutputStream(file, true), Charsets.UTF_8)).use { writer ->
@@ -82,13 +84,14 @@ internal class OrderFlowRecorder(
             ?.sortedBy { it.name }
             ?.toMutableList() ?: return
         var bytes = files.sumOf { it.length() }
-        for (file in files) {
-            if (bytes <= maximumBytes) break
-            if (file == currentFile || files.size <= 1) continue
+        val iterator = files.iterator()
+        while (bytes > maximumBytes && iterator.hasNext() && files.size > 1) {
+            val file = iterator.next()
+            if (file == currentFile) continue
             val size = file.length()
             if (file.delete()) {
                 bytes -= size
-                files.remove(file)
+                iterator.remove()
             }
         }
     }
