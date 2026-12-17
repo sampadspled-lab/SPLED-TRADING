@@ -9,6 +9,7 @@ on:
       - '.github/workflows/historical-backtest.yml'
       - 'app/src/test/java/com/spledtrading/app/HistoricalBacktest1000Test.kt'
       - 'app/src/main/java/com/spledtrading/app/**'
+      - 'app/build.gradle.kts'
       - 'tools/backtest_2_9_15/download_binance_data.py'
   workflow_dispatch:
 
