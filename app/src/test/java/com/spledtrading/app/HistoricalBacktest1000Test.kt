@@ -354,7 +354,7 @@ class HistoricalBacktest1000Test {
         var hi = list.size
         while (lo < hi) {
             val mid = (lo + hi) ushr 1
-            if (list[mid].time < time) lo = mid + 1 else hi = mid
+            if (list[mid].t < time) lo = mid + 1 else hi = mid
         }
         return lo
     }
