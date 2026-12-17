@@ -53,8 +53,8 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          grep -Fq 'versionCode = 29' app/build.gradle.kts
-          grep -Fq 'versionName = "2.9.11"' app/build.gradle.kts
+          grep -Fq 'versionCode = 30' app/build.gradle.kts
+          grep -Fq 'versionName = "2.9.12"' app/build.gradle.kts
           test -s app/src/main/java/com/spledtrading/app/MainActivity.kt
           test -s app/src/main/java/com/spledtrading/app/ShortTermMovementIntelligence.kt
           test -s app/src/main/java/com/spledtrading/app/NetProfitPolicy.kt
@@ -66,6 +66,12 @@ jobs:
           test -s app/src/test/java/com/spledtrading/app/PositionHoldPolicyTest.kt
           test -s app/src/main/java/com/spledtrading/app/UsdtInrRatePolicy.kt
           test -s app/src/test/java/com/spledtrading/app/UsdtInrRatePolicyTest.kt
+          test -s app/src/main/java/com/spledtrading/app/ManualRiskSizingPolicy.kt
+          test -s app/src/test/java/com/spledtrading/app/ManualRiskSizingPolicyTest.kt
+          test -s app/src/main/java/com/spledtrading/app/SignalDisplayFreshnessPolicy.kt
+          test -s app/src/test/java/com/spledtrading/app/SignalDisplayFreshnessPolicyTest.kt
+          test -s app/src/main/java/com/spledtrading/app/FundingPaymentPolicy.kt
+          test -s app/src/test/java/com/spledtrading/app/FundingPaymentPolicyTest.kt
           test -s app/src/test/java/com/spledtrading/app/ShortTermMovementIntelligenceTest.kt
           test -s app/src/test/java/com/spledtrading/app/NetProfitPolicyTest.kt
           test -s app/src/test/java/com/spledtrading/app/SignalFreshnessPolicyTest.kt
@@ -73,6 +79,11 @@ jobs:
           grep -q 'syncExchangeClockIfNeeded' app/src/main/java/com/spledtrading/app/MainActivity.kt
           grep -q 'PositionHoldPolicy.isExpired' app/src/main/java/com/spledtrading/app/MainActivity.kt
           grep -q 'refreshUsdtInrRateIfNeeded' app/src/main/java/com/spledtrading/app/MainActivity.kt
+          grep -Fq 'MAX_DEEP_ANALYSIS_SYMBOLS = 600' app/src/main/java/com/spledtrading/app/MainActivity.kt
+          grep -q 'ACTION_MONITOR' app/src/main/java/com/spledtrading/app/MainActivity.kt
+          grep -q 'SignalDisplayFreshnessPolicy.isActionable' app/src/main/java/com/spledtrading/app/MainActivity.kt
+          grep -q 'ManualRiskSizingPolicy.plan' app/src/main/java/com/spledtrading/app/MainActivity.kt
+          grep -q 'paper.updatePremiums' app/src/main/java/com/spledtrading/app/MainActivity.kt
           grep -q 'notionalInr' app/src/main/java/com/spledtrading/app/ForwardValidationAnalyzer.kt
           grep -q 'MAX_LEVERAGE = 5.0' app/src/main/java/com/spledtrading/app/MainActivity.kt
           grep -Fq 'INPUT_INTERVAL = "3m"' app/src/main/java/com/spledtrading/app/ShortTermMovementIntelligence.kt
@@ -115,7 +126,7 @@ jobs:
       - name: Upload verified APK
         uses: actions/upload-artifact@v4
         with:
-          name: SPLED-TRADING-2.9.11-BASED-ON-2.9.10-DEBUG-APK
+          name: SPLED-TRADING-2.9.12-AUDITED-DEBUG-APK
           path: app/build/outputs/apk/debug/app-debug.apk
           if-no-files-found: error
           retention-days: 14
@@ -124,7 +135,7 @@ jobs:
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: SPLED-2.9.11-VALIDATION-REPORTS
+          name: SPLED-2.9.12-VALIDATION-REPORTS
           path: |
             unit-test.log
             assemble.log

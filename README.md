@@ -1,4 +1,4 @@
-# SPLED TRADING 2.9.11 — USDⓈ-M Futures
+# SPLED TRADING 2.9.12 — USDⓈ-M Futures
 
 Upgrade base: verified SPLED TRADING 2.9.10 source branch; this release increments the Android version code for safe in-place installation.
 
@@ -16,7 +16,7 @@ Android technical market-analysis and paper-trading app for Binance USDⓈ-M USD
 
 ## Signal and market intelligence
 
-- Completed 3-minute technical engine scans up to 500 eligible contracts ranked by turnover and movement.
+- Completed 3-minute technical engine scans up to 600 eligible contracts ranked by turnover and movement.
 - Original seven votes remain: EMA, RSI slope, momentum, MACD, relative volume, candle strength/breakout and VWAP.
 - ATR, Wilder ADX/+DI/-DI, taker-buy volume, ATR expansion, structural swing room and wrong-way checks remain.
 - Up to 40 preliminary candidates receive 15-minute and 1-hour trend context, BOS/liquidity-sweep structure, 5/10/20-bar taker-flow delta, relative strength versus BTC, open-interest change snapshots and order-book depth imbalance.
@@ -44,9 +44,13 @@ Android technical market-analysis and paper-trading app for Binance USDⓈ-M USD
 - Real-money confidence still requires cost-aware out-of-sample walk-forward replay and forward paper results across multiple market regimes, including separate LONG/SHORT performance.
 - Until that evidence exists, treat this as an analysis and paper-trading system, not a real-trade-ready approval.
 
-## 2.9.11 release hardening (based on 2.9.10)
+## 2.9.12 release hardening (based on 2.9.10)
 
 - Paper-account values are denominated in INR: the ₹350,000 starting balance and ₹50,000 per-position notional cap are converted to USDT using a daily cached USD/INR reference rate. A fallback rate is used if the free rate feed is unavailable. Paper sizing applies no more than 5x leverage.
+- Manual execution cards size an indicative quantity from the structural stop, estimated fees, spread/slippage, Binance market-order lot step and the ₹12,000 / 5x manual account profile. The guide reserves ₹2,400 margin per slot, ₹150 default stop risk per slot, ₹250 absolute per-trade ceiling and ₹750 aggregate open-risk ceiling; it never places orders.
+- A manual market scan starts a market-data-only foreground service so per-second symbol ticks continue without starting paper auto-trading. Signal cards are hidden when their per-symbol tick is older than five seconds, price drifts more than 0.20%, the target/stop corridor is crossed, or the source candle expires.
+- Deep analysis capacity increases to 600 ranked USDT-M contracts so the scanner can include the full 510+ eligible universe when available.
+- Paper ledger now deducts/credits a funding settlement once when a position crosses its scheduled funding timestamp; funding is part of realised and unrealised P&L.
 - The one-time unit migration clears old virtual open positions, converts legacy history to INR for display using the current reference rate, and starts a fresh forward-validation epoch so old 1:1 USD/INR results cannot contaminate new statistics.
 - Forward-paper returns now divide INR P&L by INR notional. Legacy history is converted to INR for display but excluded from the new validation epoch; any old virtual open positions are cleared during the one-time unit migration so they cannot be mis-sized under the corrected conversion.
 
@@ -77,7 +81,7 @@ GitHub Actions runs Android unit tests, assembles the debug APK, checks APK inte
 
 ## 2.9.4 deep-scan reliability corrections
 
-- The full ranked 500-symbol scan now reports live progress so the UI distinguishes a running deep scan from an idle scanner.
+- The full ranked 600-symbol scan now reports live progress so the UI distinguishes a running deep scan from an idle scanner.
 - Executable bid/ask quotes are refreshed after historical analysis and as close as possible to final candidate verification. The earlier implementation used the pre-scan book snapshot, which aged out during a long full-universe scan and could reject every candidate as stale.
 - The closed-candle freshness window now accommodates the full scan duration, while latest price, mark price, bid/ask drift and direction checks still veto stale or adverse entries.
 - Momentum filters were calibrated to admit more valid short-term setups without disabling the wrong-way guard. The minimum 0.40% gross move, spread, structural stop and net risk checks remain.
@@ -110,6 +114,6 @@ GitHub Actions runs Android unit tests, assembles the debug APK, checks APK inte
 - Exit target is derived from the movement-capacity estimate and nearby opposing swing structure, within the 0.40%–0.70% gross target band. The app reports net estimate separately after the configured complete round-trip fee and execution costs.
 - Preserved the original seven directional checks (EMA, RSI, momentum, MACD, relative volume, candle strength/breakout and VWAP) and ATR-based structural stop.
 - Added Wilder-smoothed ADX/+DI/-DI, Binance kline taker-buy volume pressure, relative ATR expansion and volume-confirmed breakout confluence as soft scoring inputs rather than mandatory filters.
-- Fast-mover universe ranking now weights 24-hour move, 24-hour high/low range and quote turnover, while still scanning up to 500 eligible liquid USDT-M perpetual contracts.
+- Fast-mover universe ranking now weights 24-hour move, 24-hour high/low range and quote turnover, while still scanning up to 600 eligible liquid USDT-M perpetual contracts.
 - BTC 3-minute market regime is a small scoring context only; it never forbids a signal direction.
 - A nearby opposing swing with insufficient room for the minimum gross target invalidates the setup. No alternate entry prices are proposed.
