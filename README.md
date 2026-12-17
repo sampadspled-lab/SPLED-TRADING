@@ -44,6 +44,9 @@ Android technical market-analysis and paper-trading app for Binance USDⓈ-M USD
 
 ## 2.9.10 audit hardening
 
+- Paper-account values are denominated in INR: the ₹350,000 starting balance and ₹50,000 per-position notional cap are converted to USDT using a daily cached USD/INR reference rate. A fallback rate is used if the free rate feed is unavailable. Paper sizing applies no more than 5x leverage.
+- Forward-paper returns now divide INR P&L by INR notional; legacy records that lack the corrected INR notional field are excluded from the new comparable sample.
+
 - Scanner synchronises handset time against Binance server time before candle-close, mark-price and quote-freshness comparisons; the offset is rechecked every five minutes.
 - A signal sourced from 3-minute candles expires after nine minutes, preventing a several-candle-old setup from being treated as fresh while retaining a practical full-universe scan window.
 - Paper positions now close at the 15-minute maximum holding limit when neither stop nor target has already closed them.
