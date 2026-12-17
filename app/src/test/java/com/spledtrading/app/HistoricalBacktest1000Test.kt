@@ -361,7 +361,7 @@ class HistoricalBacktest1000Test {
         val targetExit = if (long) if (b.mo >= p.target) b.mo else p.target
             else if (b.mo <= p.target) b.mo else p.target
         if (openStop) return close(p, b, stopExit, "STOP")
-        if (openTarget && netAt(targetExit) > 0.0) {
+        if (openTarget) {
             p.hit03 = true
             p.maxFav = maxOf(p.maxFav, MIN_03)
             return close(p, b, targetExit, "TARGET")
@@ -370,7 +370,7 @@ class HistoricalBacktest1000Test {
         val targetHit = if (long) b.mh >= p.target else b.ml <= p.target
         if (stopHit && targetHit) return close(p, b, stopExit, "STOP")
         if (stopHit) return close(p, b, stopExit, "STOP")
-        if (targetHit && netAt(targetExit) > 0.0) {
+        if (targetHit) {
             p.hit03 = true
             p.maxFav = maxOf(p.maxFav, MIN_03)
             return close(p, b, targetExit, "TARGET")
