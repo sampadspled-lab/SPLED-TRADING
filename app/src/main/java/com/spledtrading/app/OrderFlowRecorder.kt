@@ -1,0 +1,99 @@
+package com.spledtrading.app
+
+import java.io.BufferedWriter
+import java.io.File
+import java.io.FileOutputStream
+import java.io.OutputStreamWriter
+import java.time.Instant
+import java.time.ZoneOffset
+
+/**
+ * Low-volume, one-second feature snapshots for later chronological research.
+ * This intentionally records derived metrics, not the full raw L2 event stream.
+ */
+internal class OrderFlowRecorder(
+    private val directory: File,
+    private val maximumBytes: Long = DEFAULT_MAXIMUM_BYTES
+) {
+    init {
+        require(maximumBytes > 0L)
+    }
+
+    @Synchronized
+    fun append(symbol: String, metrics: OrderFlowMetrics): Boolean {
+        if (!symbol.matches(Regex("^[A-Z0-9_]{3,30}$")) ||
+            metrics.observedAtMs <= 0L || metrics.bookAgeMs !in 0L..OrderFlowIntelligence.MAX_BOOK_AGE_MS ||
+            listOf(
+                metrics.bestBidPrice, metrics.bestAskPrice, metrics.midPrice, metrics.spreadPct,
+                metrics.depthImbalance, metrics.orderFlowImbalance, metrics.takerBuyRatio,
+                metrics.signedTradePressure, metrics.micropriceBiasPct
+            ).any { !it.isFinite() } ||
+            metrics.bestBidPrice <= 0.0 || metrics.bestAskPrice <= metrics.bestBidPrice ||
+            metrics.midPrice <= 0.0 || metrics.tradeCount < 0
+        ) return false
+
+        if (!directory.exists() && !directory.mkdirs()) return false
+        val date = Instant.ofEpochMilli(metrics.observedAtMs)
+            .atZone(ZoneOffset.UTC).toLocalDate().toString()
+        val file = File(directory, "order-flow-$date.csv")
+        val needsHeader = !file.exists() || file.length() == 0L
+        return try {
+            BufferedWriter(OutputStreamWriter(FileOutputStream(file, true), Charsets.UTF_8)).use { writer ->
+                if (needsHeader) {
+                    writer.appendLine(
+                        "timestamp_ms,symbol,best_bid,best_ask,mid_price,spread_pct,depth_imbalance," +
+                            "ofi,taker_buy_ratio,signed_trade_pressure,microprice_bias_pct," +
+                            "potential_buy_absorption,potential_sell_absorption,trade_count,book_age_ms"
+                    )
+                }
+                writer.appendLine(listOf(
+                    metrics.observedAtMs.toString(),
+                    symbol,
+                    metrics.bestBidPrice.toString(),
+                    metrics.bestAskPrice.toString(),
+                    metrics.midPrice.toString(),
+                    metrics.spreadPct.toString(),
+                    metrics.depthImbalance.toString(),
+                    metrics.orderFlowImbalance.toString(),
+                    metrics.takerBuyRatio.toString(),
+                    metrics.signedTradePressure.toString(),
+                    metrics.micropriceBiasPct.toString(),
+                    metrics.potentialBuyAbsorption.toString(),
+                    metrics.potentialSellAbsorption.toString(),
+                    metrics.tradeCount.toString(),
+                    metrics.bookAgeMs.toString()
+                ).joinToString(","))
+            }
+            pruneOldFiles(file)
+            true
+        } catch (_: Exception) {
+            false
+        }
+    }
+
+    @Synchronized
+    fun recordedBytes(): Long = directory.listFiles()
+        ?.filter { it.isFile && it.name.startsWith("order-flow-") && it.name.endsWith(".csv") }
+        ?.sumOf { it.length() } ?: 0L
+
+    private fun pruneOldFiles(currentFile: File) {
+        val files = directory.listFiles()
+            ?.filter { it.isFile && it.name.startsWith("order-flow-") && it.name.endsWith(".csv") }
+            ?.sortedBy { it.name }
+            ?.toMutableList() ?: return
+        var bytes = files.sumOf { it.length() }
+        for (file in files) {
+            if (bytes <= maximumBytes) break
+            if (file == currentFile || files.size <= 1) continue
+            val size = file.length()
+            if (file.delete()) {
+                bytes -= size
+                files.remove(file)
+            }
+        }
+    }
+
+    companion object {
+        const val DEFAULT_MAXIMUM_BYTES = 100L * 1024L * 1024L
+    }
+}
