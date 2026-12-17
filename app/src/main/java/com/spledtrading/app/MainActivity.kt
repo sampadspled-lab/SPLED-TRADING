@@ -346,7 +346,9 @@ private object BinancePublic {
                 val funding = row.optString("lastFundingRate").toDoubleOrNull() ?: continue
                 val nextFunding = row.optLong("nextFundingTime", 0L)
                 if (symbol.isNotBlank() && mark > 0.0 && index > 0.0 && nextFunding > 0L) {
-                    put(symbol, FuturesPremium(mark, index, funding, nextFunding, row.optLong("time", exchangeNowMs())))
+                    // updatedAt is a local receipt timestamp; exchange event time is
+                    // not comparable with the handset clock used by freshness checks.
+                    put(symbol, FuturesPremium(mark, index, funding, nextFunding, System.currentTimeMillis()))
                 }
             }
         }
@@ -727,8 +729,9 @@ private object BinancePublic {
             val markPrice = premium?.markPrice
             val bookQuote = freshBookQuotes[signal.symbol] ?: bookQuotes[signal.symbol]
             val entryQuote = bookQuote?.entryQuotePrice(signal.side)
+            val localQuoteNow = System.currentTimeMillis()
             val premiumFresh = premium != null &&
-                premium.updatedAt > 0L && now - premium.updatedAt in 0L..10_000L
+                LiveMarketDataFreshnessPolicy.isFresh(premium.updatedAt, localQuoteNow, 10_000L)
             val directionIntact = livePrice != null && markPrice != null && entryQuote != null &&
                 WrongWayTradeGuard.liveDirectionIntact(signal.side, signal.entry, livePrice, markPrice, entryQuote)
             val basicAccepted = livePrice != null && markPrice != null &&
@@ -1055,8 +1058,10 @@ private class PaperEngine(context: Context) {
     /** Clock watchdog: evaluates timeout exits even when no WebSocket tick arrives. */
     @Synchronized
     fun checkExitClock() {
+        val beforePositions = positions
+        val beforeHistory = history
         manage()
-        persist()
+        if (positions != beforePositions || history != beforeHistory) persist()
     }
 
     private fun manage() {
@@ -1119,7 +1124,7 @@ private class PaperEngine(context: Context) {
         return history.filter { java.text.SimpleDateFormat("yyyyMMdd",Locale.US).format(Date(it.closedAt)) == start }.sumOf { it.pnl } + unrealised()
     }
     fun openRisk(): Double = positions.sumOf { it.riskInr }
-    fun reset() { positions = emptyList(); history = emptyList(); tradesToday = 0; processedSignalKeys.clear(); persist() }
+    @Synchronized fun reset() { positions = emptyList(); history = emptyList(); tradesToday = 0; processedSignalKeys.clear(); persist() }
 }
 
 /** Real Android foreground worker for VIRTUAL paper trading. No exchange orders or credentials. */
