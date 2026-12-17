@@ -1070,6 +1070,8 @@ class TradingForegroundService : Service() {
     @Volatile private var tickerSymbols: List<String> = emptyList()
     private val liveContractPrices = ConcurrentHashMap<String, LiveTickerPrice>()
     private val liveFuturesPremiums = ConcurrentHashMap<String, FuturesPremium>()
+    private val lastMarkPollAtBySymbol = ConcurrentHashMap<String, Long>()
+    private var positionWatchdogJob: kotlinx.coroutines.Job? = null
     @Volatile private var lastPricePersistAt: Long = 0L
     @Volatile private var lastPremiumPersistAt: Long = 0L
 
@@ -1081,15 +1083,25 @@ class TradingForegroundService : Service() {
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         if (intent?.action == ACTION_STOP) {
+            // Pause new scans/entries only. Never tear down the mark feed or the
+            // 15-minute exit watchdog while a virtual position is still open.
             worker?.cancel()
-            tickerReconnectJob?.cancel()
-            tickerSocket?.close(1000, "User paused")
-            tickerSocket = null
-            getSharedPreferences("spled_bg_status", MODE_PRIVATE).edit()
-                .putBoolean("running", false).putBoolean("monitor_only", false).apply()
-            stopForeground(STOP_FOREGROUND_REMOVE)
-            stopSelf()
-            return START_NOT_STICKY
+            worker = null
+            val prefs = getSharedPreferences("spled_bg_status", MODE_PRIVATE)
+            val chartSymbol = prefs.getString("chart_symbol", "BTCUSDT") ?: "BTCUSDT"
+            val savedSymbols = prefs.getStringSet("ticker_symbols", emptySet())?.toList().orEmpty()
+            val monitored = (paper.positions.map { it.symbol } + chartSymbol + savedSymbols).distinct()
+            prefs.edit()
+                .putBoolean("running", false)
+                .putBoolean("monitor_only", true)
+                .putString("status", "Paper scan paused · existing positions remain monitored")
+                .apply()
+            startForeground(NOTIFICATION_ID, notification(
+                "Paper scan paused · mark feed and 15-minute exits remain active"
+            ))
+            startTickerMonitor(monitored)
+            startPositionWatchdog()
+            return START_STICKY
         }
         val bgPrefs = getSharedPreferences("spled_bg_status", MODE_PRIVATE)
         val monitorOnly = intent?.action == ACTION_MONITOR ||
@@ -1101,10 +1113,12 @@ class TradingForegroundService : Service() {
             val chartSymbol = bgPrefs.getString("chart_symbol", "BTCUSDT") ?: "BTCUSDT"
             val savedSymbols = bgPrefs.getStringSet("ticker_symbols", emptySet())?.toList().orEmpty()
             startTickerMonitor((paper.positions.map { it.symbol } + chartSymbol + savedSymbols).distinct())
+            startPositionWatchdog()
             return START_STICKY
         }
         bgPrefs.edit().putBoolean("running", true).putBoolean("monitor_only", false).apply()
         startForeground(NOTIFICATION_ID, notification("Starting virtual market scan…"))
+        startPositionWatchdog()
         if (worker?.isActive != true) {
             worker = serviceScope.launch {
                 while (kotlinx.coroutines.currentCoroutineContext().isActive) {
@@ -1147,6 +1161,53 @@ class TradingForegroundService : Service() {
             }
         }
         return START_STICKY
+    }
+
+    /**
+     * Per-position watchdog independent from the shared socket's global activity.
+     * One busy ticker must not mask a missing mark feed for an open contract.
+     */
+    private fun startPositionWatchdog() {
+        if (positionWatchdogJob?.isActive == true) return
+        positionWatchdogJob = serviceScope.launch {
+            while (kotlinx.coroutines.currentCoroutineContext().isActive) {
+                val now = System.currentTimeMillis()
+                val openPositions = paper.positions.toList()
+                for (position in openPositions) {
+                    val cached = liveFuturesPremiums[position.symbol]
+                    val markAge = if (cached == null) Long.MAX_VALUE else now - cached.updatedAt
+                    val lastPoll = lastMarkPollAtBySymbol[position.symbol] ?: 0L
+                    if (markAge > LiveMarketDataFreshnessPolicy.MAX_LIVE_AGE_MS &&
+                        now - lastPoll >= 5_000L
+                    ) {
+                        lastMarkPollAtBySymbol[position.symbol] = now
+                        runCatching { BinancePublic.fetchPremiumIndex(position.symbol) }
+                            .getOrNull()
+                            ?.let { fresh ->
+                                liveFuturesPremiums[position.symbol] = fresh
+                                paper.updatePremiums(mapOf(position.symbol to fresh))
+                                val payload = JSONObject()
+                                liveFuturesPremiums.forEach { (symbol, value) ->
+                                    payload.put(symbol, JSONObject()
+                                        .put("markPrice", value.markPrice)
+                                        .put("indexPrice", value.indexPrice)
+                                        .put("fundingRate", value.fundingRate)
+                                        .put("nextFundingTime", value.nextFundingTimeMs)
+                                        .put("updatedAt", value.updatedAt))
+                                }
+                                getSharedPreferences("spled_bg_status", MODE_PRIVATE).edit()
+                                    .putString("futures_premium", payload.toString())
+                                    .putLong("last_tick", System.currentTimeMillis())
+                                    .putString("ticker_state", "USDⓈ-M · mark REST fallback active")
+                                    .apply()
+                            }
+                    }
+                }
+                // Enforce the time exit even during a quiet/disconnected WebSocket.
+                paper.checkExitClock()
+                kotlinx.coroutines.delay(1_000L)
+            }
+        }
     }
 
     /** Maintains the ticker stream with a bounded reconnect backoff; avoids cancelling a healthy
@@ -1198,6 +1259,7 @@ class TradingForegroundService : Service() {
                             lastTickerAt = now
                             tickerRetryDelayMs = 5_000L
                             liveFuturesPremiums[symbol] = premium
+                            lastMarkPollAtBySymbol[symbol] = now
                             if (paper.positions.any { it.symbol == symbol }) {
                                 paper.updatePremiums(mapOf(symbol to premium))
                             }
@@ -1249,7 +1311,7 @@ class TradingForegroundService : Service() {
         .setContentText(message).setStyle(NotificationCompat.BigTextStyle().bigText(message))
         .setOngoing(true).setOnlyAlertOnce(true).build()
 
-    override fun onDestroy() { tickerReconnectJob?.cancel(); tickerSocket?.close(1000, "Service stopped"); worker?.cancel(); serviceScope.cancel(); super.onDestroy() }
+    override fun onDestroy() { positionWatchdogJob?.cancel(); tickerReconnectJob?.cancel(); tickerSocket?.close(1000, "Service stopped"); worker?.cancel(); serviceScope.cancel(); super.onDestroy() }
     override fun onBind(intent: Intent?): IBinder? = null
 
     companion object {
