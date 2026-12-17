@@ -69,6 +69,8 @@ jobs:
           test -s app/src/main/java/com/spledtrading/app/ShortHorizonConfirmationPolicy.kt
           test -s app/src/test/java/com/spledtrading/app/ShortHorizonConfirmationPolicyTest.kt
           grep -q 'ShortHorizonConfirmationPolicy.assess' app/src/main/java/com/spledtrading/app/MainActivity.kt
+          grep -q 'estimateMinutesToTarget' app/src/main/java/com/spledtrading/app/MainActivity.kt
+          grep -q 'MAX_ESTIMATED_TARGET_MINUTES = 12.0' app/src/main/java/com/spledtrading/app/ShortHorizonConfirmationPolicy.kt
           grep -q 'MAX_ONE_MINUTE_CONFIRMATION_SYMBOLS = 30' app/src/main/java/com/spledtrading/app/MainActivity.kt
           test -s app/src/main/java/com/spledtrading/app/PaperExitPolicy.kt
           test -s app/src/test/java/com/spledtrading/app/PaperExitPolicyTest.kt
