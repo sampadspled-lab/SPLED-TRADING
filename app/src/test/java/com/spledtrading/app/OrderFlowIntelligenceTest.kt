@@ -134,4 +134,31 @@ class OrderFlowIntelligenceTest {
         assertFalse(engine.installSnapshot(invalid))
         assertNull(engine.metrics(2_000L))
     }
+
+    @Test fun forceOrderBuyAndSellSidesMapToShortAndLongLiquidations() {
+        val engine = OrderFlowIntelligence()
+        engine.onDepthUpdate(bridge())
+        assertTrue(engine.installSnapshot(snapshot()))
+        // SELL force-order closes long exposure; BUY force-order closes short exposure.
+        engine.onLiquidation("SELL", 99.0, 2.0, 1_200L)
+        engine.onLiquidation("BUY", 101.0, 3.0, 1_300L)
+        val metrics = engine.metrics(1_400L)
+        assertNotNull(metrics)
+        assertEquals(198.0, metrics!!.observedLongLiquidationNotional, 1e-9)
+        assertEquals(303.0, metrics.observedShortLiquidationNotional, 1e-9)
+        assertEquals(2, metrics.liquidationSnapshotCount)
+        assertEquals((303.0 - 198.0) / (303.0 + 198.0), metrics.observedLiquidationSkew, 1e-9)
+    }
+
+    @Test fun invalidOrZeroLiquidationFillDoesNotCreateSnapshot() {
+        val engine = OrderFlowIntelligence()
+        engine.onDepthUpdate(bridge())
+        assertTrue(engine.installSnapshot(snapshot()))
+        engine.onLiquidation("BUY", 100.0, 0.0, 1_200L)
+        engine.onLiquidation("UNKNOWN", 100.0, 1.0, 1_200L)
+        val metrics = engine.metrics(1_400L)
+        assertNotNull(metrics)
+        assertEquals(0, metrics!!.liquidationSnapshotCount)
+        assertEquals(0.0, metrics.observedShortLiquidationNotional, 1e-9)
+    }
 }
