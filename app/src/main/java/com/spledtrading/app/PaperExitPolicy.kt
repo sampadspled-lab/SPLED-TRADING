@@ -1,13 +1,17 @@
 package com.spledtrading.app
 
-/** Price-driven paper exits only. Elapsed holding time is deliberately not an input. */
+/** Price-driven exits with a hard short-horizon timeout for paper positions. */
 internal object PaperExitPolicy {
+    const val MAX_HOLDING_TIME_MS = 15L * 60L * 1_000L
+
     fun closeReason(
         side: String,
         lastPrice: Double,
         stop: Double,
         target: Double,
-        netPnl: Double
+        netPnl: Double,
+        openedAtMs: Long = 0L,
+        nowMs: Long = 0L
     ): String? {
         if (!lastPrice.isFinite() || lastPrice <= 0.0 ||
             !stop.isFinite() || stop <= 0.0 ||
@@ -29,10 +33,14 @@ internal object PaperExitPolicy {
             else -> return null
         }
 
-        return when {
-            stopHit -> "Protective structural stop · invalidation"
-            targetHit && netPnl > 0.0 -> "Net take-profit target reached"
-            else -> null
-        }
+        // Price invalidation and target execution take priority over timeout.
+        if (stopHit) return "Protective structural stop · invalidation"
+        if (targetHit && netPnl > 0.0) return "Net take-profit target reached"
+
+        if (openedAtMs > 0L && nowMs >= openedAtMs &&
+            nowMs - openedAtMs >= MAX_HOLDING_TIME_MS
+        ) return "Maximum 15-minute holding time reached"
+
+        return null
     }
 }
