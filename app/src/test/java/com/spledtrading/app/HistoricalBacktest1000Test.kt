@@ -9,7 +9,11 @@ import org.junit.Test
 class HistoricalBacktest1000Test {
     private data class Bar(val t: Long, val c: OhlcCandle, val mo: Double, val mh: Double, val ml: Double, val mc: Double, val sp: Double)
     private data class Fund(val t: Long, val rate: Double, val mark: Double)
-    private data class Series(val bars: List<Bar>, val candles: List<OhlcCandle>, val funds: List<Fund>)
+    private data class MinuteBar(val t: Long, val candle: OhlcCandle)
+    private data class Series(
+        val bars: List<Bar>, val candles: List<OhlcCandle>,
+        val funds: List<Fund>, val minutes: List<MinuteBar>
+    )
     private data class Candidate(val sym: String, val plan: ShortTermMovementPlan, val closeT: Long)
     private data class Signal(
         val sym: String, val side: String, val score: Double, val entry: Double, val stop: Double,
@@ -20,13 +24,14 @@ class HistoricalBacktest1000Test {
         val target: Double, val grossTarget: Double, val spread: Double, val slip: Double,
         val opened: Long, val entryIndex: Int, val funds: List<Fund>, var fundIndex: Int,
         var fundingPnl: Double = 0.0, var fundingCount: Int = 0,
-        var hit03: Boolean = false, var maxFav: Double = 0.0
+        var hit03: Boolean = false, var maxFav: Double = 0.0,
+        var maxAdverse: Double = 0.0
     )
     private data class Closed(
         val sym: String, val side: String, val opened: Long, val closed: Long,
         val entry: Double, val exit: Double, val targetGross: Double, val gross: Double,
         val net: Double, val hit03: Boolean, val maxFav: Double, val funding: Double,
-        val fundCount: Int, val reason: String
+        val fundCount: Int, val maxAdverse: Double, val reason: String
     )
 
     private companion object {
@@ -43,7 +48,8 @@ class HistoricalBacktest1000Test {
     @Test fun historicalReplay() {
         val meta = readResource("/spled_2_9_15_dataset_metadata.json")
         val funds = readFunds()
-        val market = readMarket(funds)
+        val minutes = readMinutes()
+        val market = readMarket(funds, minutes)
         assertTrue("Need >=30 liquid symbols", market.size >= 30)
         val axis = market.values.first().bars
         assertTrue("Need >=10k 3m candles", axis.size >= 10_000)
@@ -61,6 +67,7 @@ class HistoricalBacktest1000Test {
         var rawCandidates = 0
         var verifiedCandidates = 0
         var rejectDrift = 0
+        var rejectOneMinute = 0
         var rejectCost = 0
         var rejectStructure = 0
         var rejectRisk = 0
@@ -92,6 +99,15 @@ class HistoricalBacktest1000Test {
                 val plan = ShortTermMovementIntelligence.analyze(
                     s.candles.subList(maxOf(0, i - 98), i + 1), bar.sp
                 ) ?: continue
+                // At a 3m close, the 1m bar opening at +120s is also complete.
+                // Never use the next 3m candle or a forming 1m candle for confirmation.
+                val lastClosedMinuteOpen = bar.t + STEP - 60_000L
+                val minuteContext = lastClosedMinuteCandles(s.minutes, lastClosedMinuteOpen)
+                val minuteCheck = ShortHorizonConfirmationPolicy.assess(plan.side, minuteContext)
+                if (!minuteCheck.accepted) {
+                    rejectOneMinute++
+                    continue
+                }
                 val closeTime = bar.t + STEP - 1L
                 if (!SignalFreshnessPolicy.isCandleClosed(closeTime, s.bars[i + 1].t + 501L)) continue
                 candidates += Candidate(sym, plan, closeTime)
@@ -143,8 +159,10 @@ class HistoricalBacktest1000Test {
                 val feeStopPct = (NetProfitPolicy.FEE_PER_SIDE_RATE +
                     stopFill / entry * NetProfitPolicy.FEE_PER_SIDE_RATE) * 100.0
                 val netStopPct = grossStopPct + feeStopPct
+                val netRewardRisk = if (netStopPct > 0.0) netTarget / netStopPct else 0.0
                 if (!correct || !stopPct.isFinite() || stopPct !in 0.05..0.80 ||
                     !netStopPct.isFinite() || netStopPct <= 0.0 || netStopPct > 1.0 ||
+                    !netRewardRisk.isFinite() || netRewardRisk + 1e-9 < ShortTermMovementIntelligence.MIN_NET_REWARD_RISK ||
                     !SignalFreshnessPolicy.isPriceInsidePlan(p.side, live, p.stop, target) ||
                     !SignalFreshnessPolicy.isPriceInsidePlan(p.side, mark, p.stop, target)
                 ) {
@@ -213,6 +231,10 @@ class HistoricalBacktest1000Test {
         val missRate = if (stopFirst > 0) pct(gross03OnMisses.toDouble() / stopFirst) else "0.0000"
         val winRate = if (done.isNotEmpty()) pct(done.count { it.net > 0.0 }.toDouble() / done.size) else "0.0000"
         val avgTarget = done.map { it.targetGross }.average().let { if (it.isFinite()) it else 0.0 }
+        val mae = done.map { it.maxAdverse }.sorted()
+        val averageMae = mae.average().let { if (it.isFinite()) it else 0.0 }
+        val medianMae = if (mae.isEmpty()) 0.0 else if (mae.size % 2 == 0)
+            (mae[mae.size / 2 - 1] + mae[mae.size / 2]) / 2.0 else mae[mae.size / 2]
         val hold = done.map { (it.closed - it.opened).coerceAtLeast(0L) / 60_000.0 }.sorted()
         val medianHold = if (hold.isEmpty()) 0.0 else if (hold.size % 2 == 0) {
             (hold[hold.size / 2 - 1] + hold[hold.size / 2]) / 2.0
@@ -230,7 +252,7 @@ class HistoricalBacktest1000Test {
         val summary = """
         {
           "strategy_version":"2.9.16",
-          "source_commit":"ff5032c5a13015e9c031c9ce95acd48d5fb4a8b6",
+          "source_commit":"${System.getenv("GITHUB_SHA") ?: "not-set"}",
           "target_entries":$WANTED,
           "maximum_holding_time_minutes":15,
           "time_exit_count":$timeExits,
@@ -258,6 +280,9 @@ class HistoricalBacktest1000Test {
           "raw_signal_candidates":$rawCandidates,
           "final_quote_verified_candidates":$verifiedCandidates,
           "rejected_entry_drift_or_direction":$rejectDrift,
+          "rejected_1m_execution_confirmation":$rejectOneMinute,
+          "average_max_adverse_excursion_pct":$averageMae,
+          "median_max_adverse_excursion_pct":$medianMae,
           "rejected_net_cost_floor":$rejectCost,
           "rejected_structural":$rejectStructure,
           "rejected_risk":$rejectRisk,
@@ -265,6 +290,7 @@ class HistoricalBacktest1000Test {
           "full_five_slot_skips":$slotFull,
           "period_start_utc":"$periodStart",
           "period_end_utc":"$periodEnd",
+          "one_minute_confirmation":"Six latest completed 1m bars aligned to the final closed 3m bar; same-trade lookahead is excluded",
           "fees":"0.0375% per side; 0.075% round trip",
           "funding":"historical Binance funding rates included",
           "gross_0_30_definition":"mark price reaches +0.30% in trade direction relative to actual entry fill before fees and exit slippage",
@@ -275,6 +301,7 @@ class HistoricalBacktest1000Test {
             "Universe is ranked using current 24h movement/range/turnover and has survivorship bias.",
             "Soft BTC/15m/1h/OI/order-book context re-ranking is not recreated; core 3m engine and paper execution/risk/funding rules are replayed.",
             "3m OHLC cannot reveal intrabar tick order; ambiguous bars are resolved stop-first.",
+            "1m trade candles are included for independent execution-direction confirmation.",
             "15-minute maximum holding-time exit closes at historical mark close when neither stop nor target has triggered."
           ],
           "symbols":[$symbolsJson],
@@ -282,13 +309,17 @@ class HistoricalBacktest1000Test {
         }
         """.trimIndent()
         File(report, "summary.json").writeText(summary, Charsets.UTF_8)
-        println("2.9.15 replay entries=$entries closed=$closedCount target=$targetHits stop=$stopFirst gross03=$gross03Hits unresolved=$unresolvedCount")
-        assertTrue("No accepted entries", entries > 0)
-        assertTrue("No completed trades", closedCount > 0)
+        println("2.9.16 replay entries=$entries closed=$closedCount target=$targetHits stop=$stopFirst gross03=$gross03Hits unresolved=$unresolvedCount")
+        assertEquals("A replay labelled 1,000-trade must actually open exactly 1,000 trades", WANTED, entries)
+        assertEquals("All 1,000 trades must close inside the dataset under the 15m exit", WANTED, closedCount)
+        assertEquals("No position may remain unresolved after the replay window", 0, unresolvedCount)
     }
 
     private fun update(p: Position, b: Bar): Closed? {
         val long = p.side == "LONG"
+        val adverse = if (long) (p.entry - b.ml) / p.entry * 100.0
+            else (b.mh - p.entry) / p.entry * 100.0
+        if (adverse.isFinite()) p.maxAdverse = maxOf(p.maxAdverse, adverse.coerceAtLeast(0.0))
         fun netAt(exit: Double): Double {
             val fill = if (long) exit * (1.0 - p.slip) else exit * (1.0 + p.slip)
             val q = NOTIONAL / p.entry
@@ -357,7 +388,8 @@ class HistoricalBacktest1000Test {
             fill * q * NetProfitPolicy.FEE_PER_SIDE_RATE + p.fundingPnl
         val grossPct = if (long) (exit / p.entry - 1.0) * 100.0 else (1.0 - exit / p.entry) * 100.0
         return Closed(p.sym, p.side, p.opened, b.t + STEP - 1L, p.entry, exit,
-            p.grossTarget, grossPct, net, p.hit03, p.maxFav, p.fundingPnl, p.fundingCount, reason)
+            p.grossTarget, grossPct, net, p.hit03, p.maxFav, p.fundingPnl, p.fundingCount,
+            p.maxAdverse, reason)
     }
 
     private fun settle(p: Position, b: Bar) {
@@ -391,7 +423,10 @@ class HistoricalBacktest1000Test {
         return lo
     }
 
-    private fun readMarket(funds: Map<String, List<Fund>>): Map<String, Series> {
+    private fun readMarket(
+        funds: Map<String, List<Fund>>,
+        minutes: Map<String, List<MinuteBar>>
+    ): Map<String, Series> {
         val input = javaClass.getResourceAsStream("/spled_2_9_15_market.csv.gz")
             ?: error("Missing market data; downloader did not run.")
         val grouped = linkedMapOf<String, MutableList<Bar>>()
@@ -408,7 +443,43 @@ class HistoricalBacktest1000Test {
                 )
             }
         }
-        return grouped.mapValues { (sym, bars) -> Series(bars, bars.map { it.c }, funds[sym].orEmpty()) }
+        return grouped.mapValues { (sym, bars) ->
+            Series(bars, bars.map { it.c }, funds[sym].orEmpty(), minutes[sym].orEmpty())
+        }
+    }
+
+    private fun readMinutes(): Map<String, List<MinuteBar>> {
+        val input = javaClass.getResourceAsStream("/spled_2_9_16_one_minute.csv.gz")
+            ?: error("Missing 1m execution-confirmation data; downloader did not run.")
+        val grouped = linkedMapOf<String, MutableList<MinuteBar>>()
+        GZIPInputStream(input).bufferedReader().use { reader ->
+            reader.readLine()
+            while (true) {
+                val fields = reader.readLine()?.split(',') ?: break
+                if (fields.size < 8) continue
+                grouped.getOrPut(fields[0]) { mutableListOf() } += MinuteBar(
+                    fields[1].toLong(),
+                    OhlcCandle(
+                        fields[2].toDouble(), fields[3].toDouble(), fields[4].toDouble(),
+                        fields[5].toDouble(), fields[6].toDouble(), fields[7].toDouble()
+                    )
+                )
+            }
+        }
+        return grouped.mapValues { (_, bars) -> bars.sortedBy { it.t } }
+    }
+
+    private fun lastClosedMinuteCandles(minutes: List<MinuteBar>, latestOpenTime: Long): List<OhlcCandle> {
+        var low = 0
+        var high = minutes.size
+        while (low < high) {
+            val mid = (low + high) ushr 1
+            if (minutes[mid].t <= latestOpenTime) low = mid + 1 else high = mid
+        }
+        val endExclusive = low
+        val start = (endExclusive - 6).coerceAtLeast(0)
+        if (endExclusive - start < 6) return emptyList()
+        return minutes.subList(start, endExclusive).map { it.candle }
     }
 
     private fun readFunds(): Map<String, List<Fund>> {
@@ -440,11 +511,11 @@ class HistoricalBacktest1000Test {
 
     private fun writeTrades(file: File, trades: List<Closed>) {
         file.bufferedWriter().use { out ->
-            out.appendLine("symbol,side,openedAt,closedAt,entryFill,exitMark,targetGrossPct,realisedGrossPct,netPnlInr,gross03Reached,maxFavourableGrossPct,fundingPnlInr,fundingSettlements,reason")
+            out.appendLine("symbol,side,openedAt,closedAt,entryFill,exitMark,targetGrossPct,realisedGrossPct,netPnlInr,gross03Reached,maxFavourableGrossPct,maxAdverseGrossPct,fundingPnlInr,fundingSettlements,reason")
             for (t in trades) out.appendLine(listOf(
                 t.sym, t.side, t.opened.toString(), t.closed.toString(), fmt(t.entry), fmt(t.exit),
                 fmt(t.targetGross), fmt(t.gross), fmt(t.net), t.hit03.toString(), fmt(t.maxFav),
-                fmt(t.funding), t.fundCount.toString(), t.reason
+                fmt(t.maxAdverse), fmt(t.funding), t.fundCount.toString(), t.reason
             ).joinToString(","))
         }
     }
