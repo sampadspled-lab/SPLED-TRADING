@@ -115,7 +115,7 @@ jobs:
 
       - name: Run actual 2.9.19 signal engine over historical data
         env:
-          SPLED_HISTORICAL_DIR: app/src/test/resources/historical-2.9.19
+          SPLED_HISTORICAL_DIR: ${{ github.workspace }}/app/src/test/resources/historical-2.9.19
         run: |
           gradle --no-daemon --stacktrace \
             :app:testDebugUnitTest \
