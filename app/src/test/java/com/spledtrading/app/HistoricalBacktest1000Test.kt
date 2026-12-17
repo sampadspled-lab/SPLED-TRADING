@@ -11,14 +11,18 @@ class HistoricalBacktest1000Test {
     private data class Bar(val t: Long, val c: OhlcCandle, val mo: Double, val mh: Double, val ml: Double, val mc: Double, val sp: Double)
     private data class Fund(val t: Long, val rate: Double, val mark: Double)
     private data class MinuteBar(val t: Long, val candle: OhlcCandle)
+    private data class HigherBar(val t: Long, val candle: OhlcCandle)
     private data class Series(
         val bars: List<Bar>, val candles: List<OhlcCandle>,
-        val funds: List<Fund>, val minutes: List<MinuteBar>
+        val funds: List<Fund>, val minutes: List<MinuteBar>,
+        val fifteenMinuteBars: List<HigherBar>, val oneHourBars: List<HigherBar>
     )
     private data class Candidate(
         val sym: String, val plan: ShortTermMovementPlan, val closeT: Long,
         val minuteCheck: ShortHorizonConfirmation? = null,
-        val targetEtaMinutes: Double? = null
+        val targetEtaMinutes: Double? = null,
+        val contextScoreAdjustment: Double = 0.0,
+        val contextFeatures: Map<String, Double> = emptyMap()
     )
     private data class Signal(
         val sym: String, val side: String, val score: Double, val entry: Double, val stop: Double,
@@ -46,6 +50,7 @@ class HistoricalBacktest1000Test {
         const val STEP = 180_000L
         const val WANTED = 1_000
         const val MAX_OPEN = 5
+        const val MAX_ADVANCED_CONTEXT_CANDIDATES = 40
         const val NOTIONAL = 50_000.0
         const val ONE_RISK = 1_750.0
         const val ALL_RISK = 7_000.0
@@ -60,7 +65,11 @@ class HistoricalBacktest1000Test {
             "target_gross_pct", "expected_move_pct", "capacity_to_target_ratio",
             "net_reward_risk", "spread_pct", "minute_momentum_pct", "minute_ema_stretch_pct",
             "minute_aligned_bars", "minute_atr_pct", "minute_directional_close_location",
-            "minute_directional_ema_slope_pct", "estimated_target_eta_minutes"
+            "minute_directional_ema_slope_pct", "estimated_target_eta_minutes",
+            "context_score_adjustment", "advanced_ranked_score",
+            "htf_15m_alignment", "htf_1h_alignment", "structure_event_alignment",
+            "cvd_5_directional", "cvd_10_directional", "cvd_20_directional",
+            "btc_relative_strength_directional_pct"
         )
     }
 
@@ -133,15 +142,36 @@ class HistoricalBacktest1000Test {
                 candidates += Candidate(sym, plan, closeTime)
             }
             rawCandidates += candidates.size
-            val ranked = candidates.sortedWith(
-                compareBy<Candidate> {
-                    FastTargetPriorityPolicy.targetEffortRatio(it.plan.targetGrossPct, it.plan.expectedGrossMovePct)
-                        ?: Double.POSITIVE_INFINITY
-                }.thenByDescending { it.plan.score }
-            )
+            val preliminaryRanked = rankCandidates(candidates)
+            // Match live scanner: enrich only the preliminary top 40 with completed
+            // 15m/1h, BTC-relative strength, structure and taker-volume context.
+            val contextRanked = preliminaryRanked.take(MAX_ADVANCED_CONTEXT_CANDIDATES).map { candidate ->
+                val series = market.getValue(candidate.sym)
+                val throughTime = series.bars[i].t + STEP
+                val threeMinute = series.candles.subList(maxOf(0, i - 98), i + 1)
+                val fifteenMinute = completedHigherBars(
+                    series.fifteenMinuteBars, throughTime, 5L * STEP
+                )
+                val oneHour = completedHigherBars(
+                    series.oneHourBars, throughTime, 20L * STEP
+                )
+                val btcThreeMinute = market["BTCUSDT"]?.candles
+                    ?.let { btc -> btc.subList(maxOf(0, i - 98), i + 1) }.orEmpty()
+                val context = AdvancedMarketIntelligence.evaluate(
+                    candidate.plan.side, threeMinute, fifteenMinute, oneHour,
+                    btcThreeMinute, openInterestChangePct = null, orderBook = null
+                )
+                candidate.copy(
+                    contextScoreAdjustment = context.scoreAdjustment,
+                    contextFeatures = context.featureValues
+                )
+            }
+            val enrichedBySymbol = contextRanked.associateBy { it.sym }
+            val withContext = preliminaryRanked.map { enrichedBySymbol[it.sym] ?: it }
+            val ranked = rankCandidates(withContext)
 
-            // Match live scanner order: rank all 3m plans first, then spend the
-            // bounded 1m confirmation budget on the top 30 only.
+            // Match live scanner: apply the bounded 1m confirmation stage only
+            // after preliminary and advanced-context re-ranking.
             val oneMinuteShortlist = ranked.take(30)
             rejectBeyondShortlist += (ranked.size - oneMinuteShortlist.size)
             val confirmedCandidates = mutableListOf<Candidate>()
@@ -217,9 +247,11 @@ class HistoricalBacktest1000Test {
                 }
                 val minute = c.minuteCheck ?: continue
                 val eta = c.targetEtaMinutes ?: continue
+                val rankedScore = (p.score + c.contextScoreAdjustment).coerceIn(0.0, 98.0)
                 verified += Signal(
-                    c.sym, p.side, p.score, entry, p.stop, p.targetGrossPct,
-                    netTarget, p.spreadPct, i + 1, next.t, entryFeatures(p, minute, eta)
+                    c.sym, p.side, rankedScore, entry, p.stop, p.targetGrossPct,
+                    netTarget, p.spreadPct, i + 1, next.t,
+                    entryFeatures(p, minute, eta, c.contextScoreAdjustment, c.contextFeatures)
                 )
             }
             verifiedCandidates += verified.size
@@ -376,7 +408,7 @@ class HistoricalBacktest1000Test {
           "limitations":[
             "Current top-of-book spread is held constant per symbol because historical order-book snapshots are unavailable.",
             "Universe is ranked using current 24h movement/range/turnover and has survivorship bias.",
-            "Soft BTC/15m/1h/OI/order-book context re-ranking is not recreated; core 3m engine and paper execution/risk/funding rules are replayed.",
+            "15m/1h trend, BTC-relative strength, structure and taker-volume context are reconstructed from aligned 3m OHLCV; historical OI and order-book snapshots are unavailable.",
             "3m OHLC cannot reveal intrabar tick order; ambiguous bars are resolved stop-first.",
             "1m trade candles are included for independent execution-direction confirmation.",
             "15-minute maximum holding-time exit closes at historical mark close when neither stop nor target has triggered."
@@ -395,7 +427,9 @@ class HistoricalBacktest1000Test {
     private fun entryFeatures(
         plan: ShortTermMovementPlan,
         minute: ShortHorizonConfirmation,
-        targetEtaMinutes: Double
+        targetEtaMinutes: Double,
+        contextScoreAdjustment: Double,
+        contextFeatures: Map<String, Double>
     ): Map<String, Double> = linkedMapOf(
         "score" to plan.score,
         "directional_votes" to plan.directionalVotes.toDouble(),
@@ -428,7 +462,11 @@ class HistoricalBacktest1000Test {
         "minute_directional_close_location" to minute.directionalCloseLocation,
         "minute_directional_ema_slope_pct" to minute.directionalEmaSlopePct,
         "estimated_target_eta_minutes" to targetEtaMinutes
-    )
+    ).apply {
+        put("context_score_adjustment", contextScoreAdjustment)
+        put("advanced_ranked_score", (plan.score + contextScoreAdjustment).coerceIn(0.0, 98.0))
+        putAll(contextFeatures)
+    }
 
     private fun update(p: Position, b: Bar): Closed? {
         val long = p.side == "LONG"
@@ -561,9 +599,78 @@ class HistoricalBacktest1000Test {
             }
         }
         return grouped.mapValues { (sym, bars) ->
-            Series(bars, bars.map { it.c }, funds[sym].orEmpty(), minutes[sym].orEmpty())
+            Series(
+                bars = bars,
+                candles = bars.map { it.c },
+                funds = funds[sym].orEmpty(),
+                minutes = minutes[sym].orEmpty(),
+                fifteenMinuteBars = aggregateBars(bars, 5),
+                oneHourBars = aggregateBars(bars, 20)
+            )
         }
     }
+
+    private fun aggregateBars(bars: List<Bar>, factor: Int): List<HigherBar> {
+        val result = mutableListOf<HigherBar>()
+        val duration = STEP * factor
+        var index = 0
+        while (index + factor <= bars.size) {
+            val start = bars[index].t
+            if (start % duration != 0L) {
+                index++
+                continue
+            }
+            val group = bars.subList(index, index + factor)
+            if (group.indices.any { group[it].t != start + it * STEP }) {
+                index++
+                continue
+            }
+            val first = group.first().c
+            val last = group.last().c
+            val takerValues = group.mapNotNull { it.c.takerBuyVolume }
+            result += HigherBar(
+                start,
+                OhlcCandle(
+                    open = first.open,
+                    high = group.maxOf { it.c.high },
+                    low = group.minOf { it.c.low },
+                    close = last.close,
+                    volume = group.sumOf { it.c.volume },
+                    takerBuyVolume = if (takerValues.size == factor) takerValues.sum() else null
+                )
+            )
+            index += factor
+        }
+        return result
+    }
+
+    /** Uses only higher-timeframe candles fully closed by the current 3m close. */
+    private fun completedHigherBars(
+        bars: List<HigherBar>,
+        throughTimeMs: Long,
+        intervalMs: Long
+    ): List<OhlcCandle> {
+        var low = 0
+        var high = bars.size
+        val lastAllowedOpen = throughTimeMs - intervalMs
+        while (low < high) {
+            val mid = (low + high) ushr 1
+            if (bars[mid].t <= lastAllowedOpen) low = mid + 1 else high = mid
+        }
+        val endExclusive = low
+        return bars.subList((endExclusive - 80).coerceAtLeast(0), endExclusive).map { it.candle }
+    }
+
+    private fun rankCandidates(candidates: List<Candidate>): List<Candidate> =
+        candidates.sortedWith(
+            compareBy<Candidate> {
+                FastTargetPriorityPolicy.targetEffortRatio(
+                    it.plan.targetGrossPct, it.plan.expectedGrossMovePct
+                ) ?: Double.POSITIVE_INFINITY
+            }.thenByDescending {
+                (it.plan.score + it.contextScoreAdjustment).coerceIn(0.0, 98.0)
+            }.thenByDescending { it.plan.score }
+        )
 
     private fun readMinutes(): Map<String, List<MinuteBar>> {
         val input = javaClass.getResourceAsStream("/spled_2_9_16_one_minute.csv.gz")
