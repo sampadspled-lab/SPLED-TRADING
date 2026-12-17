@@ -200,9 +200,17 @@ private object BinancePublic {
         val fifteenMinuteBars: List<OhlcCandle>,
         val oneHourBars: List<OhlcCandle>,
         val openInterestChangePct: Double?,
-        val orderBook: OrderBookNotional?
+        val orderBook: OrderBookNotional?,
+        val orderFlow: OrderFlowMetrics?
     )
     private val openInterestSnapshots = ConcurrentHashMap<String, OpenInterestObservation>()
+    private const val MAX_ORDER_FLOW_SYMBOLS = 12
+    private val orderFlowEngines = ConcurrentHashMap<String, OrderFlowIntelligence>()
+    private val orderFlowSnapshotInFlight = ConcurrentHashMap.newKeySet<String>()
+    private val orderFlowSnapshotRetryAfterMs = ConcurrentHashMap<String, Long>()
+    private val orderFlowScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+    @Volatile private var orderFlowSocket: WebSocket? = null
+    @Volatile private var orderFlowSubscribedSymbols: Set<String> = emptySet()
 
     // Reuse HTTP connections instead of negotiating a new connection for each candle request.
     private val restClient = OkHttpClient.Builder()
@@ -249,6 +257,160 @@ private object BinancePublic {
         .connectTimeout(10, TimeUnit.SECONDS)
         .readTimeout(0, TimeUnit.MILLISECONDS)
         .build()
+
+    /** Returns only a synchronized, fresh local USD-M book plus recent trade-flow metrics. */
+    fun orderFlowMetrics(symbol: String): OrderFlowMetrics? =
+        orderFlowEngines[symbol]?.metrics(BinanceServerClock.nowMs())
+
+    fun orderFlowLastEventAtMs(symbol: String): Long =
+        orderFlowEngines[symbol]?.lastEventAtMs() ?: 0L
+
+    /**
+     * Maintains a separate high-frequency public socket because Binance routes diff-depth
+     * streams through /public, not the /market route used by ticker and mark-price streams.
+     */
+    @Synchronized
+    fun ensureOrderFlowStream(symbols: List<String>, onState: (String) -> Unit = {}) {
+        val eligible = symbols.distinct()
+            .filter { it.matches(Regex("^[A-Z0-9_]{3,30}$")) }
+            .take(MAX_ORDER_FLOW_SYMBOLS)
+        if (eligible.isEmpty()) return
+        val now = BinanceServerClock.nowMs().takeIf { it > 0L } ?: System.currentTimeMillis()
+        val sameSymbols = eligible.toSet() == orderFlowSubscribedSymbols
+        val allFresh = eligible.all { symbol ->
+            val last = orderFlowLastEventAtMs(symbol)
+            last > 0L && now - last in 0L..15_000L
+        }
+        if (sameSymbols && orderFlowSocket != null && allFresh) return
+
+        orderFlowSocket?.cancel()
+        orderFlowSocket = null
+        orderFlowSubscribedSymbols = eligible.toSet()
+        val streams = eligible.flatMap { symbol ->
+            val key = symbol.lowercase(Locale.US)
+            listOf("$key@aggTrade", "$key@depth@100ms")
+        }.joinToString("/")
+        val request = Request.Builder()
+            .url("wss://fstream.binance.com/public/stream?streams=$streams")
+            .build()
+        val socket = wsClient.newWebSocket(request, object : WebSocketListener() {
+            override fun onOpen(webSocket: WebSocket, response: Response) {
+                onState("USDⓈ-M order-flow stream connected · ${eligible.size} symbols")
+                eligible.forEach { symbol ->
+                    refreshOrderFlowSnapshot(symbol, orderFlowEngines.getOrPut(symbol) { OrderFlowIntelligence() }, onState)
+                }
+            }
+
+            override fun onMessage(webSocket: WebSocket, text: String) {
+                try {
+                    val root = JSONObject(text)
+                    val data = root.optJSONObject("data") ?: root
+                    val symbol = data.optString("s")
+                    if (symbol !in eligible) return
+                    val engine = orderFlowEngines.getOrPut(symbol) { OrderFlowIntelligence() }
+                    when (data.optString("e")) {
+                        "aggTrade" -> {
+                            val price = data.optString("p").toDoubleOrNull() ?: return
+                            val quantity = data.optString("q").toDoubleOrNull() ?: return
+                            val timestamp = data.optLong("T", 0L)
+                            engine.onAggressorTrade(OrderFlowAggressorTrade(
+                                price = price,
+                                quantity = quantity,
+                                buyerIsMaker = data.optBoolean("m", false),
+                                eventTimeMs = timestamp
+                            ))
+                        }
+                        "depthUpdate" -> {
+                            val update = OrderFlowDepthUpdate(
+                                firstUpdateId = data.optLong("U", 0L),
+                                finalUpdateId = data.optLong("u", 0L),
+                                previousFinalUpdateId = data.optLong("pu", 0L),
+                                bids = parseOrderFlowLevels(data.optJSONArray("b")),
+                                asks = parseOrderFlowLevels(data.optJSONArray("a")),
+                                eventTimeMs = data.optLong("E", 0L)
+                            )
+                            if (engine.onDepthUpdate(update)) {
+                                refreshOrderFlowSnapshot(symbol, engine, onState)
+                            }
+                        }
+                    }
+                } catch (_: Exception) {
+                    // A malformed/partial stream message is ignored; the book sequence guard
+                    // will request a fresh snapshot if the next valid update reveals a gap.
+                }
+            }
+
+            override fun onClosing(webSocket: WebSocket, code: Int, reason: String) {
+                onState("Order-flow stream reconnecting")
+            }
+
+            override fun onClosed(webSocket: WebSocket, code: Int, reason: String) {
+                if (orderFlowSocket === webSocket) orderFlowSocket = null
+                onState("Order-flow stream closed · $code")
+            }
+
+            override fun onFailure(webSocket: WebSocket, t: Throwable, response: Response?) {
+                if (orderFlowSocket === webSocket) orderFlowSocket = null
+                onState("Order-flow stream error · ${t.message?.take(70) ?: "connection failed"}")
+            }
+        })
+        orderFlowSocket = socket
+    }
+
+    private fun parseOrderFlowLevels(rows: JSONArray?): List<OrderFlowLevel> {
+        if (rows == null) return emptyList()
+        return buildList {
+            for (i in 0 until rows.length()) {
+                val level = rows.optJSONArray(i) ?: continue
+                val price = level.optString(0).toDoubleOrNull() ?: continue
+                val quantity = level.optString(1).toDoubleOrNull() ?: continue
+                if (price.isFinite() && price > 0.0 && quantity.isFinite() && quantity >= 0.0) {
+                    add(OrderFlowLevel(price, quantity))
+                }
+            }
+        }
+    }
+
+    private fun refreshOrderFlowSnapshot(
+        symbol: String,
+        engine: OrderFlowIntelligence,
+        onState: (String) -> Unit
+    ) {
+        val wallNow = System.currentTimeMillis()
+        if (wallNow < (orderFlowSnapshotRetryAfterMs[symbol] ?: 0L)) return
+        if (!orderFlowSnapshotInFlight.add(symbol)) return
+        orderFlowScope.launch {
+            try {
+                val body = JSONObject(get("/fapi/v1/depth?symbol=$symbol&limit=1000"))
+                val snapshot = OrderFlowDepthSnapshot(
+                    lastUpdateId = body.optLong("lastUpdateId", 0L),
+                    bids = parseOrderFlowLevels(body.optJSONArray("bids")),
+                    asks = parseOrderFlowLevels(body.optJSONArray("asks")),
+                    receivedAtMs = BinanceServerClock.nowMs().takeIf { it > 0L } ?: System.currentTimeMillis()
+                )
+                val ready = engine.installSnapshot(snapshot)
+                orderFlowSnapshotRetryAfterMs.remove(symbol)
+                onState(if (ready) {
+                    "Order-flow local book synchronized · $symbol"
+                } else if (engine.needsSnapshot()) {
+                    "Order-flow sequence gap · resynchronizing $symbol"
+                } else {
+                    "Order-flow snapshot received · waiting for depth bridge · $symbol"
+                })
+                if (engine.needsSnapshot()) {
+                    orderFlowSnapshotRetryAfterMs[symbol] = System.currentTimeMillis() + 2_000L
+                }
+            } catch (e: BinanceRateLimitException) {
+                orderFlowSnapshotRetryAfterMs[symbol] = System.currentTimeMillis() + 30_000L
+                onState("Order-flow snapshot rate limited · $symbol")
+            } catch (e: Exception) {
+                orderFlowSnapshotRetryAfterMs[symbol] = System.currentTimeMillis() + 5_000L
+                onState("Order-flow snapshot unavailable · $symbol")
+            } finally {
+                orderFlowSnapshotInFlight.remove(symbol)
+            }
+        }
+    }
 
     fun connectTickerStream(
         symbols: List<String>,
@@ -424,7 +586,8 @@ private object BinancePublic {
             fifteenMinuteBars = fifteenMinuteBars,
             oneHourBars = oneHourBars,
             openInterestChangePct = openInterestChangePct,
-            orderBook = orderBook
+            orderBook = orderBook,
+            orderFlow = orderFlowMetrics(symbol)
         )
     }
 
@@ -691,6 +854,9 @@ private object BinancePublic {
             .values.mapNotNull { sameSymbol -> sameSymbol.maxByOrNull { it.rankingScore } }
             .sortedByDescending { it.rankingScore }
         val contextCandidates = preliminaryCandidates.take(MAX_ADVANCED_CONTEXT_SYMBOLS)
+        // The first scan starts capture; subsequent scans consume only synchronized rolling data.
+        // The stream remains process-scoped so it also serves manual scans between paper cycles.
+        ensureOrderFlowStream(contextCandidates.map { it.symbol })
         val contextSignals = coroutineScope {
             val gate = Semaphore(permits = MAX_CONCURRENT_ADVANCED_CONTEXT)
             contextCandidates.map { signal ->
@@ -714,7 +880,8 @@ private object BinancePublic {
                                 baseTimeframeMinutes = signal.timeframeMinutes,
                                 btcBaseTimeframeMinutes = signal.timeframeMinutes,
                                 openInterestChangePct = snapshot.openInterestChangePct,
-                                orderBook = snapshot.orderBook
+                                orderBook = snapshot.orderBook,
+                                orderFlow = snapshot.orderFlow
                             )
                             signal.copy(
                                 score = (signal.score + context.scoreAdjustment).coerceIn(0.0, 98.0),
