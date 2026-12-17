@@ -27,11 +27,12 @@ class NetProfitPolicyTest {
         }
     }
     @Test fun roundTripCostIncludesFeeBaseSlippageAndObservedSpread() {
-        assertEquals(0.33,NetProfitPolicy.estimatedRoundTripCostPct(0.08)!!,1e-9)
+        assertEquals(0.255,NetProfitPolicy.estimatedRoundTripCostPct(0.08)!!,1e-9)
         assertNull(NetProfitPolicy.estimatedRoundTripCostPct(0.12))
         assertNull(NetProfitPolicy.estimatedRoundTripCostPct(0.081))
         assertNull(NetProfitPolicy.effectiveSlippageRate(0.081))
         assertNull(NetProfitPolicy.effectiveSlippageRate(Double.NaN))
-        assertEquals(0.15,NetProfitPolicy.ROUND_TRIP_FEE_PCT,1e-12)
+        assertEquals(0.075,NetProfitPolicy.ROUND_TRIP_FEE_PCT,1e-12)
+        assertEquals(0.000375,NetProfitPolicy.FEE_PER_SIDE_RATE,1e-12)
     }
 }
