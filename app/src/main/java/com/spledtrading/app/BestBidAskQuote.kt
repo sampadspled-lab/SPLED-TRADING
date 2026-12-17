@@ -43,6 +43,6 @@ internal data class BestBidAskQuote(
     }
 
     companion object {
-        const val MAX_AGE_MS = 10_000L
+        const val MAX_AGE_MS = 5_000L
     }
 }
