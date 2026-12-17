@@ -1,7 +1,6 @@
 package com.spledtrading.app
 
 import org.junit.Assert.assertTrue
-import org.junit.Assume.assumeTrue
 import org.junit.Test
 import java.io.File
 import java.io.PrintWriter
@@ -115,13 +114,23 @@ class LiveHistoricalReplayTest {
 
     @Test
     fun replayActual2919EngineAgainstBinanceUsdMHistory() {
-        val dataDirPath = System.getenv("SPLED_HISTORICAL_DIR")
-        assumeTrue("Historical replay dataset is only downloaded by the dedicated workflow",
-            !dataDirPath.isNullOrBlank())
-        val dataDir = File(dataDirPath!!)
-        assumeTrue("Historical data directory is unavailable", dataDir.isDirectory)
+        val dataDirPath = System.getenv("SPLED_HISTORICAL_DIR").orEmpty()
+        assertTrue("SPLED_HISTORICAL_DIR must be set for the dedicated historical replay", dataDirPath.isNotBlank())
+        val candidates = listOf(
+            File(dataDirPath),
+            File("app/src/test/resources/historical-2.9.19"),
+            File("src/test/resources/historical-2.9.19")
+        ).distinct()
+        val dataDir = candidates.firstOrNull {
+            it.isDirectory && File(it, "universe.csv").isFile
+        }
+        assertTrue(
+            "Historical replay dataset not found. Checked: ${candidates.joinToString { it.absolutePath }}",
+            dataDir != null
+        )
+        val resolvedDataDir = dataDir!!
 
-        val universeFile = File(dataDir, "universe.csv")
+        val universeFile = File(resolvedDataDir, "universe.csv")
         assertTrue("Binance universe metadata missing", universeFile.isFile)
         val universe = universeFile.readLines().drop(1).mapNotNull { line ->
             val fields = line.split(",")
@@ -132,8 +141,8 @@ class LiveHistoricalReplayTest {
         assertTrue("Need at least 100 downloaded eligible contracts", universe.size >= 100)
 
         val instruments = universe.mapNotNull { (symbol, volume, tick) ->
-            val one = readBars(File(dataDir, "$symbol-1m.csv"))
-            val five = readBars(File(dataDir, "$symbol-5m.csv"))
+            val one = readBars(File(resolvedDataDir, "$symbol-1m.csv"))
+            val five = readBars(File(resolvedDataDir, "$symbol-5m.csv"))
             if (one.size < 2_000 || five.size < 300) return@mapNotNull null
             Instrument(
                 symbol = symbol,
