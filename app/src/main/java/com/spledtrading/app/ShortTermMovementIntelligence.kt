@@ -15,7 +15,27 @@ internal data class ShortTermMovementPlan(
     val expectedGrossMovePct: Double,
     val expectedNetPct: Double,
     val spreadPct: Double,
-    val reason: String
+    val reason: String,
+    // Entry-time diagnostics retained for winner-vs-miss attribution. These are
+    // descriptive inputs only; they do not change the trading decision.
+    val atrPct: Double = Double.NaN,
+    val rsi7: Double = Double.NaN,
+    val directionalRsiSlope: Double = Double.NaN,
+    val directionalMomentumPct: Double = Double.NaN,
+    val directionalEmaSeparationPct: Double = Double.NaN,
+    val relativeVolume: Double = Double.NaN,
+    val candleBodyFraction: Double = Double.NaN,
+    val directionalCloseLocation: Double = Double.NaN,
+    val directionalVwapDistancePct: Double = Double.NaN,
+    val adx: Double = Double.NaN,
+    val directionalDiGap: Double = Double.NaN,
+    val directionalTakerRatio: Double = Double.NaN,
+    val atrExpansion: Double = Double.NaN,
+    val emaStretchPct: Double = Double.NaN,
+    val directionalBreakout: Boolean = false,
+    val structuralRoomPct: Double = Double.NaN,
+    val netRewardRisk: Double = Double.NaN,
+    val directionalVotes: Int = 0
 )
 
 /**
@@ -238,6 +258,24 @@ internal object ShortTermMovementIntelligence {
                 " · net reward/risk %.2f".format(netRewardRisk) +
                 " · target %.2f%% gross / %.3f%% estimated net".format(targetGrossPct, expectedNet)
 
+            val directionalSign = if (isLong) 1.0 else -1.0
+            val directionalEmaSeparation = if (isLong) {
+                (emaFast / emaSlow - 1.0) * 100.0
+            } else {
+                (emaSlow / emaFast - 1.0) * 100.0
+            }
+            val directionalVwapDistance = if (isLong) {
+                (price / vwap - 1.0) * 100.0
+            } else {
+                (vwap / price - 1.0) * 100.0
+            }
+            val directionalFlow = takerBuyRatio?.let { if (isLong) it else 1.0 - it } ?: Double.NaN
+            val directionalDi = if (isLong) dmi.plusDi - dmi.minusDi else dmi.minusDi - dmi.plusDi
+            val directionalClose = if (isLong) closeLocation else 1.0 - closeLocation
+            val directionalMomentum = directionalSign * momentumPct
+            val directionalSlope = directionalSign * rsiSlope
+            val directionalRoom = nearbyStructureRoom ?: Double.NaN
+
             sidePlans += ShortTermMovementPlan(
                 side = side,
                 score = score,
@@ -249,7 +287,25 @@ internal object ShortTermMovementIntelligence {
                 expectedGrossMovePct = grossCapacity,
                 expectedNetPct = expectedNet,
                 spreadPct = spreadPct,
-                reason = reason
+                reason = reason,
+                atrPct = atrPct,
+                rsi7 = rsiNow,
+                directionalRsiSlope = directionalSlope,
+                directionalMomentumPct = directionalMomentum,
+                directionalEmaSeparationPct = directionalEmaSeparation,
+                relativeVolume = relativeVolume,
+                candleBodyFraction = bodyFraction,
+                directionalCloseLocation = directionalClose,
+                directionalVwapDistancePct = directionalVwapDistance,
+                adx = dmi.adx,
+                directionalDiGap = directionalDi,
+                directionalTakerRatio = directionalFlow,
+                atrExpansion = recentAtrExpansion,
+                emaStretchPct = emaStretchPct,
+                directionalBreakout = if (isLong) bullishBreakout else bearishBreakout,
+                structuralRoomPct = directionalRoom,
+                netRewardRisk = netRewardRisk,
+                directionalVotes = baseVotes
             )
         }
         return selectBestQualified(sidePlans)
