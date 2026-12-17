@@ -6,7 +6,7 @@ import org.junit.Test
 class DirectionalSidePolicyTest {
     @Test fun oppositeSideIsCheckedWhenVoteLeaderFailsWrongWayGuard() {
         assertEquals("SHORT", DirectionalSidePolicy.selectSide(
-            5, 4, false, true, 29.0, 12.0, 27.0, 0.36
+            5, 5, false, true, 29.0, 12.0, 27.0, 0.36
         ))
     }
 
@@ -37,7 +37,7 @@ class DirectionalSidePolicyTest {
     @Test fun bothIndependentlyQualifiedSidesAreReturnedForFullPlanEvaluation() {
         assertEquals(
             listOf("LONG", "SHORT"),
-            DirectionalSidePolicy.eligibleSides(4, 4, true, true, 12.0, 20.0, 19.0, 0.50)
+            DirectionalSidePolicy.eligibleSides(5, 5, true, true, 12.0, 20.0, 19.0, 0.50)
         )
     }
 
@@ -50,7 +50,7 @@ class DirectionalSidePolicyTest {
 
     @Test fun malformedConfluenceCannotCreateOrFlipDirection() {
         assertEquals("SHORT", DirectionalSidePolicy.selectSide(
-            5, 4, false, true, Double.NaN, Double.NaN, Double.NaN, Double.NaN
+            5, 5, false, true, Double.NaN, Double.NaN, Double.NaN, Double.NaN
         ))
     }
 }
