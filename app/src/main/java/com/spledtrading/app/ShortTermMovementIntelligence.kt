@@ -29,7 +29,6 @@ internal object ShortTermMovementIntelligence {
 
     private const val MIN_STOP_PCT = 0.05
     private const val MAX_STOP_PCT = 0.80
-    private const val MIN_DIRECTIONAL_VOTES = 4
 
     fun analyze(candles: List<OhlcCandle>, spreadPct: Double): ShortTermMovementPlan? {
         if (candles.size < 30 || !candles.all(::validCandle)) return null
