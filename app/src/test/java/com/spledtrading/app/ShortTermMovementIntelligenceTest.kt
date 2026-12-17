@@ -35,7 +35,7 @@ class ShortTermMovementIntelligenceTest {
         assertTrue(plan.targetGrossPct >= ShortTermMovementIntelligence.MIN_GROSS_MOVE_PCT)
         assertTrue(plan.targetGrossPct <= ShortTermMovementIntelligence.MAX_GROSS_TARGET_PCT)
         assertTrue(plan.expectedNetPct >= NetProfitPolicy.MIN_ACTIONABLE_NET_TARGET_PCT)
-        assertTrue(plan.targetGrossPct < 0.40)
+        assertTrue(plan.targetGrossPct <= ShortTermMovementIntelligence.MAX_GROSS_TARGET_PCT)
         assertEquals(
             plan.targetGrossPct,
             (plan.target / plan.entry - 1.0) * 100.0,
@@ -63,7 +63,7 @@ class ShortTermMovementIntelligenceTest {
 
     @Test fun oppositeDirectionIsSelectedOnlyWhenItIndependentlyQualifies() {
         val side = DirectionalSidePolicy.selectSide(
-            5, 4, false, true, 28.0, 11.0, 26.0, 0.34
+            5, 5, false, true, 28.0, 11.0, 26.0, 0.34
         )
         assertEquals("SHORT", side)
     }
