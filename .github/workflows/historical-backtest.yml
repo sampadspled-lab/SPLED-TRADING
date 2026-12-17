@@ -1,9 +1,10 @@
-name: SPLED 2.9.15 historical 1000-trade audit
+name: SPLED 2.9.16 historical 1000-trade validation
 
 on:
   push:
     branches:
       - audit/2.9.15-historical-backtest
+      - fix/2.9.16-risk-reward-15m-exit
     paths:
       - '.github/workflows/historical-backtest.yml'
       - 'app/src/test/java/com/spledtrading/app/HistoricalBacktest1000Test.kt'
@@ -19,7 +20,7 @@ concurrency:
 
 jobs:
   historical-backtest:
-    name: Replay 1,000 SPLED 2.9.15 entries on verified Binance history
+    name: Replay SPLED 2.9.16 strategy on the same verified Binance history
     runs-on: ubuntu-latest
     timeout-minutes: 50
     env:
@@ -83,7 +84,7 @@ jobs:
         with:
           gradle-version: '8.9'
 
-      - name: Replay 2.9.15 strategy using production Kotlin policies
+      - name: Replay 2.9.16 strategy using production Kotlin policies
         run: |
           gradle --no-daemon --stacktrace :app:testDebugUnitTest \
             --tests com.spledtrading.app.HistoricalBacktest1000Test
@@ -92,7 +93,7 @@ jobs:
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: SPLED-2.9.15-HISTORICAL-1000-TRADE-RESULTS
+          name: SPLED-2.9.16-HISTORICAL-1000-TRADE-RESULTS
           path: |
             app/build/reports/historical-backtest/**
             app/src/test/resources/spled_2_9_15_dataset_metadata.json
