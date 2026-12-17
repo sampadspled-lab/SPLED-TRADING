@@ -42,6 +42,12 @@ Android technical market-analysis and paper-trading app for Binance USDⓈ-M USD
 - Real-money confidence still requires cost-aware out-of-sample walk-forward replay and forward paper results across multiple market regimes, including separate LONG/SHORT performance.
 - Until that evidence exists, treat this as an analysis and paper-trading system, not a real-trade-ready approval.
 
+## 2.9.10 audit hardening
+
+- Scanner synchronises handset time against Binance server time before candle-close, mark-price and quote-freshness comparisons; the offset is rechecked every five minutes.
+- A signal sourced from 3-minute candles expires after nine minutes, preventing a several-candle-old setup from being treated as fresh while retaining a practical full-universe scan window.
+- CI artifact names identify the actual 2.9.10 build instead of the inherited 2.9.7 label.
+
 ## Validation
 
 GitHub Actions runs Android unit tests, assembles the debug APK, checks APK integrity and records SHA-256.
