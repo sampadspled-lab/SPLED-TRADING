@@ -3,13 +3,19 @@ package com.spledtrading.app
 /** Price-driven exits with a minimum-profit retracement lock and a 15-minute timeout. */
 internal object PaperExitPolicy {
     const val MAX_HOLDING_TIME_MS = 15L * 60L * 1_000L
-    const val MINIMUM_PROFIT_ARM_GROSS_PCT = 0.30
-
-    fun decideMinimumProfitArmed(side: String, entryFill: Double, peakMark: Double): Boolean {
-        if (!entryFill.isFinite() || entryFill <= 0.0 || !peakMark.isFinite() || peakMark <= 0.0) return false
+    /** Arm only after the actual fee/slippage-adjusted net-profit floor was reached. */
+    fun decideMinimumProfitArmed(
+        side: String,
+        peakMark: Double,
+        minimumProfitFloor: Double?
+    ): Boolean {
+        if (!peakMark.isFinite() || peakMark <= 0.0 ||
+            minimumProfitFloor == null || !minimumProfitFloor.isFinite() ||
+            minimumProfitFloor <= 0.0
+        ) return false
         return when (side) {
-            "LONG" -> peakMark >= entryFill * (1.0 + MINIMUM_PROFIT_ARM_GROSS_PCT / 100.0)
-            "SHORT" -> peakMark <= entryFill * (1.0 - MINIMUM_PROFIT_ARM_GROSS_PCT / 100.0)
+            "LONG" -> peakMark >= minimumProfitFloor
+            "SHORT" -> peakMark <= minimumProfitFloor
             else -> false
         }
     }
