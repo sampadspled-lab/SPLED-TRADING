@@ -199,6 +199,7 @@ class HistoricalBacktest1000Test {
         val targetHits = done.count { it.reason == "TARGET" }
         val stopFirst = done.count { it.reason == "STOP" }
         val timeExits = done.count { it.reason == "TIMEOUT_15M" }
+        val profitLockExits = done.count { it.reason == "PROFIT_LOCK" }
         val gross03Hits = done.count { it.hit03 }
         val gross03OnMisses = done.count { it.reason == "STOP" && it.hit03 }
         val no03AfterStop = stopFirst - gross03OnMisses
@@ -240,6 +241,7 @@ class HistoricalBacktest1000Test {
           "target_hits":$targetHits,
           "stop_first_misses":$stopFirst,
           "time_exits_15m":$timeExits,
+          "minimum_profit_lock_exits":$profitLockExits,
           "target_hit_rate_among_closed_pct":$targetRate,
           "gross_0_30_touch_among_closed":$gross03Hits,
           "gross_0_30_touch_rate_among_closed_pct":$gross03Rate,
@@ -315,6 +317,28 @@ class HistoricalBacktest1000Test {
             p.maxFav = maxOf(p.maxFav, MIN_03)
             return close(p, b, targetExit, "TARGET")
         }
+
+        // Conservative OHLC lock: only arm from a prior completed candle's +0.30% MFE.
+        // If the +0.30% arm and retracement happen in the same 3m candle, do not
+        // assume their intrabar order; the lock becomes active on the next candle.
+        if (p.maxFav + 1e-9 >= MIN_03) {
+            val floor = NetProfitPolicy.marketPriceForNetTarget(
+                p.side, p.entry, NetProfitPolicy.MIN_ACTIONABLE_NET_TARGET_PCT,
+                NetProfitPolicy.FEE_PER_SIDE_RATE, p.slip
+            )
+            if (floor != null) {
+                val floorTouched = if (long) b.ml <= floor else b.mh >= floor
+                if (floorTouched) {
+                    val lockExit = if (long) {
+                        if (b.mo <= floor) b.mo else floor
+                    } else {
+                        if (b.mo >= floor) b.mo else floor
+                    }
+                    if (netAt(lockExit) > 0.0) return close(p, b, lockExit, "PROFIT_LOCK")
+                }
+            }
+        }
+
         val fav = if (long) (b.mh / p.entry - 1.0) * 100.0 else (1.0 - b.ml / p.entry) * 100.0
         if (fav.isFinite()) p.maxFav = maxOf(p.maxFav, fav)
         if (fav + 1e-9 >= MIN_03) p.hit03 = true
