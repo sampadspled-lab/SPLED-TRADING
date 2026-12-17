@@ -40,7 +40,7 @@ class HistoricalBacktest1000Test {
     }
 
     @Test fun historicalReplay() {
-        val meta = resource("/spled_2_9_15_dataset_metadata.json")
+        val meta = readResource("/spled_2_9_15_dataset_metadata.json")
         val funds = readFunds()
         val market = readMarket(funds)
         assertTrue("Need >=30 liquid symbols", market.size >= 30)
@@ -325,12 +325,12 @@ class HistoricalBacktest1000Test {
             fill * q * NetProfitPolicy.FEE_PER_SIDE_RATE + p.fundingPnl
         val grossPct = if (long) (exit / p.entry - 1.0) * 100.0 else (1.0 - exit / p.entry) * 100.0
         return Closed(p.sym, p.side, p.opened, b.t + STEP - 1L, p.entry, exit,
-            p.targetGross, grossPct, net, p.hit03, p.maxFav, p.fundingPnl, p.fundingCount, reason)
+            p.grossTarget, grossPct, net, p.hit03, p.maxFav, p.fundingPnl, p.fundingCount, reason)
     }
 
     private fun settle(p: Position, b: Bar) {
-        while (p.fundingIndex < p.funding.size) {
-            val f = p.funding[p.fundingIndex]
+        while (p.fundIndex < p.funds.size) {
+            val f = p.funds[p.fundingIndex]
             if (f.time > b.t) break
             p.fundingIndex++
             if (f.time < p.opened) continue
