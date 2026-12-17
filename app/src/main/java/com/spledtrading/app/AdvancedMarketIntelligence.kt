@@ -41,7 +41,8 @@ internal object AdvancedMarketIntelligence {
         baseTimeframeMinutes: Int = 5,
         btcBaseTimeframeMinutes: Int = baseTimeframeMinutes,
         openInterestChangePct: Double? = null,
-        orderBook: OrderBookNotional? = null
+        orderBook: OrderBookNotional? = null,
+        orderFlow: OrderFlowMetrics? = null
     ): AdvancedContextAdjustment {
         if (side != "LONG" && side != "SHORT") {
             return AdvancedContextAdjustment(0.0, "advanced context unavailable")
@@ -127,13 +128,64 @@ internal object AdvancedMarketIntelligence {
             }
         }
 
+        // Tick-level flow is used only when the local futures book is synchronized and fresh.
+        // Missing/stale flow is neutral; it never becomes an unconditional trade veto.
+        val flowIsFresh = orderFlow != null &&
+            orderFlow.bookAgeMs in 0L..OrderFlowIntelligence.MAX_BOOK_AGE_MS &&
+            System.currentTimeMillis() - orderFlow.observedAtMs in 0L..3_000L
+        if (flowIsFresh) {
+            val flow = orderFlow!!
+            val signedOfi = flow.orderFlowImbalance * direction
+            when {
+                signedOfi >= 0.20 -> {
+                    adjustment += 1.5
+                    notes += "live OFI supportive"
+                }
+                signedOfi <= -0.20 -> {
+                    adjustment -= 1.5
+                    notes += "live OFI opposing"
+                }
+                else -> notes += "live OFI neutral"
+            }
+            val signedAggressor = flow.signedTradePressure * direction
+            when {
+                flow.tradeCount >= 3 && signedAggressor >= 0.25 -> {
+                    adjustment += 1.0
+                    notes += "aggressive flow aligned"
+                }
+                flow.tradeCount >= 3 && signedAggressor <= -0.25 -> {
+                    adjustment -= 1.0
+                    notes += "aggressive flow opposed"
+                }
+            }
+            val signedMicroprice = flow.micropriceBiasPct * direction
+            when {
+                signedMicroprice >= 0.005 -> adjustment += 0.5
+                signedMicroprice <= -0.005 -> adjustment -= 0.5
+            }
+            val alignedAbsorption =
+                (direction > 0.0 && flow.potentialBuyAbsorption) ||
+                (direction < 0.0 && flow.potentialSellAbsorption)
+            val opposedAbsorption =
+                (direction > 0.0 && flow.potentialSellAbsorption) ||
+                (direction < 0.0 && flow.potentialBuyAbsorption)
+            if (alignedAbsorption) {
+                adjustment += 1.0
+                notes += "potential absorption supports setup"
+            } else if (opposedAbsorption) {
+                adjustment -= 1.0
+                notes += "potential absorption opposes setup"
+            }
+            notes += "live order flow trades · age ${flow.bookAgeMs}ms"
+        }
+
         val summary = if (notes.isEmpty()) {
             "advanced context n/a · base setup retained"
         } else {
             "advanced: " + notes.joinToString(" · ")
         }
         return AdvancedContextAdjustment(
-            scoreAdjustment = adjustment.coerceIn(-6.0, 8.0),
+            scoreAdjustment = adjustment.coerceIn(-8.0, 10.0),
             summary = summary
         )
     }
