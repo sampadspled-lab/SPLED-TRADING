@@ -96,7 +96,7 @@ jobs:
           grep -q 'refreshUsdtInrRateIfNeeded' app/src/main/java/com/spledtrading/app/MainActivity.kt
           grep -Fq 'MAX_DEEP_ANALYSIS_SYMBOLS = 600' app/src/main/java/com/spledtrading/app/MainActivity.kt
           grep -q 'ACTION_MONITOR' app/src/main/java/com/spledtrading/app/MainActivity.kt
-          grep -q 'SignalDisplayFreshnessPolicy.isActionable' app/src/main/java/com/spledtrading/app/MainActivity.kt
+          grep -q 'LIVE SIGNAL FEED · MANUAL SCAN SNAPSHOT' app/src/main/java/com/spledtrading/app/MainActivity.kt
           grep -q 'ManualRiskSizingPolicy.plan' app/src/main/java/com/spledtrading/app/MainActivity.kt
           grep -q 'paper.updatePremiums' app/src/main/java/com/spledtrading/app/MainActivity.kt
           grep -q 'notionalInr' app/src/main/java/com/spledtrading/app/ForwardValidationAnalyzer.kt
