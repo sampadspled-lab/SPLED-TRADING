@@ -26,6 +26,9 @@ android {
 }
 
 tasks.withType<Test>().configureEach {
+    // The historical job loads aligned market, mark and 1m data; allocate a larger
+    // worker heap so parsing does not fail on the 45-day official Binance archive.
+    maxHeapSize = "2g"
     systemProperty(
         "spled.runHistoricalReplay",
         providers.gradleProperty("spledRunHistoricalReplay").orElse("false").get()

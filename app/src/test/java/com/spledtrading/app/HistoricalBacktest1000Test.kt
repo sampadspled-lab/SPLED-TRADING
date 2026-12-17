@@ -10,7 +10,10 @@ import org.junit.Test
 class HistoricalBacktest1000Test {
     private data class Bar(val t: Long, val c: OhlcCandle, val mo: Double, val mh: Double, val ml: Double, val mc: Double, val sp: Double)
     private data class Fund(val t: Long, val rate: Double, val mark: Double)
-    private data class MinuteBar(val t: Long, val candle: OhlcCandle)
+    private data class MinuteBar(
+        val t: Long, val open: Double, val high: Double, val low: Double,
+        val close: Double, val volume: Double
+    )
     private data class HigherBar(val t: Long, val candle: OhlcCandle)
     private data class Series(
         val bars: List<Bar>, val candles: List<OhlcCandle>,
@@ -701,10 +704,8 @@ class HistoricalBacktest1000Test {
                 if (fields.size < 8) continue
                 grouped.getOrPut(fields[0]) { mutableListOf() } += MinuteBar(
                     fields[1].toLong(),
-                    OhlcCandle(
-                        fields[2].toDouble(), fields[3].toDouble(), fields[4].toDouble(),
-                        fields[5].toDouble(), fields[6].toDouble(), fields[7].toDouble()
-                    )
+                    fields[2].toDouble(), fields[3].toDouble(), fields[4].toDouble(),
+                    fields[5].toDouble(), fields[6].toDouble()
                 )
             }
         }
@@ -723,7 +724,7 @@ class HistoricalBacktest1000Test {
         if (endExclusive - start < 6) return emptyList()
         val selected = minutes.subList(start, endExclusive)
         if (selected.zipWithNext().any { (a, b) -> b.t - a.t != 60_000L }) return emptyList()
-        return selected.map { it.candle }
+        return selected.map { OhlcCandle(it.open, it.high, it.low, it.close, it.volume) }
     }
 
     private fun readFunds(): Map<String, List<Fund>> {
