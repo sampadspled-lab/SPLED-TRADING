@@ -65,7 +65,7 @@ internal object PaperExitPolicy {
         if (minimumProfitArmed && validProfitFloor) {
             val lockHit = if (side == "LONG") lastPrice <= minimumProfitFloor!!
                 else lastPrice >= minimumProfitFloor!!
-            if (lockHit && netPnl > 0.0) return "Minimum net profit lock · +0.30% gross was reached"
+            if (lockHit && netPnl > 0.0) return "Minimum net profit lock · net floor protected"
         }
 
         if (openedAtMs > 0L && nowMs >= openedAtMs &&
