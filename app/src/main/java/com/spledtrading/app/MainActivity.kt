@@ -159,6 +159,8 @@ private object BinancePublic {
     // 2.9.3 audit: inspect the complete ranked universe while keeping Binance request pressure bounded.
     private const val MAX_DEEP_ANALYSIS_SYMBOLS = 600
     private const val MAX_CONCURRENT_SYMBOL_ANALYSIS = 8
+    private const val MAX_ONE_MINUTE_CONFIRMATION_SYMBOLS = 30
+    private const val MAX_CONCURRENT_ONE_MINUTE_CONFIRMATION = 4
     private const val MAX_ADVANCED_CONTEXT_SYMBOLS = 40
     private const val MAX_CONCURRENT_ADVANCED_CONTEXT = 4
     private data class SymbolScanOutcome(
@@ -361,6 +363,17 @@ private object BinancePublic {
             )
         }
     }
+
+    suspend fun fetchClosedCandles(symbol: String, interval: String, limit: Int = 30): List<OhlcCandle> =
+        withContext(Dispatchers.IO) {
+            require(symbol.matches(Regex("^[A-Z0-9_]+$"))) { "Invalid symbol" }
+            require(interval == "1m" || interval == "3m" || interval == "15m" || interval == "1h") {
+                "Unsupported candle interval"
+            }
+            require(limit in 6..150) { "Invalid candle limit" }
+            val raw = JSONArray(get("/fapi/v1/klines?symbol=$symbol&interval=$interval&limit=$limit"))
+            parseCandles(closedCandles(raw))
+        }
 
     private fun <T> optionalMarketData(block: () -> T): T? {
         return try {
@@ -591,7 +604,47 @@ private object BinancePublic {
         // bounded shortlist. All of these are soft ranking inputs; unavailable data keeps
         // the original 3m candidate intact, so the added intelligence cannot create a
         // new hard gate or hide valid opportunities.
-        val preliminaryCandidates = FastTargetPriorityPolicy.rank(signals)
+        // A closed 3m signal is only a setup hypothesis. Verify the immediate
+        // 1m micro-trend independently before it can reach the executable shortlist.
+        val rawPreliminaryCandidates = FastTargetPriorityPolicy.rank(signals)
+        val oneMinuteShortlist = rawPreliminaryCandidates.take(MAX_ONE_MINUTE_CONFIRMATION_SYMBOLS)
+        val oneMinuteChecks = coroutineScope {
+            val gate = Semaphore(permits = MAX_CONCURRENT_ONE_MINUTE_CONFIRMATION)
+            oneMinuteShortlist.map { signal ->
+                async(Dispatchers.IO) {
+                    gate.withPermit {
+                        try {
+                            val oneMinuteBars = fetchClosedCandles(signal.symbol, "1m", 30)
+                            signal.symbol to ShortHorizonConfirmationPolicy.assess(signal.side, oneMinuteBars)
+                        } catch (e: BinanceRateLimitException) {
+                            rateLimited.set(true)
+                            signal.symbol to ShortHorizonConfirmation(false, "Binance rate limit during 1m confirmation", 0.0, 0.0)
+                        } catch (e: kotlinx.coroutines.CancellationException) {
+                            throw e
+                        } catch (_: Exception) {
+                            signal.symbol to ShortHorizonConfirmation(false, "1m confirmation data unavailable", 0.0, 0.0)
+                        }
+                    }
+                }
+            }.awaitAll()
+        }.toMap()
+        val preliminaryCandidates = oneMinuteShortlist.filter { signal ->
+            val check = oneMinuteChecks[signal.symbol]
+            if (check?.accepted != true) {
+                val reason = check?.reason ?: "1m confirmation unavailable"
+                rejectionReasons["1m veto · $reason"] = (rejectionReasons["1m veto · $reason"] ?: 0) + 1
+                false
+            } else {
+                val checkReason = check.reason
+                val index = signals.indexOfFirst { it.symbol == signal.symbol }
+                if (index >= 0) signals[index] = signal.copy(reason = signal.reason + " · " + checkReason)
+                true
+            }
+        }
+        if (rawPreliminaryCandidates.size > oneMinuteShortlist.size) {
+            rejectionReasons["Beyond bounded 1m confirmation shortlist"] =
+                rawPreliminaryCandidates.size - oneMinuteShortlist.size
+        }
         val contextCandidates = preliminaryCandidates.take(MAX_ADVANCED_CONTEXT_SYMBOLS)
         val contextSignals = coroutineScope {
             val gate = Semaphore(permits = MAX_CONCURRENT_ADVANCED_CONTEXT)
