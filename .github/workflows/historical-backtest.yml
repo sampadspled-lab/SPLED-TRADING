@@ -37,6 +37,7 @@ jobs:
           repository: ${{ github.repository }}
           run-id: 50028795687
           path: app
+          merge-multiple: true
 
       - name: Verify historical dataset files and metadata
         shell: bash
