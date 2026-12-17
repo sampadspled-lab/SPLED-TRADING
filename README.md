@@ -1,4 +1,6 @@
-# SPLED TRADING 2.9.10 — USDⓈ-M Futures
+# SPLED TRADING 2.9.11 — USDⓈ-M Futures
+
+Upgrade base: verified SPLED TRADING 2.9.10 source branch; this release increments the Android version code for safe in-place installation.
 
 Android technical market-analysis and paper-trading app for Binance USDⓈ-M USDT perpetual contracts.
 
@@ -42,7 +44,7 @@ Android technical market-analysis and paper-trading app for Binance USDⓈ-M USD
 - Real-money confidence still requires cost-aware out-of-sample walk-forward replay and forward paper results across multiple market regimes, including separate LONG/SHORT performance.
 - Until that evidence exists, treat this as an analysis and paper-trading system, not a real-trade-ready approval.
 
-## 2.9.10 audit hardening
+## 2.9.11 release hardening (based on 2.9.10)
 
 - Paper-account values are denominated in INR: the ₹350,000 starting balance and ₹50,000 per-position notional cap are converted to USDT using a daily cached USD/INR reference rate. A fallback rate is used if the free rate feed is unavailable. Paper sizing applies no more than 5x leverage.
 - The one-time unit migration clears old virtual open positions, converts legacy history to INR for display using the current reference rate, and starts a fresh forward-validation epoch so old 1:1 USD/INR results cannot contaminate new statistics.
