@@ -1,4 +1,4 @@
-name: SPLED adaptive movement intelligence validation
+name: SPLED 2.9.16 signal, unit-test and APK validation
 
 on:
   workflow_dispatch:
@@ -174,7 +174,7 @@ jobs:
       - name: Upload verified APK
         uses: actions/upload-artifact@v4
         with:
-          name: SPLED-TRADING-2.9.15-HISTORICAL-AUDIT-DEBUG-APK
+          name: SPLED-TRADING-2.9.16-AUDITED-DEBUG-APK
           path: app/build/outputs/apk/debug/app-debug.apk
           if-no-files-found: error
           retention-days: 14
@@ -183,7 +183,7 @@ jobs:
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: SPLED-2.9.15-HISTORICAL-VALIDATION-REPORTS
+          name: SPLED-2.9.16-VALIDATION-REPORTS
           path: |
             unit-test.log
             assemble.log
@@ -191,9 +191,10 @@ jobs:
             app/build/reports/tests/**
             app/build/test-results/**
             app/build/reports/historical-backtest/**
-            app/src/test/resources/spled_2_9_15_market.csv.gz
-            app/src/test/resources/spled_2_9_15_funding.csv.gz
-            app/src/test/resources/spled_2_9_15_dataset_metadata.json
+            app/src/test/resources/spled_2_9_16_market.csv.gz
+            app/src/test/resources/spled_2_9_16_funding.csv.gz
+            app/src/test/resources/spled_2_9_16_one_minute.csv.gz
+            app/src/test/resources/spled_2_9_16_dataset_metadata.json
           if-no-files-found: warn
           retention-days: 14
 
