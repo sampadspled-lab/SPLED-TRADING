@@ -1,4 +1,4 @@
-# SPLED TRADING 2.9.13 — USDⓈ-M Futures
+# SPLED TRADING 2.9.14 — USDⓈ-M Futures
 
 Upgrade base: verified SPLED TRADING 2.9.10 source branch; this release increments the Android version code for safe in-place installation.
 
@@ -45,7 +45,7 @@ Android technical market-analysis and paper-trading app for Binance USDⓈ-M USD
 - Real-money confidence still requires cost-aware out-of-sample walk-forward replay and forward paper results across multiple market regimes, including separate LONG/SHORT performance.
 - Until that evidence exists, treat this as an analysis and paper-trading system, not a real-trade-ready approval.
 
-## 2.9.13 exit and priority correction (based on 2.9.10)
+## 2.9.14 manual feed isolation and directional audit
 
 - Paper-account values are denominated in INR: the ₹350,000 starting balance and ₹50,000 per-position notional cap are converted to USDT using a daily cached USD/INR reference rate. A fallback rate is used if the free rate feed is unavailable. Paper sizing applies no more than 5x leverage.
 - Manual execution cards size an indicative quantity from the structural stop, estimated fees, spread/slippage, Binance market-order lot step and the ₹12,000 / 5x manual account profile. The guide reserves ₹2,400 margin per slot, ₹150 default stop risk per slot, ₹250 absolute per-trade ceiling and ₹750 aggregate open-risk ceiling; it never places orders.
@@ -60,6 +60,15 @@ Android technical market-analysis and paper-trading app for Binance USDⓈ-M USD
 - Paper positions have no maximum holding duration. They remain open until the structural stop, net take-profit or a manual paper close occurs.
 - Fast-target priority ranks valid candidates by target distance relative to estimated gross movement capacity (lower relative effort first); technical score breaks ties. This is a ranking estimate, not a promised target time or win probability.
 - CI artifact names identify the actual release version.
+
+## 2.9.14 manual feed isolation and directional audit
+
+- The Live Signal feed is a fixed snapshot from the last successful manual scan. Live ticker updates do not mutate, hide, reprice or reorder the snapshot; it changes only when the user runs Scan Market again.
+- Fixed entry, target, structural stop, signal order, scan timestamp and manual quantity guide remain frozen for that scan. The live chart/market ticker continues updating separately. Before manual execution, compare the current chart price to the fixed scan entry and rescan when the quote is no longer current.
+- Background virtual auto-trading keeps its independent 60-second market scans and can open new paper positions from its own scan results while Auto is running. Those background scans do not replace the manual Live Signal snapshot.
+- Direction analysis evaluates LONG and SHORT independently. Each side must meet its own directional-vote and wrong-way checks. If the initially stronger vote side fails, the opposite side can be selected only when it independently qualifies.
+- Strong ADX/DMI and taker-buy/sell evidence agreeing against one side veto that side. If neither direction is sufficiently clear, the engine returns no signal rather than blindly reversing.
+- These are technical decision rules, not a claim that reversals or wrong-way trades can be eliminated.
 
 ## Validation
 

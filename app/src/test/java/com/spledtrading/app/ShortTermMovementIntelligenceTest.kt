@@ -58,6 +58,13 @@ class ShortTermMovementIntelligenceTest {
         assertTrue(short!!.reason.contains("taker buy 32%"))
     }
 
+    @Test fun oppositeDirectionIsSelectedOnlyWhenItIndependentlyQualifies() {
+        val side = DirectionalSidePolicy.selectSide(
+            5, 4, false, true, 28.0, 11.0, 26.0, 0.34
+        )
+        assertEquals("SHORT", side)
+    }
+
     @Test fun flatMarketAndUntradeableSpreadDoNotCreateSignals() {
         assertNull(ShortTermMovementIntelligence.analyze(trend(true), 0.121))
         val flat = List(50) {

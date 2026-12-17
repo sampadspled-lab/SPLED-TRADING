@@ -53,8 +53,8 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          grep -Fq 'versionCode = 31' app/build.gradle.kts
-          grep -Fq 'versionName = "2.9.13"' app/build.gradle.kts
+          grep -Fq 'versionCode = 32' app/build.gradle.kts
+          grep -Fq 'versionName = "2.9.14"' app/build.gradle.kts
           test -s app/src/main/java/com/spledtrading/app/MainActivity.kt
           test -s app/src/main/java/com/spledtrading/app/ShortTermMovementIntelligence.kt
           test -s app/src/main/java/com/spledtrading/app/NetProfitPolicy.kt
@@ -66,6 +66,8 @@ jobs:
           test -s app/src/test/java/com/spledtrading/app/FastTargetPriorityPolicyTest.kt
           test -s app/src/main/java/com/spledtrading/app/PaperExitPolicy.kt
           test -s app/src/test/java/com/spledtrading/app/PaperExitPolicyTest.kt
+          test -s app/src/main/java/com/spledtrading/app/DirectionalSidePolicy.kt
+          test -s app/src/test/java/com/spledtrading/app/DirectionalSidePolicyTest.kt
           test -s app/src/main/java/com/spledtrading/app/UsdtInrRatePolicy.kt
           test -s app/src/test/java/com/spledtrading/app/UsdtInrRatePolicyTest.kt
           test -s app/src/main/java/com/spledtrading/app/ManualRiskSizingPolicy.kt
@@ -81,6 +83,13 @@ jobs:
           grep -q 'syncExchangeClockIfNeeded' app/src/main/java/com/spledtrading/app/MainActivity.kt
           grep -q 'PaperExitPolicy.closeReason' app/src/main/java/com/spledtrading/app/MainActivity.kt
           grep -q 'FastTargetPriorityPolicy.rank' app/src/main/java/com/spledtrading/app/MainActivity.kt
+          grep -q 'DirectionalSidePolicy.selectSide' app/src/main/java/com/spledtrading/app/ShortTermMovementIntelligence.kt
+          grep -q 'lastManualScanAt' app/src/main/java/com/spledtrading/app/MainActivity.kt
+          grep -q 'SignalPanel(signals, lastManualScanAt, lastManualScanFxRate)' app/src/main/java/com/spledtrading/app/MainActivity.kt
+          grep -q 'paper.enter(result.signals)' app/src/main/java/com/spledtrading/app/MainActivity.kt
+          if grep -q 'SignalDisplayFreshnessPolicy.isActionable' app/src/main/java/com/spledtrading/app/MainActivity.kt; then
+            echo 'Live ticker is not allowed to mutate the manual signal snapshot'; exit 1
+          fi
           if grep -Eq 'PositionHoldPolicy|MAX_HOLD_MS|Maximum 15-minute holding time reached' app/src/main/java/com/spledtrading/app/MainActivity.kt; then
             echo 'Time-based paper position expiry is forbidden'; exit 1
           fi
@@ -105,7 +114,7 @@ jobs:
           grep -Eq 'MAX_ADVERSE_LIVE_MOVE_PCT[[:space:]]*=[[:space:]]*0\.20' app/src/main/java/com/spledtrading/app/WrongWayTradeGuard.kt
           grep -q 'WrongWayTradeGuard.assess' app/src/main/java/com/spledtrading/app/ShortTermMovementIntelligence.kt
           grep -q 'ROUND_TRIP_FEE_PCT = 0.075' app/src/main/java/com/spledtrading/app/NetProfitPolicy.kt
-          echo 'Adaptive 3m engine, fast-target priority, price-based exits and no timer-based auto-close found.'
+          echo 'Adaptive 3m engine, independent LONG/SHORT validation, immutable manual signal snapshot and price-based exits found.'
 
       - name: Run Android unit tests
         shell: bash
@@ -132,7 +141,7 @@ jobs:
       - name: Upload verified APK
         uses: actions/upload-artifact@v4
         with:
-          name: SPLED-TRADING-2.9.13-NO-TIME-EXIT-DEBUG-APK
+          name: SPLED-TRADING-2.9.14-MANUAL-SNAPSHOT-DIRECTION-AUDIT-DEBUG-APK
           path: app/build/outputs/apk/debug/app-debug.apk
           if-no-files-found: error
           retention-days: 14
@@ -141,7 +150,7 @@ jobs:
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: SPLED-2.9.13-VALIDATION-REPORTS
+          name: SPLED-2.9.14-VALIDATION-REPORTS
           path: |
             unit-test.log
             assemble.log

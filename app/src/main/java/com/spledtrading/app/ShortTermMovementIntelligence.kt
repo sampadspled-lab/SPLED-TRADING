@@ -86,20 +86,27 @@ internal object ShortTermMovementIntelligence {
             price <= vwap
         ).count { it }
 
-        val side = when {
-            longVotes >= MIN_DIRECTIONAL_VOTES && longVotes >= shortVotes + 1 -> "LONG"
-            shortVotes >= MIN_DIRECTIONAL_VOTES && shortVotes >= longVotes + 1 -> "SHORT"
-            else -> return null
-        }
-        val isLong = side == "LONG"
-        if (!WrongWayTradeGuard.assess(candles, side).accepted) return null
-
-        // Additional, mostly-soft confirmations: trend strength, order-flow proxy and
-        // expanding volatility. None are mandatory when the exchange kline omits flow data.
+        // Evaluate both directions independently. The old engine chose one side first,
+        // then returned null on a wrong-way rejection without checking the opposite side.
+        val longWrongWay = WrongWayTradeGuard.assess(candles, "LONG")
+        val shortWrongWay = WrongWayTradeGuard.assess(candles, "SHORT")
         val dmi = directionalMovement(candles, 14)
+        val takerBuyRatio = takerBuyRatio(candles.takeLast(5))
+        val side = DirectionalSidePolicy.selectSide(
+            longVotes = longVotes,
+            shortVotes = shortVotes,
+            longWrongWayAccepted = longWrongWay.accepted,
+            shortWrongWayAccepted = shortWrongWay.accepted,
+            adx = dmi.adx,
+            plusDi = dmi.plusDi,
+            minusDi = dmi.minusDi,
+            takerBuyRatio = takerBuyRatio
+        ) ?: return null
+        val isLong = side == "LONG"
+
+        // Trend strength and taker-flow confluence remain directional scoring inputs.
         val dmiAligned = dmi.adx >= 18.0 &&
             if (isLong) dmi.plusDi > dmi.minusDi else dmi.minusDi > dmi.plusDi
-        val takerBuyRatio = takerBuyRatio(candles.takeLast(5))
         val takerFlowAligned = takerBuyRatio?.let {
             if (isLong) it >= 0.53 else it <= 0.47
         } ?: false
