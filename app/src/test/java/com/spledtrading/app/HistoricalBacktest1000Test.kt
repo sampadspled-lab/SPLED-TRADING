@@ -109,6 +109,9 @@ class HistoricalBacktest1000Test {
         var verifiedCandidates = 0
         var rejectDrift = 0
         var rejectOneMinute = 0
+        var rejectOneMinuteConfirmation = 0
+        var rejectTargetEta = 0
+        val oneMinuteRejectReasons = linkedMapOf<String, Int>()
         var rejectBeyondShortlist = 0
         var rejectCost = 0
         var rejectStructure = 0
@@ -175,14 +178,30 @@ class HistoricalBacktest1000Test {
                         candidate.plan.targetGrossPct, minuteCheck.signedMomentumPct
                     )
                 } else null
-                if (!minuteCheck.accepted || targetEtaMinutes == null ||
-                    targetEtaMinutes > ShortHorizonConfirmationPolicy.MAX_ESTIMATED_TARGET_MINUTES
-                ) {
-                    rejectOneMinute++
-                } else confirmedCandidates += candidate.copy(
-                    minuteCheck = minuteCheck,
-                    targetEtaMinutes = targetEtaMinutes
-                )
+                when {
+                    !minuteCheck.accepted -> {
+                        rejectOneMinute++
+                        rejectOneMinuteConfirmation++
+                        oneMinuteRejectReasons[minuteCheck.reason] =
+                            (oneMinuteRejectReasons[minuteCheck.reason] ?: 0) + 1
+                    }
+                    targetEtaMinutes == null -> {
+                        rejectOneMinute++
+                        rejectTargetEta++
+                        oneMinuteRejectReasons["target ETA unavailable"] =
+                            (oneMinuteRejectReasons["target ETA unavailable"] ?: 0) + 1
+                    }
+                    targetEtaMinutes > ShortHorizonConfirmationPolicy.MAX_ESTIMATED_TARGET_MINUTES -> {
+                        rejectOneMinute++
+                        rejectTargetEta++
+                        oneMinuteRejectReasons["target ETA above 12 minutes"] =
+                            (oneMinuteRejectReasons["target ETA above 12 minutes"] ?: 0) + 1
+                    }
+                    else -> confirmedCandidates += candidate.copy(
+                        minuteCheck = minuteCheck,
+                        targetEtaMinutes = targetEtaMinutes
+                    )
+                }
             }
 
             // Live scanner now applies the advanced context to the survivors only.
@@ -362,6 +381,9 @@ class HistoricalBacktest1000Test {
         val periodStart = java.time.Instant.ofEpochMilli(axis.first().t).toString()
         val periodEnd = java.time.Instant.ofEpochMilli(axis.last().t + STEP - 1L).toString()
         val symbolsJson = symbols.joinToString(",") { "\"$it\"" }
+        val oneMinuteRejectReasonsJson = oneMinuteRejectReasons.entries.joinToString(",") { entry ->
+            "\"" + entry.key + "\":" + entry.value
+        }
         val summary = """
         {
           "strategy_version":"2.9.16",
@@ -407,6 +429,9 @@ class HistoricalBacktest1000Test {
           "final_quote_verified_candidates":$verifiedCandidates,
           "rejected_entry_drift_or_direction":$rejectDrift,
           "rejected_1m_execution_confirmation":$rejectOneMinute,
+          "rejected_1m_direction_confirmation":$rejectOneMinuteConfirmation,
+          "rejected_target_eta":$rejectTargetEta,
+          "one_minute_rejection_reasons":{$oneMinuteRejectReasonsJson},
           "rejected_beyond_bounded_1m_shortlist":$rejectBeyondShortlist,
           "average_max_adverse_excursion_pct":$averageMae,
           "median_max_adverse_excursion_pct":$medianMae,
