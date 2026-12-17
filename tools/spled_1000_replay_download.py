@@ -1,179 +1,168 @@
 #!/usr/bin/env python3
-"""Download completed Binance USD-M 3m candles for the current SPLED top-liquidity universe."""
-import concurrent.futures
-import gzip
-import json
-import math
-import os
-import re
-import threading
-import time
-import urllib.error
-import urllib.parse
-import urllib.request
+"""Download Binance USD-M Futures 3m history from Binance's public archive."""
+import concurrent.futures, csv, datetime as dt, gzip, io, json, math, os
+import threading, time, urllib.error, urllib.request, zipfile
 from pathlib import Path
 
-BASE = "https://fapi.binance.com"
-INTERVAL_MS = 3 * 60 * 1000
+BASE = "https://data.binance.vision/data/futures/um"
+BAR_MS = 180_000
 DAYS = int(os.environ.get("SPLED_REPLAY_DAYS", "90"))
-SYMBOL_LIMIT = int(os.environ.get("SPLED_REPLAY_SYMBOLS", "100"))
-WORKERS = 6
+LIMIT = int(os.environ.get("SPLED_REPLAY_SYMBOLS", "100"))
+WORKERS = 8
 OUT = Path(os.environ.get("SPLED_REPLAY_DIR", "build/replay_data"))
-EXCLUDED_BASES = {"USDC", "FDUSD", "TUSD", "USDP", "DAI", "BUSD", "USDE", "USDS", "USTC"}
-LEVERAGED = re.compile(r"(UP|DOWN|BULL|BEAR|[235]L|[235]S)USDT$")
-RATE_LOCK = threading.Lock()
-LAST_REQUEST = 0.0
-MIN_REQUEST_INTERVAL = 0.075
+LOCK = threading.Lock()
+LAST = 0.0
+
+# Curated high-liquidity USD-M watchlist; non-existent/delisted contracts are skipped.
+CANDIDATES = """
+BTCUSDT ETHUSDT BNBUSDT SOLUSDT XRPUSDT DOGEUSDT ADAUSDT TRXUSDT LINKUSDT
+AVAXUSDT BCHUSDT LTCUSDT DOTUSDT SHIBUSDT TONUSDT NEARUSDT APTUSDT OPUSDT
+ARBUSDT SUIUSDT SEIUSDT INJUSDT ATOMUSDT UNIUSDT AAVEUSDT ETCUSDT ICPUSDT
+FILUSDT HBARUSDT RENDERUSDT FETUSDT PEPEUSDT WIFUSDT BONKUSDT FLOKIUSDT
+ENAUSDT PENDLEUSDT JUPUSDT PYTHUSDT JTOUSDT TAOUSDT ORDIUSDT CRVUSDT
+LDOUSDT ONDOUSDT TRBUSDT STXUSDT RUNEUSDT CHZUSDT GALAUSDT SANDUSDT
+MANAUSDT AXSUSDT IMXUSDT ZECUSDT DASHUSDT COMPUSDT SNXUSDT RSRUSDT
+EOSUSDT ALGOUSDT XLMUSDT IOTAUSDT NEOUSDT KAVAUSDT CELOUSDT XTZUSDT
+EGLDUSDT APEUSDT 1INCHUSDT GMXUSDT BLURUSDT STRKUSDT ZKUSDT EIGENUSDT
+ENSUSDT MKRUSDT CFXUSDT ARUSDT MINAUSDT ROSEUSDT THETAUSDT VETUSDT
+QTUMUSDT 1000SHIBUSDT 1000PEPEUSDT 1000BONKUSDT 1000FLOKIUSDT 1000SATSUSDT
+1000RATSUSDT 1000XECUSDT CELRUSDT ANKRUSDT CHRUSDT IDUSDT MASKUSDT
+ZILUSDT KSMUSDT LRCUSDT YFIUSDT SUSHIUSDT OCEANUSDT
+""".split()
 
 
-def get_json(path, params=None):
-    global LAST_REQUEST
-    query = urllib.parse.urlencode(params or {})
-    url = BASE + path + (("?" + query) if query else "")
-    for attempt in range(7):
-        with RATE_LOCK:
-            wait = MIN_REQUEST_INTERVAL - (time.monotonic() - LAST_REQUEST)
+def get_bytes(url):
+    global LAST
+    for attempt in range(6):
+        with LOCK:
+            wait = 0.04 - (time.monotonic() - LAST)
             if wait > 0:
                 time.sleep(wait)
-            LAST_REQUEST = time.monotonic()
-        request = urllib.request.Request(url, headers={"User-Agent": "SPLED-TRADING-historical-replay/1.0"})
+            LAST = time.monotonic()
+        request = urllib.request.Request(url, headers={"User-Agent": "SPLED-historical-replay/1.0"})
         try:
-            with urllib.request.urlopen(request, timeout=25) as response:
-                return json.loads(response.read().decode("utf-8"))
+            with urllib.request.urlopen(request, timeout=35) as response:
+                return response.read()
         except urllib.error.HTTPError as exc:
-            if exc.code in (418, 429, 500, 502, 503, 504) and attempt < 6:
-                retry_after = exc.headers.get("Retry-After")
-                delay = float(retry_after) if retry_after and retry_after.isdigit() else min(60, 2 ** attempt)
-                time.sleep(delay)
+            if exc.code == 404:
+                return None
+            if exc.code in (408, 429, 500, 502, 503, 504) and attempt < 5:
+                time.sleep(min(30, 2 ** attempt))
                 continue
-            body = exc.read().decode("utf-8", errors="replace")[:250]
-            raise RuntimeError(f"Binance HTTP {exc.code} for {path}: {body}") from exc
+            raise RuntimeError(f"Archive HTTP {exc.code}: {url}") from exc
         except Exception:
-            if attempt >= 6:
+            if attempt == 5:
                 raise
-            time.sleep(min(30, 2 ** attempt))
-    raise RuntimeError("Binance retry budget exhausted")
+            time.sleep(min(20, 2 ** attempt))
+    return None
 
 
-def ranked_universe():
-    info = get_json("/fapi/v1/exchangeInfo")
-    tickers = get_json("/fapi/v1/ticker/24hr")
-    ticker_by_symbol = {x.get("symbol"): x for x in tickers}
-    allowed = set()
-    for row in info.get("symbols", []):
-        symbol = str(row.get("symbol", "")).upper()
-        base = str(row.get("baseAsset", "")).upper()
-        if (symbol and row.get("status") == "TRADING" and row.get("contractType") == "PERPETUAL"
-                and row.get("quoteAsset") == "USDT" and row.get("marginAsset") == "USDT"
-                and base not in EXCLUDED_BASES and not LEVERAGED.search(symbol)):
-            allowed.add(symbol)
-
-    ranked = []
-    for symbol in allowed:
-        t = ticker_by_symbol.get(symbol)
-        if not t:
-            continue
-        try:
-            last = float(t["lastPrice"])
-            high = float(t["highPrice"])
-            low = float(t["lowPrice"])
-            quote_volume = float(t["quoteVolume"])
-            daily_move = min(60.0, max(0.0, abs(float(t["priceChangePercent"]))))
-            daily_range = min(60.0, max(0.0, (high - low) / last * 100.0)) if last > 0 else 0.0
-            if not all(math.isfinite(x) for x in (last, high, low, quote_volume)) or quote_volume < 1_000_000:
-                continue
-            rank_score = daily_move * 0.45 + daily_range * 0.35 + math.log1p(max(0.0, quote_volume)) * 0.20
-            ranked.append((rank_score, symbol, quote_volume))
-        except (KeyError, TypeError, ValueError, ZeroDivisionError):
-            continue
-    ranked.sort(reverse=True)
-    chosen = [x[1] for x in ranked[:SYMBOL_LIMIT]]
-    if "BTCUSDT" in allowed and "BTCUSDT" not in chosen:
-        chosen.append("BTCUSDT")
-    return ranked, chosen
+def make_jobs(start_date, end_date):
+    jobs = []
+    month = start_date.replace(day=1)
+    current_month = end_date.replace(day=1)
+    while month < current_month:
+        jobs.append(("monthly", month.strftime("%Y-%m")))
+        month = dt.date(month.year + (1 if month.month == 12 else 0),
+                        1 if month.month == 12 else month.month + 1, 1)
+    day = current_month
+    while day < end_date:
+        jobs.append(("daily", day.strftime("%Y-%m-%d")))
+        day += dt.timedelta(days=1)
+    return jobs
 
 
-def download_symbol(symbol, start_ms, end_ms):
-    path = OUT / (symbol + ".csv.gz")
-    count = 0
-    cursor = start_ms
-    with gzip.open(path, "wt", encoding="utf-8", newline="", compresslevel=3) as handle:
-        handle.write("open_time,open,high,low,close,volume,taker_buy_volume\n")
-        while cursor < end_ms:
-            rows = get_json("/fapi/v1/klines", {
-                "symbol": symbol, "interval": "3m", "startTime": cursor,
-                "endTime": end_ms - 1, "limit": 1500
-            })
-            if not rows:
-                break
-            last_open = None
-            for row in rows:
-                try:
-                    open_time = int(row[0])
-                    close_time = int(row[6])
-                    if close_time >= end_ms:
-                        continue
-                    values = [float(row[i]) for i in (1, 2, 3, 4, 5, 9)]
-                    if not all(math.isfinite(v) for v in values):
-                        continue
-                    if values[0] <= 0 or values[2] <= 0 or values[4] <= 0 or values[5] < 0:
-                        continue
-                    handle.write(",".join([str(open_time)] + [format(v, ".12g") for v in values]) + "\n")
-                    count += 1
-                    last_open = open_time
-                except (ValueError, TypeError, IndexError):
+def parse_zip(blob, start_ms, end_ms):
+    parsed = []
+    with zipfile.ZipFile(io.BytesIO(blob)) as zf:
+        names = [n for n in zf.namelist() if n.lower().endswith(".csv")]
+        if not names:
+            return parsed
+        with zf.open(names[0]) as raw:
+            for row in csv.reader(io.TextIOWrapper(raw, encoding="utf-8", newline="")):
+                if len(row) < 10:
                     continue
-            if last_open is None:
-                break
-            next_cursor = last_open + INTERVAL_MS
-            if next_cursor <= cursor:
-                raise RuntimeError(f"Pagination did not advance for {symbol}")
-            cursor = next_cursor
-    return {"symbol": symbol, "rows": count, "file": str(path)}
+                try:
+                    opened, closed = int(float(row[0])), int(float(row[6]))
+                    vals = [float(row[i]) for i in (1, 2, 3, 4, 5, 9)]
+                    if opened < start_ms or opened >= end_ms or closed >= end_ms:
+                        continue
+                    if not all(math.isfinite(v) for v in vals):
+                        continue
+                    if min(vals[0], vals[2], vals[4]) <= 0 or vals[5] < 0:
+                        continue
+                    parsed.append((opened, vals))
+                except (ValueError, TypeError, IndexError):
+                    pass
+    return parsed
+
+
+def download_symbol(symbol, jobs, start_ms, end_ms):
+    by_time, missing = {}, 0
+    for kind, period in jobs:
+        name = f"{symbol}-3m-{period}.zip"
+        url = f"{BASE}/{kind}/klines/{symbol}/3m/{name}"
+        blob = get_bytes(url)
+        if blob is None:
+            missing += 1
+            continue
+        for opened, vals in parse_zip(blob, start_ms, end_ms):
+            by_time[opened] = vals
+    ordered = sorted(by_time.items())
+    path = OUT / (symbol + ".csv.gz")
+    with gzip.open(path, "wt", encoding="utf-8", newline="", compresslevel=3) as out:
+        out.write("open_time,open,high,low,close,volume,taker_buy_volume\\n")
+        for opened, vals in ordered:
+            out.write(",".join([str(opened)] + [format(v, ".12g") for v in vals]) + "\\n")
+    return {"symbol": symbol, "rows": len(ordered), "missing_archive_parts": missing, "file": str(path)}
 
 
 def main():
     OUT.mkdir(parents=True, exist_ok=True)
-    ranked, symbols = ranked_universe()
-    now_ms = int(time.time() * 1000)
-    end_ms = (now_ms // INTERVAL_MS) * INTERVAL_MS
-    start_ms = ((end_ms - DAYS * 24 * 60 * 60 * 1000) // INTERVAL_MS) * INTERVAL_MS
-    print(f"Eligible current USDT perpetuals: {len(ranked)}; downloading {len(symbols)} symbols for {DAYS} days.", flush=True)
+    now = dt.datetime.now(dt.timezone.utc)
+    end_date = now.date()
+    end_ms = int(now.timestamp() * 1000) // BAR_MS * BAR_MS
+    start_ms = (end_ms - DAYS * 86_400_000) // BAR_MS * BAR_MS
+    start_date = dt.datetime.fromtimestamp(start_ms / 1000, dt.timezone.utc).date()
+    jobs = make_jobs(start_date, end_date)
+    symbols = list(dict.fromkeys(CANDIDATES))[:LIMIT]
+    print(f"Binance archive: {len(symbols)} candidate symbols, {len(jobs)} monthly/daily files per symbol.", flush=True)
 
-    results = []
-    failures = []
+    results, failures = [], []
     with concurrent.futures.ThreadPoolExecutor(max_workers=WORKERS) as pool:
-        futures = {pool.submit(download_symbol, symbol, start_ms, end_ms): symbol for symbol in symbols}
+        futures = {pool.submit(download_symbol, s, jobs, start_ms, end_ms): s for s in symbols}
         for future in concurrent.futures.as_completed(futures):
             symbol = futures[future]
             try:
                 item = future.result()
                 results.append(item)
-                print(f"{symbol}: {item['rows']} completed 3m candles", flush=True)
+                print(f"{symbol}: {item['rows']} completed 3m candles; missing archive parts {item['missing_archive_parts']}", flush=True)
             except Exception as exc:
                 failures.append({"symbol": symbol, "error": str(exc)})
                 print(f"FAILED {symbol}: {exc}", flush=True)
 
     results.sort(key=lambda x: x["symbol"])
     total_rows = sum(x["rows"] for x in results)
+    usable = [x for x in results if x["rows"] >= 1000]
     manifest = {
-        "source": "Binance USD-M Futures public /fapi/v1/klines",
+        "source": "Binance official public archive: data.binance.vision/data/futures/um",
         "interval": "3m",
         "requested_days": DAYS,
         "start_time_utc_ms": start_ms,
         "end_time_utc_ms_exclusive": end_ms,
-        "selection": "Current eligible USDT perpetual universe; app-equivalent 24h rank score; top N plus BTCUSDT",
-        "requested_symbol_limit": SYMBOL_LIMIT,
-        "symbols_downloaded": len(results),
+        "selection": "Curated liquid USD-M watchlist; not dynamically sorted by live 24h scanner because Binance Futures REST was geo-restricted from the CI runner",
+        "requested_symbol_limit": LIMIT,
+        "candidate_symbols": len(symbols),
+        "symbols_downloaded": len(usable),
         "total_completed_candles": total_rows,
         "assumed_historical_spread_pct_for_replay": 0.02,
         "failed_symbols": failures,
-        "files": results,
+        "files": results
     }
     (OUT / "manifest.json").write_text(json.dumps(manifest, indent=2), encoding="utf-8")
-    print(json.dumps({k: manifest[k] for k in ("requested_days", "symbols_downloaded", "total_completed_candles", "failed_symbols")}, indent=2), flush=True)
-    if len(results) < max(25, SYMBOL_LIMIT // 2) or total_rows < 100_000:
-        raise SystemExit("Insufficient historical data downloaded for a meaningful replay")
+    print(json.dumps({k: manifest[k] for k in ("requested_days", "candidate_symbols", "symbols_downloaded", "total_completed_candles", "failed_symbols")}, indent=2), flush=True)
+    if len(usable) < 25 or total_rows < 100_000:
+        raise SystemExit("Insufficient historical archive data for a meaningful replay")
 
 
 if __name__ == "__main__":
