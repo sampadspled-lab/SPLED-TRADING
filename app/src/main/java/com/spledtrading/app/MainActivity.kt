@@ -296,7 +296,7 @@ private object BinancePublic {
                         val funding = data.optString("r").toDoubleOrNull() ?: return
                         val nextFunding = data.optLong("T", 0L)
                         if (mark > 0.0 && index > 0.0 && funding.isFinite() && nextFunding > 0L) {
-                            onMarkData(symbol, FuturesPremium(mark, index, funding, nextFunding, data.optLong("E", System.currentTimeMillis())))
+                            onMarkData(symbol, FuturesPremium(mark, index, funding, nextFunding, data.optLong("E", exchangeNowMs())))
                         }
                     } else {
                         val lastPrice = data.optString("c").toDoubleOrNull() ?: return
