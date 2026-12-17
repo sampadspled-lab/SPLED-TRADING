@@ -70,9 +70,30 @@ internal class OrderFlowIntelligence {
             return true
         }
         lastAnyEventAtMs = max(lastAnyEventAtMs, update.eventTimeMs)
-        if (awaitingSnapshot || awaitingBridge) {
+        if (awaitingSnapshot) {
             enqueuePending(update)
-            return awaitingSnapshot
+            return true
+        }
+        if (awaitingBridge) {
+            if (update.finalUpdateId < lastUpdateId) return false
+            if (update.firstUpdateId <= lastUpdateId && update.finalUpdateId >= lastUpdateId) {
+                applyLevels(update)
+                lastUpdateId = update.finalUpdateId
+                awaitingBridge = false
+                lastBookEventAtMs = update.eventTimeMs
+                val bestBid = bids.firstKeyOrNull()
+                val bestAsk = asks.firstKeyOrNull()
+                if (bestBid == null || bestAsk == null || bestBid >= bestAsk) {
+                    invalidate()
+                    enqueuePending(update)
+                    return true
+                }
+                midHistory.addLast(update.eventTimeMs to ((bestBid + bestAsk) / 2.0))
+                return false
+            }
+            invalidate()
+            enqueuePending(update)
+            return true
         }
         if (update.finalUpdateId <= lastUpdateId) return false
         if (update.previousFinalUpdateId != lastUpdateId) {
