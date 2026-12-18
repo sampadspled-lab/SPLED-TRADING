@@ -1,0 +1,73 @@
+name: SPLED V2.9 technical foundation — USD-M Futures APK
+on:
+  push:
+    branches: [feat/2.9.24-style-usdm]
+    paths:
+      - 'source/SPLED_TRADING_V2_9_0_UNITTEST_FIXED_SOURCE.zip'
+      - 'scripts/port_v29_usdm.py'
+      - '.github/workflows/build-v29-usdm.yml'
+  workflow_dispatch:
+permissions:
+  contents: write
+concurrency:
+  group: spled-v29-usdm-build
+  cancel-in-progress: true
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 50
+    steps:
+      - uses: actions/checkout@v4
+      - name: Set up JDK 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - name: Set up Android SDK
+        uses: android-actions/setup-android@v4
+        with:
+          packages: 'platform-tools platforms;android-35 build-tools;35.0.0'
+          accept-android-sdk-licenses: true
+          log-accepted-android-sdk-licenses: false
+      - name: Set up Gradle 8.9
+        uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.9'
+      - name: Extract original V2.9 source
+        run: |
+          set -euo pipefail
+          mkdir -p .work/source
+          unzip -q source/SPLED_TRADING_V2_9_0_UNITTEST_FIXED_SOURCE.zip -d .work/source
+          test -f .work/source/app/src/main/java/com/spledtrading/app/MainActivity.kt
+      - name: Port V2.9 strategy transport to USD-M Futures
+        run: python3 scripts/port_v29_usdm.py
+      - name: Verify USD-M-only source and preserved strategy
+        run: |
+          set -euo pipefail
+          grep -q 'fapi.binance.com' .work/source/app/src/main/java/com/spledtrading/app/MainActivity.kt
+          grep -q 'fstream.binance.com' .work/source/app/src/main/java/com/spledtrading/app/MainActivity.kt
+          ! grep -q '/api/v3/' .work/source/app/src/main/java/com/spledtrading/app/MainActivity.kt
+          grep -q 'volumeRatio < 1.50' .work/source/app/src/main/java/com/spledtrading/app/MainActivity.kt
+          grep -q 'atrPct !in 0.80..4.5' .work/source/app/src/main/java/com/spledtrading/app/MainActivity.kt
+      - name: Run original unit tests
+        working-directory: .work/source
+        run: gradle --no-daemon --stacktrace :app:testDebugUnitTest
+      - name: Assemble USD-M Futures APK
+        working-directory: .work/source
+        run: gradle --no-daemon --stacktrace :app:assembleDebug
+      - name: Verify APK
+        run: |
+          set -euo pipefail
+          APK='.work/source/app/build/outputs/apk/debug/app-debug.apk'
+          test -s "$APK"
+          ls -lh "$APK"
+          file "$APK"
+      - name: Publish APK release asset (does not use Actions artifact quota)
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: spled-v2.9-usdm-build-${{ github.run_number }}
+          name: SPLED V2.9 USD-M Futures build ${{ github.run_number }}
+          prerelease: true
+          files: .work/source/app/build/outputs/apk/debug/app-debug.apk
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
