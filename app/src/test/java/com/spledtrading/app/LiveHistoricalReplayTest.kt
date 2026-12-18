@@ -59,7 +59,13 @@ class LiveHistoricalReplayTest {
         val quantity: Double,
         var maePct: Double = 0.0,
         var mfePct: Double = 0.0,
-        var touchedGross030: Boolean = false
+        var touchedGross030: Boolean = false,
+        var firstMinuteCloseReturnPct: Double? = null,
+        var firstMinuteMaePct: Double? = null,
+        var firstMinuteMfePct: Double? = null,
+        var secondMinuteCloseReturnPct: Double? = null,
+        var secondMinuteMaePct: Double? = null,
+        var secondMinuteMfePct: Double? = null
     )
 
     private data class ClosedTrade(
@@ -67,6 +73,16 @@ class LiveHistoricalReplayTest {
         val symbol: String,
         val side: String,
         val timeframeMinutes: Int,
+        val setupType: String,
+        val adjustedScore: Double,
+        val rankingScore: Double,
+        val netRewardRisk: Double,
+        val firstMinuteCloseReturnPct: Double?,
+        val firstMinuteMaePct: Double?,
+        val firstMinuteMfePct: Double?,
+        val secondMinuteCloseReturnPct: Double?,
+        val secondMinuteMaePct: Double?,
+        val secondMinuteMfePct: Double?,
         val signalTimeMs: Long,
         val entryTimeMs: Long,
         val exitTimeMs: Long,
@@ -179,8 +195,11 @@ class LiveHistoricalReplayTest {
         val usableEnd = timeline.lastIndex - MAX_HOLDING_BARS - 2
         assertTrue("Not enough data after warm-up", usableEnd - usableStart > 1_000)
         val splitIndex = usableStart + ((usableEnd - usableStart + 1) * 0.70).toInt()
-        val trainingRun = simulate(
-            phase = "EARLIER_70_PERCENT",
+        // A/B comparison uses exactly the same symbols, timestamps, costs, portfolio
+        // constraints and execution model. The only difference is whether context is a
+        // hard direction veto or ranking-only, as in the earlier engine.
+        val baselineTrainingRun = simulate(
+            phase = "BASELINE_EARLIER_70_PERCENT",
             timeline = timeline,
             startIndex = usableStart,
             endIndex = splitIndex - 1,
@@ -188,10 +207,11 @@ class LiveHistoricalReplayTest {
             bySymbol = bySymbol,
             btc = btc,
             eth = eth,
-            oneMinuteSymbols = oneMinuteSymbols
+            oneMinuteSymbols = oneMinuteSymbols,
+            enforceDirectionConfirmation = false
         )
-        val holdoutRun = simulate(
-            phase = "UNTOUCHED_LATER_30_PERCENT",
+        val baselineHoldoutRun = simulate(
+            phase = "BASELINE_UNTOUCHED_30_PERCENT",
             timeline = timeline,
             startIndex = splitIndex,
             endIndex = usableEnd,
@@ -199,30 +219,73 @@ class LiveHistoricalReplayTest {
             bySymbol = bySymbol,
             btc = btc,
             eth = eth,
-            oneMinuteSymbols = oneMinuteSymbols
+            oneMinuteSymbols = oneMinuteSymbols,
+            enforceDirectionConfirmation = false
         )
-        val allTrades = trainingRun.trades + holdoutRun.trades
+        val gatedTrainingRun = simulate(
+            phase = "DIRECTION_GATE_EARLIER_70_PERCENT",
+            timeline = timeline,
+            startIndex = usableStart,
+            endIndex = splitIndex - 1,
+            instruments = instruments,
+            bySymbol = bySymbol,
+            btc = btc,
+            eth = eth,
+            oneMinuteSymbols = oneMinuteSymbols,
+            enforceDirectionConfirmation = true
+        )
+        val gatedHoldoutRun = simulate(
+            phase = "DIRECTION_GATE_UNTOUCHED_30_PERCENT",
+            timeline = timeline,
+            startIndex = splitIndex,
+            endIndex = usableEnd,
+            instruments = instruments,
+            bySymbol = bySymbol,
+            btc = btc,
+            eth = eth,
+            oneMinuteSymbols = oneMinuteSymbols,
+            enforceDirectionConfirmation = true
+        )
+        val baselineTrades = baselineTrainingRun.trades + baselineHoldoutRun.trades
+        val gatedTrades = gatedTrainingRun.trades + gatedHoldoutRun.trades
         val reportDir = File("build/reports/spled-2.9.19-1000-trade")
         reportDir.mkdirs()
-        writeTradesCsv(File(reportDir, "trades.csv"), allTrades)
+        writeTradesCsv(File(reportDir, "trades.csv"), gatedTrades)
+        writeTradesCsv(File(reportDir, "trades-baseline.csv"), baselineTrades)
+        writeComparisonSummary(
+            File(reportDir, "summary.md"),
+            baselineTrainingRun, baselineHoldoutRun, gatedTrainingRun, gatedHoldoutRun,
+            instruments.size, timeline[usableStart], timeline[usableEnd], timeline[splitIndex]
+        )
         writeSummary(
-            File(reportDir, "summary.md"), instruments, btc, eth,
-            trainingRun, holdoutRun, allTrades, timeline[usableStart], timeline[usableEnd], timeline[splitIndex]
+            File(reportDir, "summary-baseline.md"), instruments, btc, eth,
+            baselineTrainingRun, baselineHoldoutRun, baselineTrades,
+            timeline[usableStart], timeline[usableEnd], timeline[splitIndex],
+            "Baseline · context ranking only"
+        )
+        writeSummary(
+            File(reportDir, "summary-gated.md"), instruments, btc, eth,
+            gatedTrainingRun, gatedHoldoutRun, gatedTrades,
+            timeline[usableStart], timeline[usableEnd], timeline[splitIndex],
+            "Direction gate · hard confirmation required"
         )
 
-        val summaryFile = File(reportDir, "summary.md")
-        println("SPLED 2.9.19 HISTORICAL REPLAY: trades=${allTrades.size}, " +
-            "training=${trainingRun.trades.size}, untouchedHoldout=${holdoutRun.trades.size}")
-        println("REPORT: ${summaryFile.absolutePath}")
-        println("SPLED 2.9.19 REPLAY SUMMARY BEGIN")
-        println(summaryFile.readText())
-        println("SPLED 2.9.19 REPLAY SUMMARY END")
+        println("SPLED PAIRED A/B REPLAY: baseline=${baselineTrades.size}, directionGate=${gatedTrades.size}")
+        println("BASELINE P&L=${baselineTrades.sumOf { it.netPnlUsdt }}; GATE P&L=${gatedTrades.sumOf { it.netPnlUsdt }}")
+        println("REPORT: ${File(reportDir, "summary.md").absolutePath}")
+        println("SPLED PAIRED A/B SUMMARY BEGIN")
+        println(File(reportDir, "summary.md").readText())
+        println("SPLED PAIRED A/B SUMMARY END")
         assertTrue(
-            "Only ${allTrades.size} executable, non-overlapping trades were found. " +
-                "See build/reports/spled-2.9.19-1000-trade/summary.md; expand the dataset before claiming a 1,000-trade result.",
-            allTrades.size >= 1_000
+            "Baseline sample has only ${baselineTrades.size} trades; need >= 1,000 on this exact dataset.",
+            baselineTrades.size >= 1_000
         )
-        assertTrue("Untouched holdout must contain at least 100 trades", holdoutRun.trades.size >= 100)
+        assertTrue(
+            "Direction-gated sample has only ${gatedTrades.size} trades; need >= 1,000 on this exact dataset.",
+            gatedTrades.size >= 1_000
+        )
+        assertTrue("Baseline untouched holdout must contain at least 100 trades", baselineHoldoutRun.trades.size >= 100)
+        assertTrue("Direction-gated untouched holdout must contain at least 100 trades", gatedHoldoutRun.trades.size >= 100)
     }
 
     private fun simulate(
@@ -234,7 +297,8 @@ class LiveHistoricalReplayTest {
         bySymbol: Map<String, Instrument>,
         btc: Instrument,
         eth: Instrument,
-        oneMinuteSymbols: Set<String>
+        oneMinuteSymbols: Set<String>,
+        enforceDirectionConfirmation: Boolean
     ): RunResult {
         val open = mutableListOf<Position>()
         val closed = mutableListOf<ClosedTrade>()
@@ -269,6 +333,18 @@ class LiveHistoricalReplayTest {
                 else (position.entryFill - bar.low) / position.entryFill * 100.0
                 position.maePct = max(position.maePct, max(0.0, adverse))
                 position.mfePct = max(position.mfePct, max(0.0, favourable))
+                val closeMove = if (side == "LONG")
+                    (bar.close / position.entryFill - 1.0) * 100.0
+                else (position.entryFill / bar.close - 1.0) * 100.0
+                if (barsHeld == 1) {
+                    position.firstMinuteCloseReturnPct = closeMove
+                    position.firstMinuteMaePct = max(0.0, adverse)
+                    position.firstMinuteMfePct = max(0.0, favourable)
+                } else if (barsHeld == 2) {
+                    position.secondMinuteCloseReturnPct = closeMove
+                    position.secondMinuteMaePct = max(0.0, position.maePct)
+                    position.secondMinuteMfePct = max(0.0, position.mfePct)
+                }
                 if (favourable >= 0.30) position.touchedGross030 = true
 
                 val gapStop = if (side == "LONG") bar.open <= position.plan.stop
@@ -306,6 +382,16 @@ class LiveHistoricalReplayTest {
                     symbol = position.instrument.symbol,
                     side = side,
                     timeframeMinutes = position.candidate.timeframeMinutes,
+                    setupType = position.candidate.plan.setupType.name,
+                    adjustedScore = position.candidate.adjustedScore,
+                    rankingScore = position.candidate.rankingScore,
+                    netRewardRisk = position.plan.netRewardRisk,
+                    firstMinuteCloseReturnPct = position.firstMinuteCloseReturnPct,
+                    firstMinuteMaePct = position.firstMinuteMaePct,
+                    firstMinuteMfePct = position.firstMinuteMfePct,
+                    secondMinuteCloseReturnPct = position.secondMinuteCloseReturnPct,
+                    secondMinuteMaePct = position.secondMinuteMaePct,
+                    secondMinuteMfePct = position.secondMinuteMfePct,
                     signalTimeMs = position.candidate.sourceTimeMs,
                     entryTimeMs = position.entryOpenTimeMs,
                     exitTimeMs = bar.closeTimeMs,
@@ -360,7 +446,7 @@ class LiveHistoricalReplayTest {
                     positioningSnapshot = null,
                     ethBaseTimeframeBars = window(ethBase, ethIndex, 99)
                 )
-                if (!context.directionConfirmed) return@mapNotNull null
+                if (enforceDirectionConfirmation && !context.directionConfirmed) return@mapNotNull null
                 val score = (candidate.adjustedScore + context.scoreAdjustment).coerceIn(0.0, 98.0)
                 candidate.copy(
                     adjustedScore = score,
@@ -763,17 +849,68 @@ class LiveHistoricalReplayTest {
 
     private fun writeTradesCsv(file: File, trades: List<ClosedTrade>) {
         PrintWriter(file).use { out ->
-            out.println("phase,symbol,side,timeframeMinutes,signalTimeMs,entryTimeMs,exitTimeMs,entryFill,exitMarketPrice,stop,target,exitReason,netPnlUsdt,netReturnPct,maePct,mfePct,targetHit,stopFirst,touchedGross030")
+            out.println("phase,symbol,side,timeframeMinutes,setupType,adjustedScore,rankingScore,netRewardRisk,firstMinuteCloseReturnPct,firstMinuteMaePct,firstMinuteMfePct,secondMinuteCloseReturnPct,secondMinuteMaePct,secondMinuteMfePct,signalTimeMs,entryTimeMs,exitTimeMs,entryFill,exitMarketPrice,stop,target,exitReason,netPnlUsdt,netReturnPct,maePct,mfePct,targetHit,stopFirst,touchedGross030")
             for (t in trades.sortedBy { it.exitTimeMs }) {
                 out.println(listOf(
-                    t.phase, t.symbol, t.side, t.timeframeMinutes, t.signalTimeMs,
-                    t.entryTimeMs, t.exitTimeMs, fmt(t.entryFill), fmt(t.exitMarketPrice),
+                    t.phase, t.symbol, t.side, t.timeframeMinutes, t.setupType,
+                    fmt(t.adjustedScore), fmt(t.rankingScore), fmt(t.netRewardRisk),
+                    nullableFmt(t.firstMinuteCloseReturnPct), nullableFmt(t.firstMinuteMaePct),
+                    nullableFmt(t.firstMinuteMfePct), nullableFmt(t.secondMinuteCloseReturnPct),
+                    nullableFmt(t.secondMinuteMaePct), nullableFmt(t.secondMinuteMfePct),
+                    t.signalTimeMs, t.entryTimeMs, t.exitTimeMs, fmt(t.entryFill), fmt(t.exitMarketPrice),
                     fmt(t.stop), fmt(t.target), t.exitReason, fmt(t.netPnlUsdt),
                     fmt(t.netReturnPct), fmt(t.maePct), fmt(t.mfePct),
                     t.targetHit, t.stopFirst, t.touchedGross030
                 ).joinToString(","))
             }
         }
+    }
+
+    private fun writeComparisonSummary(
+        file: File,
+        baselineEarlier: RunResult,
+        baselineHoldout: RunResult,
+        gatedEarlier: RunResult,
+        gatedHoldout: RunResult,
+        symbolCount: Int,
+        startTime: Long,
+        endTime: Long,
+        holdoutStart: Long
+    ) {
+        val report = buildString {
+            appendLine("# SPLED paired A/B replay · identical data and execution assumptions")
+            appendLine()
+            appendLine("- Universe: $symbolCount current top-turnover eligible USDT perpetuals.")
+            appendLine("- Window UTC: ${utc(startTime)} to ${utc(endTime)}.")
+            appendLine("- Chronological holdout begins: ${utc(holdoutStart)}.")
+            appendLine("- Baseline: advanced context ranks candidates but does not hard-veto on direction confirmation.")
+            appendLine("- Direction gate: requires independent context confirmation and rejects missing/contradictory evidence.")
+            appendLine("- Both variants use identical Binance candles, fee, spread, slippage, portfolio slots and maximum holding time.")
+            appendLine()
+            appendLine("| Metric | Baseline train | Gate train | Baseline holdout | Gate holdout |")
+            appendLine("|---|---:|---:|---:|---:|")
+            val bt = stats(baselineEarlier.trades)
+            val gt = stats(gatedEarlier.trades)
+            val bh = stats(baselineHoldout.trades)
+            val gh = stats(gatedHoldout.trades)
+            fun metric(label: String, a: String, b: String, c: String, d: String) {
+                appendLine("| $label | $a | $b | $c | $d |")
+            }
+            metric("Closed trades", bt.count.toString(), gt.count.toString(), bh.count.toString(), gh.count.toString())
+            metric("Target hit rate", pct(bt.targetRate), pct(gt.targetRate), pct(bh.targetRate), pct(gh.targetRate))
+            metric("Gross +0.30% touch", pct(bt.touch030Rate), pct(gt.touch030Rate), pct(bh.touch030Rate), pct(gh.touch030Rate))
+            metric("Net win rate", pct(bt.netWinRate), pct(gt.netWinRate), pct(bh.netWinRate), pct(gh.netWinRate))
+            metric("Net P&L (USDT)", money(bt.netPnl), money(gt.netPnl), money(bh.netPnl), money(gh.netPnl))
+            metric("Profit factor", number(bt.profitFactor), number(gt.profitFactor), number(bh.profitFactor), number(gh.profitFactor))
+            metric("Average net return / trade", pct(bt.averageNetPct), pct(gt.averageNetPct), pct(bh.averageNetPct), pct(gh.averageNetPct))
+            metric("Max drawdown", pct(bt.maxDrawdownPct), pct(gt.maxDrawdownPct), pct(bh.maxDrawdownPct), pct(gh.maxDrawdownPct))
+            metric("Average MAE", pct(bt.averageMae), pct(gt.averageMae), pct(bh.averageMae), pct(gh.averageMae))
+            metric("Average MFE", pct(bt.averageMfe), pct(gt.averageMfe), pct(bh.averageMfe), pct(gh.averageMfe))
+            appendLine()
+            appendLine("Interpretation rule: direction gate is an improvement only if untouched holdout net expectancy/PF improves without collapsing trade count.")
+            appendLine("Separate ledgers: trades-baseline.csv and trades.csv (direction gate). Both include setup type, scores and minute-one/minute-two movement.")
+        }
+        file.writeText(report)
     }
 
     private fun writeSummary(
@@ -786,10 +923,11 @@ class LiveHistoricalReplayTest {
         allTrades: List<ClosedTrade>,
         startTime: Long,
         endTime: Long,
-        holdoutStart: Long
+        holdoutStart: Long,
+        strategyLabel: String
     ) {
         val text = buildString {
-            appendLine("# SPLED 2.9.19 — 1,000-trade historical replay")
+            appendLine("# SPLED paired replay — $strategyLabel")
             appendLine()
             appendLine("- Strategy engine: actual 2.9.19 `ShortTermMovementIntelligence`, `OpportunityRankingPolicy`, `AdvancedMarketIntelligence`, `SignalFreshnessPolicy`, `WrongWayTradeGuard`, `NetProfitPolicy` and `ExecutionEconomicsPolicy`.")
             appendLine("- Historical source: Binance USDⓈ-M Futures 1m and 5m OHLCV klines; no synthetic candles.")
@@ -916,6 +1054,8 @@ class LiveHistoricalReplayTest {
     private fun number(value: Double?): String = value?.let { String.format(Locale.US, "%.3f", it) } ?: "n/a"
     private fun money(value: Double): String = String.format(Locale.US, "%.2f", value)
     private fun fmt(value: Double): String = String.format(Locale.US, "%.10f", value)
+    private fun nullableFmt(value: Double?): String =
+        value?.takeIf { it.isFinite() }?.let(::fmt) ?: ""
     private fun utc(time: Long): String = java.time.Instant.ofEpochMilli(time).toString()
 
     private fun appendLine(builder: StringBuilder, value: String = "") {
