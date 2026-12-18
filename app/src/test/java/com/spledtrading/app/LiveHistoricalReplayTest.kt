@@ -115,8 +115,8 @@ class LiveHistoricalReplayTest {
 
     private companion object {
         const val SPREAD_ASSUMPTION_PCT = 0.02
-        const val MAX_HOLDING_MS = 15L * 60L * 1000L
-        const val MAX_HOLDING_BARS = 15
+        const val MAX_HOLDING_MS = 60L * 60L * 1000L
+        const val MAX_HOLDING_BARS = 60
         const val SLOT_EXPOSURE_USDT = 50_000.0
         const val STARTING_PAPER_WALLET_USDT = 350_000.0
         const val MAX_OPEN_POSITIONS = 5
@@ -189,7 +189,7 @@ class LiveHistoricalReplayTest {
         val timeline = btc.oneMinute.map { it.closeTimeMs }
         assertTrue("Insufficient common benchmark history", timeline.size > WARMUP_MINUTES + 1_000)
 
-        // Warm up 1h context for 30 completed hourly candles. The final 15 minutes are
+        // Warm up 1h context for 30 completed hourly candles. The final 60 minutes are
         // reserved so every opened position can reach its full maximum holding window.
         val usableStart = WARMUP_MINUTES
         val usableEnd = timeline.lastIndex - MAX_HOLDING_BARS - 2
@@ -311,7 +311,7 @@ class LiveHistoricalReplayTest {
         var rejectedPlan = 0
         var rejectedDrift = 0
 
-        // Do not open positions in the final 15 bars of a segment; still process any
+        // Do not open positions in the final 60 bars of a segment; still process any
         // positions opened earlier in the segment until the segment's end.
         val signalEndIndex = endIndex - MAX_HOLDING_BARS
         for (timelineIndex in startIndex..endIndex) {
@@ -325,12 +325,20 @@ class LiveHistoricalReplayTest {
                 val bar = position.instrument.oneMinute[barIndex]
                 val barsHeld = barIndex - position.entryIndex + 1
                 val side = position.candidate.plan.side
+                // Binance 1m closeTime is openTime + 59,999ms. At the first bar
+                // open at/after 60 minutes, expire at that open and exclude its
+                // subsequent high/low from trade excursion and target statistics.
+                val barOpenTimeMs = bar.closeTimeMs - 59_999L
+                val holdingLimitReachedAtOpen =
+                    barOpenTimeMs - position.entryOpenTimeMs >= MAX_HOLDING_MS
+                val measuredHigh = if (holdingLimitReachedAtOpen) bar.open else bar.high
+                val measuredLow = if (holdingLimitReachedAtOpen) bar.open else bar.low
                 val adverse = if (side == "LONG")
-                    (position.entryFill - bar.low) / position.entryFill * 100.0
-                else (bar.high - position.entryFill) / position.entryFill * 100.0
+                    (position.entryFill - measuredLow) / position.entryFill * 100.0
+                else (measuredHigh - position.entryFill) / position.entryFill * 100.0
                 val favourable = if (side == "LONG")
-                    (bar.high - position.entryFill) / position.entryFill * 100.0
-                else (position.entryFill - bar.low) / position.entryFill * 100.0
+                    (measuredHigh - position.entryFill) / position.entryFill * 100.0
+                else (position.entryFill - measuredLow) / position.entryFill * 100.0
                 position.maePct = max(position.maePct, max(0.0, adverse))
                 position.mfePct = max(position.mfePct, max(0.0, favourable))
                 val closeMove = if (side == "LONG")
@@ -351,18 +359,18 @@ class LiveHistoricalReplayTest {
                     else bar.open >= position.plan.stop
                 val gapTarget = if (side == "LONG") bar.open >= position.plan.target
                     else bar.open <= position.plan.target
-                val hitStop = if (side == "LONG") bar.low <= position.plan.stop
-                    else bar.high >= position.plan.stop
-                val hitTarget = if (side == "LONG") bar.high >= position.plan.target
-                    else bar.low <= position.plan.target
+                val hitStop = !holdingLimitReachedAtOpen && if (side == "LONG")
+                    bar.low <= position.plan.stop else bar.high >= position.plan.stop
+                val hitTarget = !holdingLimitReachedAtOpen && if (side == "LONG")
+                    bar.high >= position.plan.target else bar.low <= position.plan.target
 
                 val exit = when {
                     gapStop || (hitStop && hitTarget) ->
                         Triple(if (gapStop) bar.open else position.plan.stop, "STOP", false)
                     gapTarget || hitTarget ->
                         Triple(if (gapTarget) bar.open else position.plan.target, "TARGET", true)
-                    barsHeld >= MAX_HOLDING_BARS || bar.closeTimeMs - position.entryOpenTimeMs >= MAX_HOLDING_MS ->
-                        Triple(bar.close, "MAX_HOLD_15M", false)
+                    holdingLimitReachedAtOpen ->
+                        Triple(bar.open, "MAX_HOLD_60M", false)
                     else -> null
                 } ?: continue
 
@@ -394,7 +402,7 @@ class LiveHistoricalReplayTest {
                     secondMinuteMfePct = position.secondMinuteMfePct,
                     signalTimeMs = position.candidate.sourceTimeMs,
                     entryTimeMs = position.entryOpenTimeMs,
-                    exitTimeMs = bar.closeTimeMs,
+                    exitTimeMs = if (exit.second == "MAX_HOLD_60M") barOpenTimeMs else bar.closeTimeMs,
                     entryFill = position.entryFill,
                     exitMarketPrice = exit.first,
                     stop = position.plan.stop,
@@ -1038,7 +1046,7 @@ class LiveHistoricalReplayTest {
             netPnl = trades.sumOf { it.netPnlUsdt },
             profitFactor = if (grossLoss > 1e-9) grossProfit / grossLoss else null,
             stopFirst = trades.count { it.stopFirst },
-            maxHold = trades.count { it.exitReason == "MAX_HOLD_15M" },
+            maxHold = trades.count { it.exitReason == "MAX_HOLD_60M" },
             averageNetPct = trades.map { it.netReturnPct }.average().takeIf { trades.isNotEmpty() },
             maxDrawdownPct = if (trades.isEmpty()) null else drawdown,
             averageMae = trades.map { it.maePct }.average().takeIf { trades.isNotEmpty() },

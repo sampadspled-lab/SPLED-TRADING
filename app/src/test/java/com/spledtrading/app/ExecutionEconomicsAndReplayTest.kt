@@ -42,6 +42,32 @@ class ExecutionEconomicsAndReplayTest {
         assertTrue(decision.rejectionReason!!.contains("structural room"))
     }
 
+    @Test fun historicalReplayExitsAtTimeLimitOpenWithoutUsingPostExpiryExtremes() {
+        val bars = listOf(
+            OhlcCandle(100.0, 100.1, 99.9, 100.0, 100.0, 50.0, 59_999L),
+            OhlcCandle(100.0, 100.2, 99.8, 100.05, 100.0, 50.0, 119_999L),
+            OhlcCandle(100.05, 100.2, 99.9, 100.0, 100.0, 50.0, 179_999L),
+            // At the 2-minute expiry open price is still inside the plan. Its later
+            // high/low crosses both levels, but the position has already timed out.
+            OhlcCandle(100.0, 102.0, 98.0, 100.5, 100.0, 50.0, 239_999L)
+        )
+        val report = HistoricalReplayEngine.replay(
+            bars = bars,
+            signals = listOf(ReplaySignal(0, "LONG", 99.0, 101.0)),
+            barDurationMs = 60_000L,
+            maximumHoldingMs = 120_000L,
+            feeRatePerSide = 0.0,
+            slippageRatePerSide = 0.0
+        )
+        val trade = report.trades.single()
+        assertEquals(ReplayExitReason.MAX_HOLD, trade.exitReason)
+        assertEquals(3, trade.exitBarIndex)
+        assertEquals(100.0, trade.exitMarketPrice, 1e-9)
+        assertFalse(trade.targetHit)
+        assertFalse(trade.stopFirst)
+        assertTrue(trade.maximumFavorableExcursionPct < 0.30)
+    }
+
     @Test fun historicalReplayEntersNextBarAndAssumesStopFirstWhenBothSidesTrade() {
         val bars=listOf(
             candle(100.0,100.2,99.8,100.0,0),

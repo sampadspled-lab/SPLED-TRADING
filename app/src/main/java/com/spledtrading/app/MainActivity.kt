@@ -1660,7 +1660,7 @@ private class PaperEngine private constructor(context: Context) {
                 PaperExitTrigger.STRUCTURAL_STOP -> "Protective structural stop · invalidation"
                 PaperExitTrigger.PRICE_TARGET -> "Planned extension target reached · actual net includes fees, slippage and funding"
                 PaperExitTrigger.MINIMUM_PROFIT_LOCK -> "Minimum +0.40% net floor reached again after extension retraced"
-                PaperExitTrigger.MAX_HOLD_TIME -> "Maximum 15-minute holding time reached"
+                PaperExitTrigger.MAX_HOLD_TIME -> "Maximum 60-minute holding time reached"
                 null -> null
             }
             if (reason != null) {

@@ -1,5 +1,6 @@
 package com.spledtrading.app
 
+import kotlin.math.ceil
 import kotlin.math.max
 import kotlin.math.min
 
@@ -50,15 +51,16 @@ internal object HistoricalReplayEngine {
             val stopOk=if(s.side=="LONG") s.plannedStop<entry else s.plannedStop>entry
             val targetOk=if(s.side=="LONG") s.plannedTarget>entry else s.plannedTarget<entry
             if(!entry.isFinite() || entry<=0.0 || !stopOk || !targetOk) continue
-            val maxBars=max(1L,maximumHoldingMs/barDurationMs).toInt()
-            val end=min(bars.lastIndex,entryIndex+maxBars-1)
-            var exitIndex=end
-            var exitPrice=bars[end].close
-            var reason=if(end<entryIndex+maxBars-1) ReplayExitReason.END_OF_DATA else ReplayExitReason.MAX_HOLD
+            val maxBars=max(1,ceil(maximumHoldingMs.toDouble()/barDurationMs.toDouble()).toInt())
+            val expiryIndex=entryIndex+maxBars
+            val lastManagedIndex=min(bars.lastIndex,expiryIndex-1)
+            var exitIndex=lastManagedIndex
+            var exitPrice=bars[lastManagedIndex].close
+            var reason=if(expiryIndex>bars.lastIndex) ReplayExitReason.END_OF_DATA else ReplayExitReason.MAX_HOLD
             var targetHit=false
             var stopFirst=false
             var mae=0.0; var mfe=0.0; var touch030=false
-            for(i in entryIndex..end) {
+            for(i in entryIndex..lastManagedIndex) {
                 val b=bars[i]
                 val adverse=if(s.side=="LONG") (entry-b.low)/entry*100.0 else (b.high-entry)/entry*100.0
                 val favorable=if(s.side=="LONG") (b.high-entry)/entry*100.0 else (entry-b.low)/entry*100.0
@@ -78,6 +80,10 @@ internal object HistoricalReplayEngine {
                     }
                 }
                 if(favorable>=0.30) touch030=true
+            }
+            if(reason==ReplayExitReason.MAX_HOLD && expiryIndex<=bars.lastIndex) {
+                exitIndex=expiryIndex
+                exitPrice=bars[expiryIndex].open
             }
             if(reason==ReplayExitReason.TARGET && mfe>=0.30) touch030=true
             val economics=ExecutionEconomicsPolicy.estimate(ExecutionEconomicsInput(
