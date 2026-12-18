@@ -3,13 +3,13 @@ name: SPLED TRADING 3.6.7 Android APK
 on:
   workflow_dispatch:
   push:
-    branches: [main]
+    branches: [main, feat/2.9.24-style-usdm]
     paths:
       - 'SPLED_TRADING_3_6_7_SOURCE.zip'
       - '.github/workflows/build-3.6.7.yml'
 
 permissions:
-  contents: write
+  contents: read
 
 concurrency:
   group: spled-3-6-7-build-${{ github.ref }}
@@ -108,3 +108,11 @@ jobs:
             .work/source/app/build/outputs/apk/debug/app-debug.apk.sha256
           if-no-files-found: error
           retention-days: 30
+
+      - name: Upload source archive for inspection
+        uses: actions/upload-artifact@v4
+        with:
+          name: SPLED-TRADING-3.6.7-SOURCE-INSPECTION
+          path: SPLED_TRADING_3_6_7_SOURCE.zip
+          if-no-files-found: error
+          retention-days: 1
