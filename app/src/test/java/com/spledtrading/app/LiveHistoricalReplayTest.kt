@@ -25,8 +25,6 @@ class LiveHistoricalReplayTest {
         val tickSize: Double,
         val oneMinute: List<OhlcCandle>,
         val fiveMinute: List<OhlcCandle>,
-        val oneIndex: Map<Long, Int>,
-        val fiveIndex: Map<Long, Int>,
         val fifteenMinute: List<OhlcCandle>,
         val hourly: List<OhlcCandle>
     )
@@ -160,8 +158,6 @@ class LiveHistoricalReplayTest {
                 tickSize = tick,
                 oneMinute = one,
                 fiveMinute = five,
-                oneIndex = one.mapIndexed { i, candle -> candle.closeTimeMs to i }.toMap(),
-                fiveIndex = five.mapIndexed { i, candle -> candle.closeTimeMs to i }.toMap(),
                 fifteenMinute = aggregate(one, 15),
                 hourly = aggregate(one, 60)
             )
@@ -260,7 +256,7 @@ class LiveHistoricalReplayTest {
             // First process the currently closed one-minute bar for all open positions.
             val exited = mutableListOf<Position>()
             for (position in open) {
-                val barIndex = position.instrument.oneIndex[time] ?: continue
+                val barIndex = exactIndex(position.instrument.oneMinute, time) ?: continue
                 if (barIndex < position.entryIndex) continue
                 val bar = position.instrument.oneMinute[barIndex]
                 val barsHeld = barIndex - position.entryIndex + 1
@@ -345,7 +341,7 @@ class LiveHistoricalReplayTest {
                 val baseBenchmark = if (candidate.timeframeMinutes == 1) btc.oneMinute else btc.fiveMinute
                 val ethBase = if (candidate.timeframeMinutes == 1) eth.oneMinute else eth.fiveMinute
                 val baseIndex = if (candidate.timeframeMinutes == 1)
-                    pair.oneIndex[time] ?: -1 else pair.fiveIndex[time] ?: -1
+                    exactIndex(pair.oneMinute, time) ?: -1 else exactIndex(pair.fiveMinute, time) ?: -1
                 val btcIndex = indexAtOrBefore(baseBenchmark, time)
                 val ethIndex = indexAtOrBefore(ethBase, time)
                 val fifteenIndex = indexAtOrBefore(pair.fifteenMinute, time)
@@ -376,7 +372,7 @@ class LiveHistoricalReplayTest {
             val verified = mutableListOf<Pair<Candidate, ExecutablePlan>>()
             for (candidate in ranked) {
                 val pair = bySymbol[candidate.symbol] ?: continue
-                val currentIndex = pair.oneIndex[time] ?: continue
+                val currentIndex = exactIndex(pair.oneMinute, time) ?: continue
                 val nextIndex = currentIndex + 1
                 if (nextIndex >= pair.oneMinute.lastIndex) continue
                 val nextBar = pair.oneMinute[nextIndex]
@@ -492,8 +488,8 @@ class LiveHistoricalReplayTest {
         val isFiveMinuteClose = (time + 1L) % 300_000L == 0L
 
         for (pair in instruments) {
-            val oneIndex = pair.oneIndex[time]
-            val fiveIndex = pair.fiveIndex[time]
+            val oneIndex = exactIndex(pair.oneMinute, time)
+            val fiveIndex = exactIndex(pair.fiveMinute, time)
             val fiveBars = if (fiveIndex != null) window(pair.fiveMinute, fiveIndex, 99)
                 else window(pair.fiveMinute, indexAtOrBefore(pair.fiveMinute, time), 99)
 
@@ -635,40 +631,92 @@ class LiveHistoricalReplayTest {
         )
     }
 
+    /** Stream CSV rows so a full 14-day file is never duplicated in memory. */
     private fun readBars(file: File): List<OhlcCandle> {
         if (!file.isFile) return emptyList()
-        return file.readLines().drop(1).mapNotNull { line ->
-            val f = line.split(",")
-            if (f.size < 7) return@mapNotNull null
-            runCatching {
-                OhlcCandle(
-                    open = f[1].toDouble(),
-                    high = f[2].toDouble(),
-                    low = f[3].toDouble(),
-                    close = f[4].toDouble(),
-                    volume = f[5].toDouble(),
-                    takerBuyVolume = f[6].toDouble(),
-                    closeTimeMs = f[0].toLong()
-                )
-            }.getOrNull()
-        }.sortedBy { it.closeTimeMs }
+        val result = ArrayList<OhlcCandle>()
+        file.bufferedReader().use { reader ->
+            reader.readLine() // header
+            while (true) {
+                val line = reader.readLine() ?: break
+                val c1 = line.indexOf(',')
+                if (c1 <= 0) continue
+                val c2 = line.indexOf(',', c1 + 1)
+                val c3 = line.indexOf(',', c2 + 1)
+                val c4 = line.indexOf(',', c3 + 1)
+                val c5 = line.indexOf(',', c4 + 1)
+                val c6 = line.indexOf(',', c5 + 1)
+                if (c2 < 0 || c3 < 0 || c4 < 0 || c5 < 0 || c6 < 0) continue
+                runCatching {
+                    OhlcCandle(
+                        open = line.substring(c1 + 1, c2).toDouble(),
+                        high = line.substring(c2 + 1, c3).toDouble(),
+                        low = line.substring(c3 + 1, c4).toDouble(),
+                        close = line.substring(c4 + 1, c5).toDouble(),
+                        volume = line.substring(c5 + 1, c6).toDouble(),
+                        takerBuyVolume = line.substring(c6 + 1).toDouble(),
+                        closeTimeMs = line.substring(0, c1).toLong()
+                    )
+                }.onSuccess(result::add)
+            }
+        }
+        return result
     }
 
+    /** Aggregate OHLCV in one pass; avoids the high-allocation groupBy/list-of-lists path. */
     private fun aggregate(input: List<OhlcCandle>, minutes: Int): List<OhlcCandle> {
         val bucketMs = minutes * 60_000L
-        return input.groupBy { (it.closeTimeMs + 1L) / bucketMs }
-            .values.mapNotNull { group ->
-                val sorted = group.sortedBy { it.closeTimeMs }
-                if (sorted.isEmpty()) null else OhlcCandle(
-                    open = sorted.first().open,
-                    high = sorted.maxOf { it.high },
-                    low = sorted.minOf { it.low },
-                    close = sorted.last().close,
-                    volume = sorted.sumOf { it.volume },
-                    takerBuyVolume = sorted.mapNotNull { it.takerBuyVolume }.sum(),
-                    closeTimeMs = sorted.last().closeTimeMs
-                )
-            }.sortedBy { it.closeTimeMs }
+        val output = ArrayList<OhlcCandle>(input.size / minutes + 2)
+        var activeBucket = Long.MIN_VALUE
+        var open = 0.0
+        var high = Double.NEGATIVE_INFINITY
+        var low = Double.POSITIVE_INFINITY
+        var close = 0.0
+        var volume = 0.0
+        var takerBuyVolume = 0.0
+        var hasTakerBuyVolume = false
+        var closeTimeMs = 0L
+
+        fun flushBucket() {
+            if (activeBucket == Long.MIN_VALUE) return
+            output += OhlcCandle(
+                open = open,
+                high = high,
+                low = low,
+                close = close,
+                volume = volume,
+                takerBuyVolume = takerBuyVolume.takeIf { hasTakerBuyVolume },
+                closeTimeMs = closeTimeMs
+            )
+        }
+
+        for (bar in input) {
+            val bucket = (bar.closeTimeMs + 1L) / bucketMs
+            if (bucket != activeBucket) {
+                flushBucket()
+                activeBucket = bucket
+                open = bar.open
+                high = bar.high
+                low = bar.low
+                close = bar.close
+                volume = bar.volume
+                takerBuyVolume = bar.takerBuyVolume ?: 0.0
+                hasTakerBuyVolume = bar.takerBuyVolume != null
+                closeTimeMs = bar.closeTimeMs
+            } else {
+                high = max(high, bar.high)
+                low = min(low, bar.low)
+                close = bar.close
+                volume += bar.volume
+                bar.takerBuyVolume?.let {
+                    takerBuyVolume += it
+                    hasTakerBuyVolume = true
+                }
+                closeTimeMs = bar.closeTimeMs
+            }
+        }
+        flushBucket()
+        return output
     }
 
     private fun isContiguous(bars: List<OhlcCandle>, intervalMs: Long): Boolean =
@@ -678,6 +726,12 @@ class LiveHistoricalReplayTest {
     private fun window(bars: List<OhlcCandle>, endIndex: Int, count: Int): List<OhlcCandle> {
         if (endIndex < 0 || endIndex >= bars.size) return emptyList()
         return bars.subList(max(0, endIndex - count + 1), endIndex + 1)
+    }
+
+    /** Return the exact candle index at this UTC close time without per-symbol HashMaps. */
+    private fun exactIndex(bars: List<OhlcCandle>, time: Long): Int? {
+        val index = indexAtOrBefore(bars, time)
+        return index.takeIf { it >= 0 && bars[it].closeTimeMs == time }
     }
 
     private fun indexAtOrBefore(bars: List<OhlcCandle>, time: Long): Int {
