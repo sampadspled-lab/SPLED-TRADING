@@ -428,7 +428,7 @@ class LiveHistoricalReplayTest {
                     continue
                 }
                 val pair = bySymbol[candidate.symbol] ?: continue
-                val currentIndex = pair.oneIndex[time] ?: continue
+                val currentIndex = exactIndex(pair.oneMinute, time) ?: continue
                 val entryIndex = currentIndex + 1
                 if (entryIndex >= pair.oneMinute.lastIndex) continue
                 val nextBar = pair.oneMinute[entryIndex]
