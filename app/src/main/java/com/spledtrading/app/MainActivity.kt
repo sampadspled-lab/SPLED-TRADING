@@ -46,6 +46,7 @@ import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
@@ -2216,33 +2217,67 @@ private fun SpledApp(engine: PaperEngine) {
             }
         ) { padding ->
             Column(Modifier.fillMaxSize().padding(padding)) {
-                // Compact, framed brand lockup: image itself is deliberately smaller than its frame.
+                // Compact brand header. Bound the status column so it cannot squeeze the
+                // title to a few pixels and wrap every character vertically on narrow phones.
                 Row(
-                    Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 10.dp),
+                    Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 9.dp),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     Box(
-                        Modifier.size(54.dp).clip(RoundedCornerShape(15.dp))
+                        Modifier.size(48.dp).clip(RoundedCornerShape(14.dp))
                             .background(Color(0xFF111D31))
-                            .border(1.dp, Gold.copy(alpha = .75f), RoundedCornerShape(15.dp)),
+                            .border(1.dp, Gold.copy(alpha = .75f), RoundedCornerShape(14.dp)),
                         contentAlignment = Alignment.Center
                     ) {
                         Image(
                             painter = painterResource(id = R.drawable.spled_brand_mark),
                             contentDescription = "SPLED TRADING logo",
-                            modifier = Modifier.size(35.dp).clip(RoundedCornerShape(9.dp)),
+                            modifier = Modifier.size(31.dp).clip(RoundedCornerShape(8.dp)),
                             contentScale = ContentScale.Fit
                         )
                     }
-                    Spacer(Modifier.width(11.dp))
-                    Column(Modifier.weight(1f)) {
-                        Text("SPLED TRADING", fontSize = 19.sp, fontWeight = FontWeight.Black, color = Color.White)
-                        Text("USDⓈ-M FUTURES INTELLIGENCE · by Sampad · v2.9.20", fontSize = 9.sp, color = Gold)
+                    Spacer(Modifier.width(10.dp))
+                    Column(Modifier.weight(1f).widthIn(min = 0.dp)) {
+                        Text(
+                            "SPLED TRADING",
+                            fontSize = 18.sp,
+                            fontWeight = FontWeight.Black,
+                            color = Color.White,
+                            maxLines = 1,
+                            softWrap = false,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                        Text(
+                            "USDⓈ-M FUTURES · v2.9.21",
+                            fontSize = 9.sp,
+                            color = Gold,
+                            maxLines = 1,
+                            softWrap = false,
+                            overflow = TextOverflow.Ellipsis
+                        )
                     }
-                    Column(horizontalAlignment = Alignment.End) {
-                        Text(if (running && feedLive) "● PAPER LIVE" else if (running) "● FEED WAIT" else "● PAUSED", color = if (running && feedLive) Green else Muted, fontSize = 10.sp, fontWeight = FontWeight.Bold)
-                        Text(apiStatus, color = Muted, fontSize = 8.sp, maxLines = 1)
-                        Text(orderFlowState, color = Muted, fontSize = 7.sp, maxLines = 1)
+                    Spacer(Modifier.width(8.dp))
+                    Column(
+                        Modifier.widthIn(max = 116.dp),
+                        horizontalAlignment = Alignment.End
+                    ) {
+                        Text(
+                            if (running && feedLive) "● PAPER AUTO" else if (running) "● PAPER WAIT" else if (feedLive) "● FEED LIVE" else "● PAUSED",
+                            color = if (running && feedLive) Green else Muted,
+                            fontSize = 9.sp,
+                            fontWeight = FontWeight.Bold,
+                            maxLines = 1,
+                            softWrap = false,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                        Text(
+                            if (feedLive) "Market feed live" else "Feed idle",
+                            color = Muted,
+                            fontSize = 8.sp,
+                            maxLines = 1,
+                            softWrap = false,
+                            overflow = TextOverflow.Ellipsis
+                        )
                     }
                 }
                 HorizontalDivider(color = Panel2)
@@ -2258,7 +2293,7 @@ private fun SpledApp(engine: PaperEngine) {
                     ) {
                         when (page) {
                             0 -> {
-                                item { PageHeading("Overview", "Your trading command centre") }
+                                item { PageHeading("Trading signals", "Verified entry · target · stop-loss") }
                                 item {
                                     Card(colors = CardDefaults.cardColors(containerColor = Panel2), shape = RoundedCornerShape(18.dp)) {
                                         Column(Modifier.padding(14.dp)) {
@@ -2274,19 +2309,10 @@ private fun SpledApp(engine: PaperEngine) {
                                 item {
                                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                                         Button(onClick = { scope.launch { doScan() } }, enabled = !scanning, modifier = Modifier.weight(1f)) { Text(if (scanning) "Scanning…" else "Scan market") }
-                                        Button(onClick = { if (mode == "VIRTUAL") { running = true; status = "Virtual background service starting"; val i = Intent(context, TradingForegroundService::class.java).setAction(TradingForegroundService.ACTION_START); if (Build.VERSION.SDK_INT >= 26) context.startForegroundService(i) else context.startService(i) } else status = "Real mode is read-only" }, enabled = mode == "VIRTUAL", modifier = Modifier.weight(1f)) { Text("Start Auto") }
+                                        Button(onClick = { if (mode == "VIRTUAL") { running = true; status = "Paper auto-scanner starting"; val i = Intent(context, TradingForegroundService::class.java).setAction(TradingForegroundService.ACTION_START); if (Build.VERSION.SDK_INT >= 26) context.startForegroundService(i) else context.startService(i) } else status = "Real mode is read-only" }, enabled = mode == "VIRTUAL", modifier = Modifier.weight(1f)) { Text("Start Paper") }
                                         OutlinedButton(onClick = { running = false; context.startService(Intent(context, TradingForegroundService::class.java).setAction(TradingForegroundService.ACTION_STOP)); status = "Auto paper paused" }) { Text("Pause") }
                                     }
                                 }
-                                item { Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                    MetricCard("Virtual capital", if (mode == "VIRTUAL") "$350,000" else "Read only", Modifier.weight(1f))
-                                    MetricCard("Simulated equity", if (mode == "VIRTUAL") usd(START_CAPITAL + engine.realised() + engine.unrealised()) else "—", Modifier.weight(1f))
-                                } }
-                                item { Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                    MetricCard("Today's P&L", if (mode == "VIRTUAL") usd(engine.dailyPnl()) else "—", Modifier.weight(1f), if (mode == "VIRTUAL") engine.dailyPnl() >= 0 else null)
-                                    MetricCard("Open positions", "${engine.positions.size} / 5", Modifier.weight(1f))
-                                } }
-                                item { ChartPanel(selectedSymbol, interval, candles, chartError, livePrices[selectedSymbol], futuresPremiums[selectedSymbol], tickerState, { interval = it }, { selectedSymbol = it }) }
                                 item { SignalPanel(signals) }
                                 item {
                                     if (scanning) {
@@ -2304,25 +2330,6 @@ private fun SpledApp(engine: PaperEngine) {
                                         }
                                     }
                                     Text("$status · Live price tick $updated", color = Muted, fontSize = 10.sp)
-                                }
-                                item {
-                                    PremiumCard("SCAN DIAGNOSTICS", "See whether signals were absent or failed live execution checks") {
-                                        val funnel = scanFunnel
-                                        if (funnel == null) {
-                                            Text("Run a market scan to populate the candidate funnel and rejection reasons.", color = Muted, fontSize = 10.sp)
-                                        } else {
-                                            Text("Eligible ${funnel.eligibleContracts} · 5m analysed ${funnel.fiveMinuteBarsAnalysed} · 1m analysed ${funnel.oneMinuteBarsAnalysed}", color = Muted, fontSize = 10.sp)
-                                            Text("5m plans ${funnel.fiveMinutePlans} · 1m plans ${funnel.oneMinutePlans} · unique setups ${funnel.uniqueSetups}", color = Muted, fontSize = 10.sp)
-                                            Text("Live executable ${funnel.liveExecutableSetups} · published ${funnel.publishedSignals}", color = if (funnel.publishedSignals > 0) Green else Gold, fontSize = 10.sp, fontWeight = FontWeight.Bold)
-                                            if (signals.isEmpty()) Text("No signal is fabricated by relaxing structure, fee, spread or wrong-way checks.", color = Color(0xFFFFD58A), fontSize = 9.sp)
-                                            rejectionReasons.toList().sortedByDescending { it.second }.take(4).forEach { (reason, count) ->
-                                                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                                                    Text(reason, color = Muted, fontSize = 9.sp, modifier = Modifier.weight(1f))
-                                                    Text(count.toString(), color = Color.White, fontSize = 9.sp)
-                                                }
-                                            }
-                                        }
-                                    }
                                 }
                             }
                             1 -> {
@@ -2590,69 +2597,77 @@ private fun ChartPanel(symbol: String, interval: String, candles: List<OhlcCandl
 
 @Composable
 private fun SignalPanel(signals: List<Signal>) {
-    PremiumCard("LIVE SIGNALS", "Fixed executable entry · +0.40% net floor · stretch target · structural stop") {
+    PremiumCard("TRADE SETUP", "Verified direction · executable entry · target · stop-loss") {
         if (signals.isEmpty()) {
-            Text("No setup has passed the technical and live-price checks yet.", color = Muted, fontSize = 11.sp)
+            Text(
+                "No verified setup right now. Tap Scan market to check again.",
+                color = Muted,
+                fontSize = 11.sp
+            )
         }
-        signals.take(20).forEach { signal ->
-            val floorPrice = NetProfitPolicy.effectiveSlippageRate(signal.spreadPct)?.let { slip ->
-                NetProfitPolicy.marketPriceForNetTarget(
-                    signal.side, signal.entry, NetProfitPolicy.MIN_NET_PROFIT_PCT,
-                    NetProfitPolicy.FEE_PER_SIDE_RATE, slip
-                )
-            }
-            Column(Modifier.fillMaxWidth().padding(vertical = 10.dp), verticalArrangement = Arrangement.spacedBy(7.dp)) {
-                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                    Column(Modifier.weight(1f)) {
-                        Text("${signal.symbol} · ${signal.timeframeMinutes}m trigger", color = Color.White, fontWeight = FontWeight.Bold)
-                        Text(signal.reason, color = Muted, fontSize = 9.sp, maxLines = 4)
+        signals.take(10).forEach { signal ->
+            Column(
+                Modifier.fillMaxWidth().padding(vertical = 9.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                Row(
+                    Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Column(Modifier.weight(1f).widthIn(min = 0.dp)) {
+                        Text(
+                            signal.symbol,
+                            color = Color.White,
+                            fontWeight = FontWeight.Bold,
+                            fontSize = 14.sp,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                        Text(
+                            "${signal.timeframeMinutes}m technical setup",
+                            color = Muted,
+                            fontSize = 9.sp
+                        )
                     }
-                    Column(horizontalAlignment = Alignment.End) {
-                        Text(signal.side, color = if (signal.side == "LONG") Green else Color(0xFFFF9C76), fontWeight = FontWeight.Bold)
-                        Text("RANK ${"%.1f".format(signal.rankingScore)} · TECH SCORE ${signal.score.toInt()}/98", color = Gold, fontSize = 10.sp)
-                        Text("Not a win probability", color = Muted, fontSize = 7.sp)
+                    Text(
+                        if (signal.side == "LONG") "LONG ↑" else "SHORT ↓",
+                        color = if (signal.side == "LONG") Green else Color(0xFFFF9C76),
+                        fontWeight = FontWeight.ExtraBold,
+                        fontSize = 13.sp
+                    )
+                }
+                Row(
+                    Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    Column(Modifier.weight(1f).widthIn(min = 0.dp)) {
+                        Text("ENTRY", color = Gold, fontSize = 9.sp, fontWeight = FontWeight.Bold, maxLines = 1)
+                        Text(price(signal.entry), color = Color.White, fontSize = 13.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, softWrap = false, overflow = TextOverflow.Ellipsis)
+                    }
+                    Column(Modifier.weight(1f).widthIn(min = 0.dp)) {
+                        Text("TARGET", color = Green, fontSize = 9.sp, fontWeight = FontWeight.Bold, maxLines = 1)
+                        Text(price(signal.target), color = Color.White, fontSize = 13.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, softWrap = false, overflow = TextOverflow.Ellipsis)
+                    }
+                    Column(Modifier.weight(1f).widthIn(min = 0.dp)) {
+                        Text("STOP-LOSS", color = Red, fontSize = 9.sp, fontWeight = FontWeight.Bold, maxLines = 1)
+                        Text(price(signal.stop), color = Color.White, fontSize = 13.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, softWrap = false, overflow = TextOverflow.Ellipsis)
                     }
                 }
-                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Column(Modifier.weight(1f)) {
-                        Text("FIXED ENTRY", color = Gold, fontSize = 9.sp, fontWeight = FontWeight.Bold)
-                        Text(price(signal.entry), color = Color.White, fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
-                    }
-                    Column(Modifier.weight(1f)) {
-                        Text("ANALYSIS TARGET · ${"%.2f".format(signal.targetGrossPct)}% GROSS", color = Green, fontSize = 9.sp)
-                        Text(price(signal.target), color = Color.White, fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
-                    }
-                    Column(Modifier.weight(1f)) {
-                        Text("STRUCTURAL STOP", color = Red, fontSize = 9.sp)
-                        Text(price(signal.stop), color = Color.White, fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
-                    }
-                }
-                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                    Text("Estimated net after fees/slippage", color = Muted, fontSize = 9.sp)
-                    Text("${"%.3f".format(signal.targetNetPct)}%", color = Green, fontSize = 10.sp, fontWeight = FontWeight.SemiBold)
-                }
                 Text(
-                    "Profit floor +0.40% net at ${floorPrice?.let { price(it) } ?: "unavailable"} · stretch target +${"%.3f".format(signal.targetNetPct)}% net · paper floor locks after first touch and exits on retrace; max paper hold 15m.",
-                    color = Gold, fontSize = 8.sp
+                    "Expected net target +${"%.3f".format(signal.targetNetPct)}% after estimated fees/slippage.",
+                    color = Green,
+                    fontSize = 9.sp
                 )
                 Text(
-                    "Estimated target time ${"%.1f".format(signal.estimatedMinutesToTarget)} min · ${signal.speedLabel} · expected move ${"%.3f".format(signal.expectedMovePerMinutePct)}%/min",
-                    color = Gold, fontSize = 9.sp
-                )
-                Text(
-                    "Mark ${price(signal.markPrice)} · funding ${"%.4f".format(signal.fundingRate * 100.0)}% · spread ${"%.3f".format(signal.spreadPct)}% · stop distance ${"%.2f".format(signal.stopPct)}%",
-                    color = Muted, fontSize = 8.sp
-                )
-                Text(
-                    "Entry is the verified executable quote. No alternate dip/confirmation entry. Target follows movement capacity and nearby swing structure.",
-                    color = Muted, fontSize = 8.sp
+                    "Direction checked at scan time. Re-scan if price changes before manual entry; market direction can reverse.",
+                    color = Muted,
+                    fontSize = 8.sp
                 )
             }
             HorizontalDivider(color = Panel2)
         }
     }
 }
-
 @Composable
 private fun CandleChart(data: List<OhlcCandle>) {
     if (data.isEmpty()) {
