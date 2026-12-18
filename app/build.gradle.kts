@@ -40,3 +40,10 @@ dependencies {
     testImplementation("junit:junit:4.13.2")
     debugImplementation("androidx.compose.ui:ui-tooling")
 }
+
+
+// The historical replay loads multiple weeks of 1m/5m futures candles in one JVM.
+// Give unit-test workers enough heap for that bounded dataset.
+tasks.withType<org.gradle.api.tasks.testing.Test>().configureEach {
+    maxHeapSize = "1g"
+}
