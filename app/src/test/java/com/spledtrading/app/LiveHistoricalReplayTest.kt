@@ -1,6 +1,7 @@
 package com.spledtrading.app
 
 import org.junit.Assert.assertTrue
+import org.junit.Assume.assumeTrue
 import org.junit.Test
 import java.io.File
 import java.io.PrintWriter
@@ -114,8 +115,13 @@ class LiveHistoricalReplayTest {
 
     @Test
     fun replayActual2919EngineAgainstBinanceUsdMHistory() {
+        val replayRequired = System.getenv("SPLED_REQUIRE_HISTORICAL_REPLAY") == "true"
         val dataDirPath = System.getenv("SPLED_HISTORICAL_DIR").orEmpty()
-        assertTrue("SPLED_HISTORICAL_DIR must be set for the dedicated historical replay", dataDirPath.isNotBlank())
+        if (replayRequired) {
+            assertTrue("SPLED_HISTORICAL_DIR must be set for the dedicated historical replay", dataDirPath.isNotBlank())
+        } else {
+            assumeTrue("Historical replay runs only in the dedicated historical workflow", dataDirPath.isNotBlank())
+        }
         val candidates = listOf(
             File(dataDirPath),
             File("app/src/test/resources/historical-2.9.19"),
@@ -124,10 +130,14 @@ class LiveHistoricalReplayTest {
         val dataDir = candidates.firstOrNull {
             it.isDirectory && File(it, "universe.csv").isFile
         }
-        assertTrue(
-            "Historical replay dataset not found. Checked: ${candidates.joinToString { it.absolutePath }}",
-            dataDir != null
-        )
+        if (replayRequired) {
+            assertTrue(
+                "Historical replay dataset not found. Checked: ${candidates.joinToString { it.absolutePath }}",
+                dataDir != null
+            )
+        } else {
+            assumeTrue("Historical replay dataset unavailable outside the dedicated workflow", dataDir != null)
+        }
         val resolvedDataDir = dataDir!!
 
         val universeFile = File(resolvedDataDir, "universe.csv")
