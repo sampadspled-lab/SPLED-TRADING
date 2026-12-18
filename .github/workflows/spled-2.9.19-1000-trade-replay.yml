@@ -1,14 +1,6 @@
 name: SPLED 2.9.19 — 1,000 trade historical replay
 
 on:
-  push:
-    branches:
-      - upgrade/2.9.19-core-market-intelligence
-    paths:
-      - 'app/src/test/java/com/spledtrading/app/LiveHistoricalReplayTest.kt'
-      - 'tools/download_spled_binance_history.py'
-      - '.github/workflows/spled-2.9.19-1000-trade-replay.yml'
-      - 'app/src/main/java/com/spledtrading/app/**'
   workflow_dispatch:
 
 permissions:
