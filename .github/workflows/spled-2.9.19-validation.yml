@@ -108,8 +108,8 @@ jobs:
       - name: Download real Binance USD-M OHLCV from official public archive
         run: |
           python3 tools/download_spled_binance_history.py \
-            --symbols 150 \
-            --days 30 \
+            --symbols 300 \
+            --days 14 \
             --workers 6 \
             --output app/src/test/resources/historical-2.9.19
 
