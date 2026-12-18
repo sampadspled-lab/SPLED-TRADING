@@ -2028,7 +2028,7 @@ private fun SpledApp(engine: PaperEngine) {
     LaunchedEffect(Unit) {
         while (true) {
             val prefs = context.getSharedPreferences("spled_bg_status", Context.MODE_PRIVATE)
-            engine.reloadFromDisk()
+            // PaperEngine is process-wide; its observable Compose state is already current.
             running = prefs.getBoolean("running", false)
             val tickAt = prefs.getLong("last_tick", 0L)
             feedLive = tickAt > 0L && LiveMarketDataFreshnessPolicy.isFresh(tickAt, System.currentTimeMillis())
@@ -2194,14 +2194,6 @@ private fun SpledApp(engine: PaperEngine) {
 }
 
 @Composable
-private fun PageHeading(title: String, subtitle: String) {
-    Column(Modifier.padding(vertical = 3.dp)) {
-        Text(title, color = Color.White, fontSize = 24.sp, fontWeight = FontWeight.ExtraBold)
-        Text(subtitle, color = Muted, fontSize = 11.sp)
-    }
-}
-
-@Composable
 private fun PremiumCard(title: String, subtitle: String, content: @Composable ColumnScope.() -> Unit) {
     Card(colors = CardDefaults.cardColors(containerColor = Panel), shape = RoundedCornerShape(18.dp), elevation = CardDefaults.cardElevation(defaultElevation = 2.dp)) {
         Column(Modifier.fillMaxWidth().padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -2212,134 +2204,6 @@ private fun PremiumCard(title: String, subtitle: String, content: @Composable Co
     }
 }
 
-@Composable
-private fun ChartPanel(symbol: String, interval: String, candles: List<OhlcCandle>, error: String, livePrice: Double?, futuresPremium: FuturesPremium?, tickerState: String, onInterval: (String) -> Unit, onSymbol: (String) -> Unit) {
-    PremiumCard("USDⓈ-M PERPETUAL CHART", "$symbol · Binance Futures contract OHLC") {
-        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
-            Text(symbol, color = Color.White, fontWeight = FontWeight.Bold, fontSize = 17.sp)
-            Column(horizontalAlignment = Alignment.End) { Text(livePrice?.let { price(it) } ?: candles.lastOrNull()?.let { price(it.close) } ?: "Loading…", color = Green, fontWeight = FontWeight.Bold); Text(if (livePrice != null) "LIVE TICK" else tickerState, color = Muted, fontSize = 8.sp) }
-        }
-        futuresPremium?.let { premium ->
-            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                Text("MARK ${price(premium.markPrice)} · INDEX ${price(premium.indexPrice)}", color = Muted, fontSize = 9.sp)
-                Text("FUNDING ${"%.4f".format(premium.fundingRate * 100)}%", color = if (premium.fundingRate >= 0.0) Color(0xFFFFD58A) else Green, fontSize = 9.sp)
-            }
-            val premiumPct = FuturesContractPolicy.markPremiumPct(premium.markPrice, premium.indexPrice)
-            Text(
-                "Mark/index premium ${premiumPct?.let { "%.3f".format(it) } ?: "n/a"}% · next funding ${java.text.SimpleDateFormat("HH:mm", Locale.US).apply { timeZone = java.util.TimeZone.getTimeZone("UTC") }.format(Date(premium.nextFundingTimeMs))} UTC",
-                color = Muted, fontSize = 8.sp
-            )
-        }
-        Row(horizontalArrangement = Arrangement.spacedBy(2.dp)) { listOf("3m", "5m", "15m", "1h", "4h", "1d").forEach { tf -> TextButton(onClick = { onInterval(tf) }, contentPadding = PaddingValues(horizontal = 5.dp, vertical = 0.dp)) { Text(tf, color = if (interval == tf) Gold else Muted, fontSize = 10.sp) } } }
-        CandleChart(candles)
-        if (error.isNotBlank()) Text(error, color = Red, fontSize = 9.sp)
-        Row(horizontalArrangement = Arrangement.spacedBy(5.dp)) { listOf("BTCUSDT", "ETHUSDT", "BNBUSDT", "SOLUSDT").forEach { sym -> OutlinedButton(onClick = { onSymbol(sym) }, contentPadding = PaddingValues(horizontal = 7.dp, vertical = 0.dp)) { Text(sym.removeSuffix("USDT"), fontSize = 9.sp) } } }
-    }
-}
-
-@Composable
-private fun SignalPanel(
-    signals: List<Signal>,
-    scanStatus: String,
-    primaryRejection: String
-) {
-    PremiumCard("TRADE SETUP", "Verified direction and executable prices") {
-        if (signals.isEmpty()) {
-            Text(
-                if (scanStatus.isBlank()) "No verified trade available. Scan the market to check."
-                else scanStatus,
-                color = Color.White,
-                fontSize = 12.sp
-            )
-            if (primaryRejection.isNotBlank()) {
-                Text("Main rejection: $primaryRejection", color = Muted, fontSize = 9.sp)
-            }
-        }
-        signals.take(10).forEach { signal ->
-            Column(
-                Modifier.fillMaxWidth().padding(vertical = 8.dp),
-                verticalArrangement = Arrangement.spacedBy(8.dp)
-            ) {
-                Row(
-                    Modifier.fillMaxWidth(),
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Text(
-                        signal.symbol,
-                        color = Color.White,
-                        fontWeight = FontWeight.Bold,
-                        fontSize = 15.sp,
-                        modifier = Modifier.weight(1f)
-                    )
-                    Text(
-                        if (signal.side == "LONG") "LONG ↑" else "SHORT ↓",
-                        color = if (signal.side == "LONG") Green else Color(0xFFFF9C76),
-                        fontWeight = FontWeight.ExtraBold,
-                        fontSize = 13.sp
-                    )
-                }
-                Row(
-                    Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(6.dp)
-                ) {
-                    Column(Modifier.weight(1f).widthIn(min = 0.dp)) {
-                        Text("ENTRY", color = Gold, fontSize = 9.sp, fontWeight = FontWeight.Bold)
-                        Text(price(signal.entry), color = Color.White, fontSize = 13.sp, maxLines = 1, softWrap = false)
-                    }
-                    Column(Modifier.weight(1f).widthIn(min = 0.dp)) {
-                        Text("TARGET", color = Green, fontSize = 9.sp, fontWeight = FontWeight.Bold)
-                        Text(price(signal.target), color = Color.White, fontSize = 13.sp, maxLines = 1, softWrap = false)
-                    }
-                    Column(Modifier.weight(1f).widthIn(min = 0.dp)) {
-                        Text("STOP-LOSS", color = Red, fontSize = 9.sp, fontWeight = FontWeight.Bold)
-                        Text(price(signal.stop), color = Color.White, fontSize = 13.sp, maxLines = 1, softWrap = false)
-                    }
-                }
-                Text(
-                    "Expected net target +${"%.3f".format(signal.targetNetPct)}% after estimated costs.",
-                    color = Green,
-                    fontSize = 9.sp
-                )
-            }
-            HorizontalDivider(color = Panel2)
-        }
-    }
-}
-
-@Composable
-private fun CandleChart(data: List<OhlcCandle>) {
-    if (data.isEmpty()) {
-        Box(Modifier.fillMaxWidth().height(190.dp).background(Color(0xFF0D1526), RoundedCornerShape(10.dp)), contentAlignment=Alignment.Center) {
-            Text("Loading Binance candles…", color=Muted, fontSize=11.sp)
-        }
-        return
-    }
-    val minPrice = data.minOf { it.low }
-    val maxPrice = data.maxOf { it.high }
-    val range = (maxPrice-minPrice).coerceAtLeast(maxPrice*0.0001)
-    Canvas(Modifier.fillMaxWidth().height(190.dp).background(Color(0xFF0D1526), RoundedCornerShape(10.dp)).padding(8.dp)) {
-        val h = size.height - 8f
-        val step = size.width / data.size
-        data.forEachIndexed { i, candle ->
-            val x = step * (i + .5f)
-            fun y(v: Double): Float = (h - ((v-minPrice)/range*h)).toFloat()
-            val c = if(candle.close >= candle.open) Green else Red
-            drawLine(c, Offset(x,y(candle.high)), Offset(x,y(candle.low)), strokeWidth=1.5f)
-            drawLine(c, Offset(x,y(candle.open)), Offset(x,y(candle.close)), strokeWidth=max(3f,step*.62f), cap=StrokeCap.Square)
-        }
-    }
-}
-
-@Composable
-private fun MetricCard(label:String,value:String,modifier:Modifier=Modifier,positive:Boolean?=null) {
-    Card(modifier=modifier,colors=CardDefaults.cardColors(containerColor=Panel)) {
-        Column(Modifier.padding(12.dp)) {
-            Text(label,fontSize=10.sp,color=Muted)
-            Text(value,fontSize=18.sp,fontWeight=FontWeight.Bold,
-                color=when(positive){true->Green;false->Red;else->Color.White})
-        }
-    }
-}
 private fun usd(n:Double):String = "$"+DecimalFormat("#,##0.00").format(n)
 private fun price(n:Double):String = DecimalFormat("0.########").format(n)
 private fun markPosition(p:PaperPosition):Double {
