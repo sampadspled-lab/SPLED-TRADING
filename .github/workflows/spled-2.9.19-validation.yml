@@ -1,0 +1,141 @@
+name: SPLED 2.9.19 core market intelligence validation
+
+on:
+  push:
+    branches:
+      - upgrade/2.9.19-core-market-intelligence
+    paths:
+      - 'app/**'
+      - 'build.gradle.kts'
+      - 'settings.gradle.kts'
+      - 'gradle.properties'
+      - '.github/workflows/spled-2.9.19-validation.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: spled-2-9-19-core-intelligence-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  test-and-build:
+    name: Unit tests and debug APK
+    runs-on: ubuntu-latest
+    timeout-minutes: 50
+    steps:
+      - name: Checkout branch commit
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ github.sha }}
+      - name: Set up JDK 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - name: Set up Android SDK
+        uses: android-actions/setup-android@v3
+        with:
+          packages: 'platform-tools platforms;android-35 build-tools;35.0.0'
+      - name: Set up Gradle 8.9
+        uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.9'
+      - name: Run unit tests
+        run: gradle --no-daemon --stacktrace :app:testDebugUnitTest
+      - name: Assemble debug APK
+        run: gradle --no-daemon --stacktrace :app:assembleDebug
+      - name: Verify APK and calculate checksum
+        shell: bash
+        run: |
+          set -euo pipefail
+          APK='app/build/outputs/apk/debug/app-debug.apk'
+          test -s "$APK"
+          file "$APK"
+          sha256sum "$APK" | tee apk-sha256.txt
+          ls -lh "$APK"
+      - name: Upload debug APK
+        uses: actions/upload-artifact@v4
+        with:
+          name: SPLED-TRADING-2.9.19-CORE-MARKET-INTELLIGENCE-DEBUG-APK
+          path: app/build/outputs/apk/debug/app-debug.apk
+          if-no-files-found: error
+          retention-days: 14
+      - name: Upload test report and checksum
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: SPLED-2.9.19-VALIDATION-REPORTS
+          path: |
+            apk-sha256.txt
+            app/build/reports/tests/**
+            app/build/test-results/**
+          if-no-files-found: warn
+          retention-days: 14
+
+  historical-replay:
+    name: Binance USD-M history and 1,000 trade replay
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    steps:
+      - name: Checkout exact 2.9.19 branch commit
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ github.sha }}
+
+      - name: Set up JDK 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - name: Set up Android SDK
+        uses: android-actions/setup-android@v3
+        with:
+          packages: 'platform-tools platforms;android-35 build-tools;35.0.0'
+
+      - name: Set up Python 3.12
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+
+      - name: Set up Gradle 8.9
+        uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.9'
+
+      - name: Download real Binance USD-M OHLCV from official public archive
+        run: |
+          python3 tools/download_spled_binance_history.py \
+            --symbols 150 \
+            --days 14 \
+            --workers 6 \
+            --output app/src/test/resources/historical-2.9.19
+
+      - name: Run actual 2.9.19 signal engine over historical data
+        env:
+          SPLED_HISTORICAL_DIR: ${{ github.workspace }}/app/src/test/resources/historical-2.9.19
+          SPLED_REQUIRE_HISTORICAL_REPLAY: 'true'
+        run: |
+          gradle --no-daemon --stacktrace \
+            :app:testDebugUnitTest \
+            --tests com.spledtrading.app.LiveHistoricalReplayTest
+
+      - name: Upload 1,000 trade ledger and reports
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: SPLED-2.9.19-1000-TRADE-HISTORICAL-REPLAY
+          path: |
+            app/src/test/resources/historical-2.9.19/metadata.json
+            app/src/test/resources/historical-2.9.19/universe.csv
+            app/build/reports/spled-2.9.19-1000-trade/**
+            app/build/reports/tests/testDebugUnitTest/**
+            app/build/test-results/testDebugUnitTest/**
+          if-no-files-found: warn
+          retention-days: 14
+
+# Historical source notes: this job uses Binance's official data.binance.vision USD-M
+# daily kline archive so the replay is not blocked by live fapi endpoint geo restrictions.
+# Downloader detects the latest published daily archive date to tolerate upload lag.
