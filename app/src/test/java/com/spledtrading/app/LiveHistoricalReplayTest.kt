@@ -691,7 +691,8 @@ class LiveHistoricalReplayTest {
         }
 
         for (bar in input) {
-            val bucket = (bar.closeTimeMs + 1L) / bucketMs
+            // Binance 1m close time is open time + 59,999ms; group on the UTC open-time boundary.
+            val bucket = (bar.closeTimeMs - 59_999L) / bucketMs
             if (bucket != activeBucket) {
                 flushBucket()
                 activeBucket = bucket
