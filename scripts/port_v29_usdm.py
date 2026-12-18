@@ -86,7 +86,7 @@ required = [
 missing = [x for x in required if x not in s]
 if missing:
     raise SystemExit("Original V2.9 technical foundation changed unexpectedly: " + ", ".join(missing))
-if "/api/v3/" in s or "api.binance.com" in s or "stream.binance.com" in s:
+if "/api/v3/" in s or "https://api.binance.com" in s or "wss://stream.binance.com" in s:
     raise SystemExit("Spot endpoint/host remnants remain in MainActivity.kt")
 main.write_text(s)
 print("PASS: V2.9 technical logic preserved; Spot market transport replaced with USD-M Futures.")
