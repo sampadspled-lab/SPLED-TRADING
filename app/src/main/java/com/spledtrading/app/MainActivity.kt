@@ -2204,6 +2204,75 @@ private fun PremiumCard(title: String, subtitle: String, content: @Composable Co
     }
 }
 
+@Composable
+private fun SignalPanel(
+    signals: List<Signal>,
+    scanStatus: String,
+    primaryRejection: String
+) {
+    PremiumCard("TRADE SETUP", "Verified direction and executable prices") {
+        if (signals.isEmpty()) {
+            Text(
+                if (scanStatus.isBlank()) "No verified trade available. Scan the market to check."
+                else scanStatus,
+                color = Color.White,
+                fontSize = 12.sp
+            )
+            if (primaryRejection.isNotBlank()) {
+                Text("Main rejection: $primaryRejection", color = Muted, fontSize = 9.sp)
+            }
+        }
+        signals.take(10).forEach { signal ->
+            Column(
+                Modifier.fillMaxWidth().padding(vertical = 8.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                Row(
+                    Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text(
+                        signal.symbol,
+                        color = Color.White,
+                        fontWeight = FontWeight.Bold,
+                        fontSize = 15.sp,
+                        modifier = Modifier.weight(1f)
+                    )
+                    Text(
+                        if (signal.side == "LONG") "LONG ↑" else "SHORT ↓",
+                        color = if (signal.side == "LONG") Green else Color(0xFFFF9C76),
+                        fontWeight = FontWeight.ExtraBold,
+                        fontSize = 13.sp
+                    )
+                }
+                Row(
+                    Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    Column(Modifier.weight(1f).widthIn(min = 0.dp)) {
+                        Text("ENTRY", color = Gold, fontSize = 9.sp, fontWeight = FontWeight.Bold)
+                        Text(price(signal.entry), color = Color.White, fontSize = 13.sp, maxLines = 1, softWrap = false)
+                    }
+                    Column(Modifier.weight(1f).widthIn(min = 0.dp)) {
+                        Text("TARGET", color = Green, fontSize = 9.sp, fontWeight = FontWeight.Bold)
+                        Text(price(signal.target), color = Color.White, fontSize = 13.sp, maxLines = 1, softWrap = false)
+                    }
+                    Column(Modifier.weight(1f).widthIn(min = 0.dp)) {
+                        Text("STOP-LOSS", color = Red, fontSize = 9.sp, fontWeight = FontWeight.Bold)
+                        Text(price(signal.stop), color = Color.White, fontSize = 13.sp, maxLines = 1, softWrap = false)
+                    }
+                }
+                Text(
+                    "Expected net target +${"%.3f".format(signal.targetNetPct)}% after estimated costs.",
+                    color = Green,
+                    fontSize = 9.sp
+                )
+            }
+            HorizontalDivider(color = Panel2)
+        }
+    }
+}
+
 private fun usd(n:Double):String = "$"+DecimalFormat("#,##0.00").format(n)
 private fun price(n:Double):String = DecimalFormat("0.########").format(n)
 private fun markPosition(p:PaperPosition):Double {
