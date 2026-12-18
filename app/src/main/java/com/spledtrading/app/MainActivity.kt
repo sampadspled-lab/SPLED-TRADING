@@ -182,6 +182,7 @@ private object BinancePublic {
         IllegalStateException("Binance rate limited the scanner (HTTP $code). Back off before retrying. $body")
 
     private val scanMutex = Mutex()
+    class ScanAlreadyRunningException : IllegalStateException("A market scan is already running in the background. Check the current scan progress on the Markets tab.")
     // 2.9.3 audit: inspect the complete ranked universe while keeping Binance request pressure bounded.
     private const val MAX_DEEP_ANALYSIS_SYMBOLS = 500
     private const val MAX_CONCURRENT_SYMBOL_ANALYSIS = 12
@@ -730,7 +731,8 @@ private object BinancePublic {
         onUniverseReady: (Map<String, Double>) -> Unit = {},
         onProgress: (completed: Int, total: Int) -> Unit = { _, _ -> }
     ): ScanResult = withContext(Dispatchers.IO) {
-        scanMutex.withLock {
+        if (!scanMutex.tryLock()) throw ScanAlreadyRunningException()
+        try {
         val clockRequestStartedAt = System.currentTimeMillis()
         val clockPayload = JSONObject(get("/fapi/v1/time"))
         val clockResponseReceivedAt = System.currentTimeMillis()
@@ -1256,6 +1258,8 @@ private object BinancePublic {
             publishedSignals = topVerified.size
         )
         ScanResult(topVerified, prices, allowed.size, analysedCount, rejectionReasons, trackedPremiums, funnel)
+        } finally {
+            scanMutex.unlock()
         }
     }
 
@@ -2011,12 +2015,33 @@ private fun SpledApp(engine: PaperEngine) {
     suspend fun doScan() {
         if (scanning) return
         scanning = true
-        status = "Fetching Binance USDⓈ-M Futures market data…"
+        scanProgress = 0
+        scanTotal = 0
+        signals = emptyList()
+        rejectionReasons = emptyMap()
+        scanFunnel = null
+        status = "Connecting to Binance USDⓈ-M and loading the contract universe…"
         try {
-            val result = BinancePublic.scan(context = context, onProgress = { completed, total ->
-                context.getSharedPreferences("spled_bg_status", Context.MODE_PRIVATE).edit()
-                    .putInt("scan_progress", completed).putInt("scan_total", total).apply()
-            })
+            val result = BinancePublic.scan(
+                context = context,
+                onUniverseReady = { universe ->
+                    scope.launch {
+                        discovered = universe.size
+                        trackedSymbols = universe.keys.toList()
+                        status = "Universe ready · ${universe.size} contracts · analysing 5m and 1m candles…"
+                    }
+                },
+                onProgress = { completed, total ->
+                    context.getSharedPreferences("spled_bg_status", Context.MODE_PRIVATE).edit()
+                        .putInt("scan_progress", completed).putInt("scan_total", total).apply()
+                    if (completed % 10 == 0 || completed == total) {
+                        scope.launch {
+                            scanProgress = maxOf(scanProgress, completed)
+                            scanTotal = total
+                        }
+                    }
+                }
+            )
             signals = result.signals
             futuresPremiums = result.futuresPremiums
             discovered = result.discovered
@@ -2044,9 +2069,16 @@ private fun SpledApp(engine: PaperEngine) {
             lastRestSuccessAtMs = System.currentTimeMillis()
             apiStatus = "Connected · USDⓈ-M perpetual public data"
             updated = SimpleDateFormat("HH:mm:ss",Locale.getDefault()).format(Date())
-            status = "${signals.size} qualifying signals · ${if (running) "Auto paper active" else "Paused"}"
+            scanProgress = scanTotal
+            status = if (signals.isEmpty()) {
+                "Scan complete · no executable setup passed · ${result.funnel.uniqueSetups} technical candidates · ${result.funnel.liveExecutableSetups} executable checks"
+            } else {
+                "${signals.size} verified signals · ${if (running) "Auto paper active" else "Paused"}"
+            }
+        } catch (e: kotlinx.coroutines.CancellationException) {
+            throw e
         } catch (e: Exception) {
-            apiStatus = "Connection error"
+            apiStatus = if (e is BinancePublic.ScanAlreadyRunningException) "Scanner busy" else "Connection error"
             status = e.message?.take(160) ?: "Market data request failed"
         } finally { scanning = false }
     }
@@ -2056,7 +2088,9 @@ private fun SpledApp(engine: PaperEngine) {
     // Reflect state written by the foreground service while this screen is open.
     LaunchedEffect(Unit) {
         while (true) {
-            engine.reloadFromDisk()
+            // PaperEngine is a process-wide singleton shared with TradingForegroundService.
+            // Its Compose state is already observable here; avoid reparsing wallet/history JSON
+            // from SharedPreferences on the main thread every second.
             val bgPrefs = context.getSharedPreferences("spled_bg_status", Context.MODE_PRIVATE)
             running = bgPrefs.getBoolean("running", false)
             scanProgress = bgPrefs.getInt("scan_progress", scanProgress)
@@ -2067,7 +2101,7 @@ private fun SpledApp(engine: PaperEngine) {
             val savedFunnel = runCatching {
                 JSONObject(bgPrefs.getString("scan_funnel", "{}") ?: "{}")
             }.getOrNull()
-            if (savedFunnel != null && savedFunnel.length() > 0) {
+            if (!scanning && savedFunnel != null && savedFunnel.length() > 0) {
                 scanFunnel = ScanFunnel(
                     eligibleContracts = savedFunnel.optInt("eligible"),
                     fiveMinuteBarsAnalysed = savedFunnel.optInt("fiveMinuteBars"),
@@ -2082,7 +2116,7 @@ private fun SpledApp(engine: PaperEngine) {
             val savedRejections = runCatching {
                 JSONObject(bgPrefs.getString("scan_rejections", "{}") ?: "{}")
             }.getOrNull()
-            if (savedRejections != null && savedRejections.length() > 0) {
+            if (!scanning && savedRejections != null && savedRejections.length() > 0) {
                 rejectionReasons = buildMap {
                     savedRejections.keys().forEach { key -> put(key, savedRejections.optInt(key)) }
                 }
@@ -2203,7 +2237,7 @@ private fun SpledApp(engine: PaperEngine) {
                     Spacer(Modifier.width(11.dp))
                     Column(Modifier.weight(1f)) {
                         Text("SPLED TRADING", fontSize = 19.sp, fontWeight = FontWeight.Black, color = Color.White)
-                        Text("USDⓈ-M FUTURES INTELLIGENCE · by Sampad · v2.9.18", fontSize = 9.sp, color = Gold)
+                        Text("USDⓈ-M FUTURES INTELLIGENCE · by Sampad · v2.9.20", fontSize = 9.sp, color = Gold)
                     }
                     Column(horizontalAlignment = Alignment.End) {
                         Text(if (running && feedLive) "● PAPER LIVE" else if (running) "● FEED WAIT" else "● PAUSED", color = if (running && feedLive) Green else Muted, fontSize = 10.sp, fontWeight = FontWeight.Bold)
@@ -2254,7 +2288,42 @@ private fun SpledApp(engine: PaperEngine) {
                                 } }
                                 item { ChartPanel(selectedSymbol, interval, candles, chartError, livePrices[selectedSymbol], futuresPremiums[selectedSymbol], tickerState, { interval = it }, { selectedSymbol = it }) }
                                 item { SignalPanel(signals) }
-                                item { Text("$status · Deep scan ${if (scanTotal > 0) "$scanProgress/$scanTotal contracts" else "not started"} · Live price tick $updated", color = Muted, fontSize = 10.sp) }
+                                item {
+                                    if (scanning) {
+                                        Column(verticalArrangement = Arrangement.spacedBy(5.dp)) {
+                                            if (scanTotal > 0) {
+                                                LinearProgressIndicator(
+                                                    progress = (scanProgress.toFloat() / scanTotal).coerceIn(0f, 1f),
+                                                    modifier = Modifier.fillMaxWidth()
+                                                )
+                                                Text("Deep scan $scanProgress / $scanTotal contracts", color = Gold, fontSize = 10.sp)
+                                            } else {
+                                                LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
+                                                Text("Connecting and loading market universe…", color = Gold, fontSize = 10.sp)
+                                            }
+                                        }
+                                    }
+                                    Text("$status · Live price tick $updated", color = Muted, fontSize = 10.sp)
+                                }
+                                item {
+                                    PremiumCard("SCAN DIAGNOSTICS", "See whether signals were absent or failed live execution checks") {
+                                        val funnel = scanFunnel
+                                        if (funnel == null) {
+                                            Text("Run a market scan to populate the candidate funnel and rejection reasons.", color = Muted, fontSize = 10.sp)
+                                        } else {
+                                            Text("Eligible ${funnel.eligibleContracts} · 5m analysed ${funnel.fiveMinuteBarsAnalysed} · 1m analysed ${funnel.oneMinuteBarsAnalysed}", color = Muted, fontSize = 10.sp)
+                                            Text("5m plans ${funnel.fiveMinutePlans} · 1m plans ${funnel.oneMinutePlans} · unique setups ${funnel.uniqueSetups}", color = Muted, fontSize = 10.sp)
+                                            Text("Live executable ${funnel.liveExecutableSetups} · published ${funnel.publishedSignals}", color = if (funnel.publishedSignals > 0) Green else Gold, fontSize = 10.sp, fontWeight = FontWeight.Bold)
+                                            if (signals.isEmpty()) Text("No signal is fabricated by relaxing structure, fee, spread or wrong-way checks.", color = Color(0xFFFFD58A), fontSize = 9.sp)
+                                            rejectionReasons.toList().sortedByDescending { it.second }.take(4).forEach { (reason, count) ->
+                                                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                                                    Text(reason, color = Muted, fontSize = 9.sp, modifier = Modifier.weight(1f))
+                                                    Text(count.toString(), color = Color.White, fontSize = 9.sp)
+                                                }
+                                            }
+                                        }
+                                    }
+                                }
                             }
                             1 -> {
                                 item { PageHeading("Markets", "Live prices, charts and opportunities") }
@@ -2263,7 +2332,18 @@ private fun SpledApp(engine: PaperEngine) {
                                     PremiumCard("MARKET SCANNER", "Universe $discovered · Deep analysis ${if (scanning || (scanTotal > 0 && scanProgress < scanTotal)) "$scanProgress/$scanTotal" else "$analysed"} · Ticker monitor ${trackedSymbols.size}") {
                                         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) { Text("API status", color = Muted); Text(apiStatus, color = Green, fontSize = 11.sp) }
                                         Button(onClick = { scope.launch { doScan() } }, enabled = !scanning, modifier = Modifier.fillMaxWidth()) { Text(if (scanning) "Deep scanning…" else "Run full market scan") }
-                                        if (scanning && scanTotal > 0) Text("Deep scanning contracts: $scanProgress / $scanTotal", color = Gold, fontSize = 10.sp)
+                                        if (scanning) {
+                                            if (scanTotal > 0) {
+                                                LinearProgressIndicator(
+                                                    progress = (scanProgress.toFloat() / scanTotal).coerceIn(0f, 1f),
+                                                    modifier = Modifier.fillMaxWidth()
+                                                )
+                                                Text("Deep scanning contracts: $scanProgress / $scanTotal", color = Gold, fontSize = 10.sp)
+                                            } else {
+                                                LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
+                                                Text("Connecting to Binance and loading universe…", color = Gold, fontSize = 10.sp)
+                                            }
+                                        }
                                     }
                                 }
                                 item { SignalPanel(signals) }
