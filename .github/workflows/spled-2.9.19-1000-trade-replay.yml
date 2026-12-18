@@ -54,13 +54,14 @@ jobs:
         run: |
           python3 tools/download_spled_binance_history.py \
             --symbols 150 \
-            --days 7 \
+            --days 14 \
             --workers 6 \
             --output app/src/test/resources/historical-2.9.19
 
       - name: Run actual 2.9.19 signal engine over historical data
         env:
           SPLED_HISTORICAL_DIR: ${{ github.workspace }}/app/src/test/resources/historical-2.9.19
+          SPLED_REQUIRE_HISTORICAL_REPLAY: 'true'
         run: |
           gradle --no-daemon --stacktrace \
             :app:testDebugUnitTest \
@@ -74,7 +75,7 @@ jobs:
           path: |
             app/src/test/resources/historical-2.9.19/metadata.json
             app/src/test/resources/historical-2.9.19/universe.csv
-            build/reports/spled-2.9.19-1000-trade/**
+            app/build/reports/spled-2.9.19-1000-trade/**
             app/build/reports/tests/testDebugUnitTest/**
             app/build/test-results/testDebugUnitTest/**
           if-no-files-found: warn
