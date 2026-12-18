@@ -132,6 +132,27 @@ def latest_daily_turnover(symbol: str, latest_day: date) -> tuple[str, float] | 
     return symbol, turnover
 
 
+def latest_available_daily_archive_day(reference_day: date) -> date:
+    """Find the newest published BTCUSDT daily archive, tolerating publication lag."""
+    for days_back in range(1, 8):
+        candidate = reference_day - timedelta(days=days_back)
+        blob = http_bytes(daily_archive_url("BTCUSDT", "1d", candidate), missing_ok=True)
+        if blob is None:
+            continue
+        try:
+            rows = extract_csv_rows(blob)
+        except Exception:
+            continue
+        if rows:
+            print(
+                f"Using latest published complete Binance daily archive: {candidate} "
+                f"(lookback={days_back} day(s))",
+                flush=True
+            )
+            return candidate
+    raise RuntimeError("No published BTCUSDT daily archive found in the last 7 completed UTC dates")
+
+
 def eligible_symbol_names(prefixes: list[str]) -> list[str]:
     out = set()
     for prefix in prefixes:
@@ -200,7 +221,7 @@ def main():
 
     os.makedirs(args.output, exist_ok=True)
     today_utc = datetime.now(timezone.utc).date()
-    latest_complete_day = today_utc - timedelta(days=1)
+    latest_complete_day = latest_available_daily_archive_day(today_utc)
     dates = [latest_complete_day - timedelta(days=i) for i in reversed(range(args.days))]
     start_ms = int(datetime.combine(dates[0], datetime.min.time(), tzinfo=timezone.utc).timestamp() * 1000)
     end_ms = int(datetime.combine(dates[-1] + timedelta(days=1), datetime.min.time(), tzinfo=timezone.utc).timestamp() * 1000) - 1
