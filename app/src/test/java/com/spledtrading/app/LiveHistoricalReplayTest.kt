@@ -214,9 +214,13 @@ class LiveHistoricalReplayTest {
             trainingRun, holdoutRun, allTrades, timeline[usableStart], timeline[usableEnd], timeline[splitIndex]
         )
 
+        val summaryFile = File(reportDir, "summary.md")
         println("SPLED 2.9.19 HISTORICAL REPLAY: trades=${allTrades.size}, " +
             "training=${trainingRun.trades.size}, untouchedHoldout=${holdoutRun.trades.size}")
-        println("REPORT: ${File(reportDir, "summary.md").absolutePath}")
+        println("REPORT: ${summaryFile.absolutePath}")
+        println("SPLED 2.9.19 REPLAY SUMMARY BEGIN")
+        println(summaryFile.readText())
+        println("SPLED 2.9.19 REPLAY SUMMARY END")
         assertTrue(
             "Only ${allTrades.size} executable, non-overlapping trades were found. " +
                 "See build/reports/spled-2.9.19-1000-trade/summary.md; expand the dataset before claiming a 1,000-trade result.",
