@@ -1,0 +1,28 @@
+name: Audit V2.9 source before USD-M port
+on:
+  push:
+    branches: [feat/2.9.24-style-usdm]
+    paths:
+      - 'source/SPLED_TRADING_V2_9_0_UNITTEST_FIXED_SOURCE.zip'
+      - 'scripts/audit_v29_source.py'
+      - '.github/workflows/audit-v29-source.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  inspect:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Extract original V2.9 source
+        run: |
+          set -euo pipefail
+          mkdir -p .work/source
+          unzip -q source/SPLED_TRADING_V2_9_0_UNITTEST_FIXED_SOURCE.zip -d .work/source
+          python3 scripts/audit_v29_source.py | tee v29-source-audit.txt
+      - name: Upload source audit
+        uses: actions/upload-artifact@v4
+        with:
+          name: v29-source-audit
+          path: v29-source-audit.txt
+          retention-days: 1
