@@ -189,10 +189,10 @@ class LiveHistoricalReplayTest {
         val timeline = btc.oneMinute.map { it.closeTimeMs }
         assertTrue("Insufficient common benchmark history", timeline.size > WARMUP_MINUTES + 1_000)
 
-        // Warm up 1h context for 30 completed hourly candles. The final 60 minutes are
+        // Warm up 1h context for 30 completed hourly candles. The final 60-minute holding window plus its expiry candle are
         // reserved so every opened position can reach its full maximum holding window.
         val usableStart = WARMUP_MINUTES
-        val usableEnd = timeline.lastIndex - MAX_HOLDING_BARS - 2
+        val usableEnd = timeline.lastIndex - MAX_HOLDING_BARS - 3
         assertTrue("Not enough data after warm-up", usableEnd - usableStart > 1_000)
         val splitIndex = usableStart + ((usableEnd - usableStart + 1) * 0.70).toInt()
         // A/B comparison uses exactly the same symbols, timestamps, costs, portfolio
@@ -311,9 +311,9 @@ class LiveHistoricalReplayTest {
         var rejectedPlan = 0
         var rejectedDrift = 0
 
-        // Do not open positions in the final 60 bars of a segment; still process any
+        // Do not open positions in the final 61 bars of a segment; still process any
         // positions opened earlier in the segment until the segment's end.
-        val signalEndIndex = endIndex - MAX_HOLDING_BARS
+        val signalEndIndex = endIndex - MAX_HOLDING_BARS - 1
         for (timelineIndex in startIndex..endIndex) {
             val time = timeline[timelineIndex]
 
