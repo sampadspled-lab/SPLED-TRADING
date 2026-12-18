@@ -138,3 +138,4 @@ jobs:
 
 # Historical source notes: this job uses Binance's official data.binance.vision USD-M
 # daily kline archive so the replay is not blocked by live fapi endpoint geo restrictions.
+# Downloader detects the latest published daily archive date to tolerate upload lag.
