@@ -1962,56 +1962,17 @@ class MainActivity : ComponentActivity() {
 @Composable
 private fun SpledApp(engine: PaperEngine) {
     val context = LocalContext.current
+    val scope = rememberCoroutineScope()
     var signals by remember { mutableStateOf(emptyList<Signal>()) }
-    var apiStatus by remember { mutableStateOf("Not connected") }
-    var status by remember { mutableStateOf("Ready · Scan public Binance market data") }
+    var scanning by remember { mutableStateOf(false) }
+    var running by remember { mutableStateOf(false) }
+    var feedLive by remember { mutableStateOf(false) }
     var discovered by remember { mutableIntStateOf(0) }
     var analysed by remember { mutableIntStateOf(0) }
     var scanProgress by remember { mutableIntStateOf(0) }
     var scanTotal by remember { mutableIntStateOf(0) }
-    var trackedSymbols by remember { mutableStateOf(emptyList<String>()) }
-    var livePrices by remember { mutableStateOf(emptyMap<String, Double>()) }
-    var futuresPremiums by remember { mutableStateOf(emptyMap<String, FuturesPremium>()) }
-    var tickerState by remember { mutableStateOf("USDⓈ-M ticker waiting for scan") }
-    var orderFlowState by remember { mutableStateOf("Order flow · waiting for scan") }
-    var updated by remember { mutableStateOf("—") }
-    var running by remember { mutableStateOf(false) }
-    var feedLive by remember { mutableStateOf(false) }
-    var fundingStatus by remember { mutableStateOf("Funding settlement status · waiting for market data") }
-    var lastRestSuccessAtMs by remember { mutableLongStateOf(0L) }
-    var scanning by remember { mutableStateOf(false) }
-    var reconnectRequested by remember { mutableStateOf(false) }
-    var showHistory by remember { mutableStateOf(false) }
-    var mode by remember { mutableStateOf("VIRTUAL") }
-    var selectedSymbol by remember { mutableStateOf("BTCUSDT") }
-    var interval by remember { mutableStateOf("5m") }
-    var candles by remember { mutableStateOf(emptyList<OhlcCandle>()) }
-    var chartError by remember { mutableStateOf("") }
-    var rejectionReasons by remember { mutableStateOf(emptyMap<String, Int>()) }
-    var scanFunnel by remember { mutableStateOf<ScanFunnel?>(null) }
-    val scope = rememberCoroutineScope()
-    var selectedPage by remember { mutableIntStateOf(0) }
-    val manualSizingPrefs = remember {
-        context.getSharedPreferences("spled_manual_live_sizing", Context.MODE_PRIVATE)
-    }
-    var usdtInrRateText by remember {
-        mutableStateOf(manualSizingPrefs.getString("usdt_inr", "") ?: "")
-    }
-    var activeLiveMarginInrText by remember {
-        mutableStateOf(manualSizingPrefs.getString("active_margin_inr", "0") ?: "0")
-    }
-    var aggregateLiveRiskInrText by remember {
-        mutableStateOf(manualSizingPrefs.getString("aggregate_risk_inr", "0") ?: "0")
-    }
-
-    suspend fun loadChart() {
-        try {
-            chartError = ""
-            candles = BinancePublic.fetchCandles(selectedSymbol, interval)
-        } catch (e: Exception) {
-            chartError = e.message?.take(100) ?: "Chart data unavailable"
-        }
-    }
+    var scanStatus by remember { mutableStateOf("Tap Scan Market to find a verified setup.") }
+    var primaryRejection by remember { mutableStateOf("") }
 
     suspend fun doScan() {
         if (scanning) return
@@ -2019,22 +1980,19 @@ private fun SpledApp(engine: PaperEngine) {
         scanProgress = 0
         scanTotal = 0
         signals = emptyList()
-        rejectionReasons = emptyMap()
-        scanFunnel = null
-        status = "Connecting to Binance USDⓈ-M and loading the contract universe…"
+        primaryRejection = ""
+        scanStatus = "Connecting to Binance USDⓈ-M…"
         try {
             val result = BinancePublic.scan(
                 context = context,
                 onUniverseReady = { universe ->
-                    scope.launch {
-                        discovered = universe.size
-                        trackedSymbols = universe.keys.toList()
-                        status = "Universe ready · ${universe.size} contracts · analysing 5m and 1m candles…"
-                    }
+                    scope.launch { discovered = universe.size }
                 },
                 onProgress = { completed, total ->
                     context.getSharedPreferences("spled_bg_status", Context.MODE_PRIVATE).edit()
-                        .putInt("scan_progress", completed).putInt("scan_total", total).apply()
+                        .putInt("scan_progress", completed)
+                        .putInt("scan_total", total)
+                        .apply()
                     if (completed % 10 == 0 || completed == total) {
                         scope.launch {
                             scanProgress = maxOf(scanProgress, completed)
@@ -2044,507 +2002,191 @@ private fun SpledApp(engine: PaperEngine) {
                 }
             )
             signals = result.signals
-            futuresPremiums = result.futuresPremiums
-            discovered = result.discovered
+            discovered = result.funnel.eligibleContracts
             analysed = result.analysed
-            rejectionReasons = result.rejectionReasons
-            scanFunnel = result.funnel
-            val funnelJson = JSONObject()
-                .put("eligible", result.funnel.eligibleContracts)
-                .put("fiveMinuteBars", result.funnel.fiveMinuteBarsAnalysed)
-                .put("oneMinuteBars", result.funnel.oneMinuteBarsAnalysed)
-                .put("fiveMinutePlans", result.funnel.fiveMinutePlans)
-                .put("oneMinutePlans", result.funnel.oneMinutePlans)
-                .put("uniqueSetups", result.funnel.uniqueSetups)
-                .put("executable", result.funnel.liveExecutableSetups)
-                .put("published", result.funnel.publishedSignals)
-            val rejectionJson = JSONObject()
-            result.rejectionReasons.forEach { (reason, count) -> rejectionJson.put(reason, count) }
-            context.getSharedPreferences("spled_bg_status", Context.MODE_PRIVATE).edit()
-                .putString("scan_funnel", funnelJson.toString())
-                .putString("scan_rejections", rejectionJson.toString())
-                .putLong("scan_updated", System.currentTimeMillis()).apply()
-            trackedSymbols = result.prices.keys.toList()
-            engine.updatePrices(result.futuresPremiums.mapValues { it.value.markPrice })
-            if (running && mode == "VIRTUAL") engine.enter(signals)
-            lastRestSuccessAtMs = System.currentTimeMillis()
-            apiStatus = "Connected · USDⓈ-M perpetual public data"
-            updated = SimpleDateFormat("HH:mm:ss",Locale.getDefault()).format(Date())
             scanProgress = scanTotal
-            status = if (signals.isEmpty()) {
-                "Scan complete · no executable setup passed · ${result.funnel.uniqueSetups} technical candidates · ${result.funnel.liveExecutableSetups} executable checks"
+            primaryRejection = result.rejectionReasons.entries
+                .maxByOrNull { it.value }
+                ?.let { "${it.key} · ${it.value}" }
+                .orEmpty()
+            engine.updatePrices(result.futuresPremiums.mapValues { it.value.markPrice })
+            if (running) engine.enter(result.signals)
+            scanStatus = if (result.signals.isEmpty()) {
+                "No verified trade right now. ${result.funnel.uniqueSetups} setups checked; none passed every live check."
             } else {
-                "${signals.size} verified signals · ${if (running) "Auto paper active" else "Paused"}"
+                "${result.signals.size} verified trade setup(s) found."
             }
         } catch (e: kotlinx.coroutines.CancellationException) {
             throw e
         } catch (e: Exception) {
-            apiStatus = if (e is BinancePublic.ScanAlreadyRunningException) "Scanner busy" else "Connection error"
-            status = e.message?.take(160) ?: "Market data request failed"
-        } finally { scanning = false }
-    }
-
-    // Background auto-trading is owned by TradingForegroundService, not the Compose lifecycle.
-
-    // Reflect state written by the foreground service while this screen is open.
-    LaunchedEffect(Unit) {
-        while (true) {
-            // PaperEngine is a process-wide singleton shared with TradingForegroundService.
-            // Its Compose state is already observable here; avoid reparsing wallet/history JSON
-            // from SharedPreferences on the main thread every second.
-            val bgPrefs = context.getSharedPreferences("spled_bg_status", Context.MODE_PRIVATE)
-            running = bgPrefs.getBoolean("running", false)
-            scanProgress = bgPrefs.getInt("scan_progress", scanProgress)
-            scanTotal = bgPrefs.getInt("scan_total", scanTotal)
-            tickerState = bgPrefs.getString("ticker_state", tickerState) ?: tickerState
-            orderFlowState = bgPrefs.getString("order_flow_state", orderFlowState) ?: orderFlowState
-            fundingStatus = bgPrefs.getString("funding_status", "Funding settlement monitor · active") ?: "Funding settlement monitor · active"
-            val savedFunnel = runCatching {
-                JSONObject(bgPrefs.getString("scan_funnel", "{}") ?: "{}")
-            }.getOrNull()
-            if (!scanning && savedFunnel != null && savedFunnel.length() > 0) {
-                scanFunnel = ScanFunnel(
-                    eligibleContracts = savedFunnel.optInt("eligible"),
-                    fiveMinuteBarsAnalysed = savedFunnel.optInt("fiveMinuteBars"),
-                    oneMinuteBarsAnalysed = savedFunnel.optInt("oneMinuteBars"),
-                    fiveMinutePlans = savedFunnel.optInt("fiveMinutePlans"),
-                    oneMinutePlans = savedFunnel.optInt("oneMinutePlans"),
-                    uniqueSetups = savedFunnel.optInt("uniqueSetups"),
-                    liveExecutableSetups = savedFunnel.optInt("executable"),
-                    publishedSignals = savedFunnel.optInt("published")
-                )
-            }
-            val savedRejections = runCatching {
-                JSONObject(bgPrefs.getString("scan_rejections", "{}") ?: "{}")
-            }.getOrNull()
-            if (!scanning && savedRejections != null && savedRejections.length() > 0) {
-                rejectionReasons = buildMap {
-                    savedRejections.keys().forEach { key -> put(key, savedRejections.optInt(key)) }
-                }
-            }
-            val nowMs = System.currentTimeMillis()
-            val liveTickAt = bgPrefs.getLong("last_tick", 0L)
-            val priceJson = runCatching { JSONObject(bgPrefs.getString("live_prices", "{}") ?: "{}") }.getOrNull()
-            if (priceJson != null) {
-                val next = mutableMapOf<String, Double>()
-                priceJson.keys().forEach { key ->
-                    val row = priceJson.optJSONObject(key)
-                    // Only the timestamped payload format is trusted. Legacy scalar values
-                    // are discarded until a new per-symbol WebSocket tick is received.
-                    val px = row?.optDouble("price", Double.NaN) ?: Double.NaN
-                    val updatedAt = row?.optLong("updatedAt", 0L) ?: 0L
-                    if (px.isFinite() && px > 0.0 &&
-                        LiveMarketDataFreshnessPolicy.isFresh(updatedAt, nowMs)
-                    ) next[key] = px
-                }
-                // Empty means every persisted tick has expired; never keep an old chart price visible.
-                livePrices = next
-            }
-            val premiumJson = runCatching {
-                JSONObject(bgPrefs.getString("futures_premium", "{}") ?: "{}")
-            }.getOrNull()
-            if (premiumJson != null) {
-                val nextPremiums = mutableMapOf<String, FuturesPremium>()
-                premiumJson.keys().forEach { key ->
-                    val value = premiumJson.optJSONObject(key) ?: return@forEach
-                    val mark = value.optDouble("markPrice", Double.NaN)
-                    val index = value.optDouble("indexPrice", Double.NaN)
-                    val funding = value.optDouble("fundingRate", Double.NaN)
-                    val nextFunding = value.optLong("nextFundingTime", 0L)
-                    val tickAt = value.optLong("updatedAt", 0L)
-                    if (mark.isFinite() && index.isFinite() && funding.isFinite() && nextFunding > 0L &&
-                        LiveMarketDataFreshnessPolicy.isFresh(tickAt, nowMs)
-                    ) {
-                        nextPremiums[key] = FuturesPremium(mark, index, funding, nextFunding, tickAt)
-                    }
-                }
-                // Expire stale mark/index/funding data instead of preserving it as if still live.
-                futuresPremiums = nextPremiums
-            }
-            if (liveTickAt > 0L) {
-                updated = SimpleDateFormat("HH:mm:ss", Locale.getDefault()).format(Date(liveTickAt))
-            }
-            feedLive = liveTickAt > 0L && LiveMarketDataFreshnessPolicy.isFresh(liveTickAt, nowMs)
-            apiStatus = when {
-                running && feedLive -> "Background paper · market feed live"
-                running -> "Background active · waiting for fresh feed"
-                feedLive -> "Public market feed live · auto paper paused"
-                lastRestSuccessAtMs > 0L && nowMs - lastRestSuccessAtMs <= 90_000L ->
-                    "Public REST connected · live stream idle"
-                else -> "Not connected"
-            }
-            if (running) {
-                status = bgPrefs.getString("status", "Virtual background service active") ?: "Virtual background service active"
-                discovered = bgPrefs.getInt("discovered", discovered)
-                analysed = bgPrefs.getInt("analysed", analysed)
-            }
-            delay(1_000L)
+            scanStatus = e.message?.take(150) ?: "Market scan failed. Check the connection and retry."
+        } finally {
+            scanning = false
         }
     }
 
-    // Keep the user-selected chart symbol available to the service's small high-frequency mark-price set.
-    LaunchedEffect(selectedSymbol) {
-        context.getSharedPreferences("spled_bg_status", Context.MODE_PRIVATE).edit()
-            .putString("chart_symbol", selectedSymbol).apply()
+    LaunchedEffect(Unit) {
+        while (true) {
+            val prefs = context.getSharedPreferences("spled_bg_status", Context.MODE_PRIVATE)
+            engine.reloadFromDisk()
+            running = prefs.getBoolean("running", false)
+            val tickAt = prefs.getLong("last_tick", 0L)
+            feedLive = tickAt > 0L && LiveMarketDataFreshnessPolicy.isFresh(tickAt, System.currentTimeMillis())
+            discovered = maxOf(discovered, prefs.getInt("discovered", 0))
+            analysed = maxOf(analysed, prefs.getInt("analysed", 0))
+            delay(1_500L)
+        }
     }
 
-    // Chart history is fetched when the symbol/timeframe changes; live ticks update its active candle.
-    LaunchedEffect(selectedSymbol, interval) { loadChart() }
-
     MaterialTheme(colorScheme = darkColorScheme(
-        primary = Gold, background = Navy, surface = Panel, onPrimary = Color.Black,
-        onBackground = Color.White, onSurface = Color.White
+        primary = Gold,
+        background = Navy,
+        surface = Panel,
+        onPrimary = Color.Black,
+        onBackground = Color.White,
+        onSurface = Color.White
     )) {
-        Scaffold(
-            containerColor = Navy,
-            bottomBar = {
-                NavigationBar(containerColor = Color(0xFF0D1729), contentColor = Color.White) {
-                    val nav = listOf("Home", "Markets", "Portfolio", "AI Lab", "Settings")
-                    val icons = listOf("⌂", "⌁", "▣", "✧", "⚙")
-                    nav.forEachIndexed { index, label ->
-                        NavigationBarItem(
-                            selected = selectedPage == index,
-                            onClick = { selectedPage = index },
-                            icon = { Text(icons[index], fontSize = 19.sp, color = if (selectedPage == index) Gold else Muted) },
-                            label = { Text(label, fontSize = 9.sp) },
-                            colors = NavigationBarItemDefaults.colors(
-                                selectedIconColor = Gold, selectedTextColor = Gold,
-                                indicatorColor = Color(0xFF29364C), unselectedTextColor = Muted
+        Scaffold(containerColor = Navy) { padding ->
+            LazyColumn(
+                modifier = Modifier.fillMaxSize().padding(padding).padding(horizontal = 16.dp),
+                verticalArrangement = Arrangement.spacedBy(14.dp),
+                contentPadding = PaddingValues(top = 14.dp, bottom = 24.dp)
+            ) {
+                item {
+                    Row(
+                        Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Box(
+                            Modifier.size(44.dp).clip(RoundedCornerShape(12.dp))
+                                .background(Color(0xFF111D31))
+                                .border(1.dp, Gold.copy(alpha = .75f), RoundedCornerShape(12.dp)),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Image(
+                                painter = painterResource(id = R.drawable.spled_brand_mark),
+                                contentDescription = "SPLED TRADING",
+                                modifier = Modifier.size(30.dp),
+                                contentScale = ContentScale.Fit
                             )
-                        )
+                        }
+                        Spacer(Modifier.width(10.dp))
+                        Column(Modifier.weight(1f).widthIn(min = 0.dp)) {
+                            Text(
+                                "SPLED TRADING",
+                                color = Color.White,
+                                fontSize = 18.sp,
+                                fontWeight = FontWeight.ExtraBold,
+                                maxLines = 1,
+                                softWrap = false,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                            Text(
+                                "BINANCE USDⓈ-M FUTURES",
+                                color = Gold,
+                                fontSize = 9.sp,
+                                maxLines = 1
+                            )
+                        }
+                        Column(horizontalAlignment = Alignment.End) {
+                            Text(
+                                if (running) "PAPER AUTO ON" else "MANUAL SCAN",
+                                color = if (running) Green else Muted,
+                                fontSize = 9.sp,
+                                fontWeight = FontWeight.Bold
+                            )
+                            Text(
+                                if (feedLive) "Feed live" else "Feed idle",
+                                color = Muted,
+                                fontSize = 8.sp
+                            )
+                        }
                     }
                 }
-            }
-        ) { padding ->
-            Column(Modifier.fillMaxSize().padding(padding)) {
-                // Compact brand header. Bound the status column so it cannot squeeze the
-                // title to a few pixels and wrap every character vertically on narrow phones.
-                Row(
-                    Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 9.dp),
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Box(
-                        Modifier.size(48.dp).clip(RoundedCornerShape(14.dp))
-                            .background(Color(0xFF111D31))
-                            .border(1.dp, Gold.copy(alpha = .75f), RoundedCornerShape(14.dp)),
-                        contentAlignment = Alignment.Center
-                    ) {
-                        Image(
-                            painter = painterResource(id = R.drawable.spled_brand_mark),
-                            contentDescription = "SPLED TRADING logo",
-                            modifier = Modifier.size(31.dp).clip(RoundedCornerShape(8.dp)),
-                            contentScale = ContentScale.Fit
-                        )
-                    }
-                    Spacer(Modifier.width(10.dp))
-                    Column(Modifier.weight(1f).widthIn(min = 0.dp)) {
-                        Text(
-                            "SPLED TRADING",
-                            fontSize = 18.sp,
-                            fontWeight = FontWeight.Black,
-                            color = Color.White,
-                            maxLines = 1,
-                            softWrap = false,
-                            overflow = TextOverflow.Ellipsis
-                        )
-                        Text(
-                            "USDⓈ-M FUTURES · v2.9.21",
-                            fontSize = 9.sp,
-                            color = Gold,
-                            maxLines = 1,
-                            softWrap = false,
-                            overflow = TextOverflow.Ellipsis
-                        )
-                    }
-                    Spacer(Modifier.width(8.dp))
-                    Column(
-                        Modifier.widthIn(max = 116.dp),
-                        horizontalAlignment = Alignment.End
-                    ) {
-                        Text(
-                            if (running && feedLive) "● PAPER AUTO" else if (running) "● PAPER WAIT" else if (feedLive) "● FEED LIVE" else "● PAUSED",
-                            color = if (running && feedLive) Green else Muted,
-                            fontSize = 9.sp,
-                            fontWeight = FontWeight.Bold,
-                            maxLines = 1,
-                            softWrap = false,
-                            overflow = TextOverflow.Ellipsis
-                        )
-                        Text(
-                            if (feedLive) "Market feed live" else "Feed idle",
-                            color = Muted,
-                            fontSize = 8.sp,
-                            maxLines = 1,
-                            softWrap = false,
-                            overflow = TextOverflow.Ellipsis
-                        )
+                item {
+                    Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                        Text("TRADE SIGNALS", color = Color.White, fontSize = 23.sp, fontWeight = FontWeight.ExtraBold)
+                        Text("Direction · entry · target · stop-loss", color = Muted, fontSize = 12.sp)
                     }
                 }
-                HorizontalDivider(color = Panel2)
-                androidx.compose.animation.AnimatedContent(
-                    targetState = selectedPage,
-                    transitionSpec = { fadeIn(tween(180)) togetherWith fadeOut(tween(120)) },
-                    label = "page_transition"
-                ) { page ->
-                    LazyColumn(
-                        modifier = Modifier.fillMaxSize().padding(horizontal = 14.dp),
-                        verticalArrangement = Arrangement.spacedBy(11.dp),
-                        contentPadding = PaddingValues(top = 13.dp, bottom = 20.dp)
+                item {
+                    Row(
+                        Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(10.dp),
+                        verticalAlignment = Alignment.CenterVertically
                     ) {
-                        when (page) {
-                            0 -> {
-                                item { PageHeading("Trading signals", "Verified entry · target · stop-loss") }
-                                item {
-                                    Card(colors = CardDefaults.cardColors(containerColor = Panel2), shape = RoundedCornerShape(18.dp)) {
-                                        Column(Modifier.padding(14.dp)) {
-                                            Text("TRADING MODE", color = Gold, fontWeight = FontWeight.Bold, fontSize = 11.sp)
-                                            Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.padding(top = 8.dp)) {
-                                                Button(onClick = { mode = "VIRTUAL"; running = false; context.startService(Intent(context, TradingForegroundService::class.java).setAction(TradingForegroundService.ACTION_STOP)) }, modifier = Modifier.weight(1f), colors = ButtonDefaults.buttonColors(containerColor = if (mode == "VIRTUAL") Gold else Panel)) { Text("VIRTUAL", color = if (mode == "VIRTUAL") Color.Black else Color.White) }
-                                                OutlinedButton(onClick = { mode = "REAL"; running = false; context.startService(Intent(context, TradingForegroundService::class.java).setAction(TradingForegroundService.ACTION_STOP)) }, modifier = Modifier.weight(1f), colors = ButtonDefaults.outlinedButtonColors(contentColor = if (mode == "REAL") Gold else Color.White)) { Text("REAL · READ ONLY") }
-                                            }
-                                            Text(if (mode == "VIRTUAL") "$350,000 simulated wallet · no real orders" else "Read-only preview · real order execution is disabled", color = if (mode == "VIRTUAL") Green else Color(0xFFFFD58A), fontSize = 10.sp)
-                                        }
-                                    }
-                                }
-                                item {
-                                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                        Button(onClick = { scope.launch { doScan() } }, enabled = !scanning, modifier = Modifier.weight(1f)) { Text(if (scanning) "Scanning…" else "Scan market") }
-                                        Button(onClick = { if (mode == "VIRTUAL") { running = true; status = "Paper auto-scanner starting"; val i = Intent(context, TradingForegroundService::class.java).setAction(TradingForegroundService.ACTION_START); if (Build.VERSION.SDK_INT >= 26) context.startForegroundService(i) else context.startService(i) } else status = "Real mode is read-only" }, enabled = mode == "VIRTUAL", modifier = Modifier.weight(1f)) { Text("Start Paper") }
-                                        OutlinedButton(onClick = { running = false; context.startService(Intent(context, TradingForegroundService::class.java).setAction(TradingForegroundService.ACTION_STOP)); status = "Auto paper paused" }) { Text("Pause") }
-                                    }
-                                }
-                                item { SignalPanel(signals) }
-                                item {
-                                    if (scanning) {
-                                        Column(verticalArrangement = Arrangement.spacedBy(5.dp)) {
-                                            if (scanTotal > 0) {
-                                                LinearProgressIndicator(
-                                                    progress = (scanProgress.toFloat() / scanTotal).coerceIn(0f, 1f),
-                                                    modifier = Modifier.fillMaxWidth()
-                                                )
-                                                Text("Deep scan $scanProgress / $scanTotal contracts", color = Gold, fontSize = 10.sp)
-                                            } else {
-                                                LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
-                                                Text("Connecting and loading market universe…", color = Gold, fontSize = 10.sp)
-                                            }
-                                        }
-                                    }
-                                    Text("$status · Live price tick $updated", color = Muted, fontSize = 10.sp)
-                                }
-                            }
-                            1 -> {
-                                item { PageHeading("Markets", "Live prices, charts and opportunities") }
-                                item { ChartPanel(selectedSymbol, interval, candles, chartError, livePrices[selectedSymbol], futuresPremiums[selectedSymbol], tickerState, { interval = it }, { selectedSymbol = it }) }
-                                item {
-                                    PremiumCard("MARKET SCANNER", "Universe $discovered · Deep analysis ${if (scanning || (scanTotal > 0 && scanProgress < scanTotal)) "$scanProgress/$scanTotal" else "$analysed"} · Ticker monitor ${trackedSymbols.size}") {
-                                        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) { Text("API status", color = Muted); Text(apiStatus, color = Green, fontSize = 11.sp) }
-                                        Button(onClick = { scope.launch { doScan() } }, enabled = !scanning, modifier = Modifier.fillMaxWidth()) { Text(if (scanning) "Deep scanning…" else "Run full market scan") }
-                                        if (scanning) {
-                                            if (scanTotal > 0) {
-                                                LinearProgressIndicator(
-                                                    progress = (scanProgress.toFloat() / scanTotal).coerceIn(0f, 1f),
-                                                    modifier = Modifier.fillMaxWidth()
-                                                )
-                                                Text("Deep scanning contracts: $scanProgress / $scanTotal", color = Gold, fontSize = 10.sp)
-                                            } else {
-                                                LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
-                                                Text("Connecting to Binance and loading universe…", color = Gold, fontSize = 10.sp)
-                                            }
-                                        }
-                                    }
-                                }
-                                item { SignalPanel(signals) }
-                                item { PremiumCard("SCAN FUNNEL", "Track exactly where signals are lost") {
-                                    val funnel = scanFunnel
-                                    if (funnel == null) {
-                                        Text("Run a scan to populate the candidate funnel.", color = Muted, fontSize = 11.sp)
-                                    } else {
-                                        Text("Eligible ${funnel.eligibleContracts} · 5m analysed ${funnel.fiveMinuteBarsAnalysed} · 1m analysed ${funnel.oneMinuteBarsAnalysed}", color = Muted, fontSize = 10.sp)
-                                        Text("5m plans ${funnel.fiveMinutePlans} · 1m plans ${funnel.oneMinutePlans} · unique ${funnel.uniqueSetups}", color = Muted, fontSize = 10.sp)
-                                        Text("Live executable ${funnel.liveExecutableSetups} · published ${funnel.publishedSignals}", color = if (funnel.publishedSignals > 0) Green else Gold, fontSize = 11.sp, fontWeight = FontWeight.Bold)
-                                    }
-                                } }
-                                item { PremiumCard("REJECTION DIAGNOSTICS", "Exact reasons candidates did not qualify") {
-                                    if (rejectionReasons.isEmpty()) Text("Run a scan to populate diagnostics.", color = Muted, fontSize = 11.sp)
-                                    rejectionReasons.toList().sortedByDescending { it.second }.take(12).forEach { (reason, count) ->
-                                        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                                            Text(reason, color = Muted, fontSize = 10.sp, modifier = Modifier.weight(1f))
-                                            Text(count.toString(), color = Color.White, fontSize = 10.sp)
-                                        }
-                                    }
-                                } }
-                            }
-                            2 -> {
-                                item { PageHeading("Portfolio", "Virtual positions and performance") }
-                                item { Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) { MetricCard("Realised P&L", usd(engine.realised()), Modifier.weight(1f), engine.realised() >= 0); MetricCard("Unrealised P&L", usd(engine.unrealised()), Modifier.weight(1f), engine.unrealised() >= 0) } }
-                                item {
-                                    val validation = engine.forwardValidationStats()
-                                    val netAccountPnl = engine.currentStrategyNetPnl()
-                                    val fundingPending = engine.fundingReconciliationPending(BinanceServerClock.nowMs())
-                                    val evidenceGate = ForwardEvidenceGatePolicy.evaluate(
-                                        validation, fundingPending, netAccountPnl
+                        Button(
+                            onClick = { scope.launch { doScan() } },
+                            enabled = !scanning,
+                            modifier = Modifier.weight(1.2f).heightIn(min = 52.dp),
+                            colors = ButtonDefaults.buttonColors(containerColor = Gold)
+                        ) {
+                            Text(if (scanning) "SCANNING…" else "SCAN MARKET", color = Color.Black, fontWeight = FontWeight.Bold)
+                        }
+                        OutlinedButton(
+                            onClick = {
+                                if (running) {
+                                    running = false
+                                    context.startService(
+                                        Intent(context, TradingForegroundService::class.java)
+                                            .setAction(TradingForegroundService.ACTION_STOP)
                                     )
-                                    val sampleGate = evidenceGate.passed
-                                    PremiumCard("FORWARD PAPER VALIDATION · ${StrategyEpoch.LABEL}",
-                                        "New strategy-only sample · earlier strategy trades excluded") {
-                                        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                            MetricCard("Closed trades", validation.trades.toString(), Modifier.weight(1f))
-                                            MetricCard("Win rate", validation.winRatePct?.let { "%.1f%%".format(it) } ?: "—", Modifier.weight(1f))
-                                            MetricCard("Avg net / trade", validation.averageNetPct?.let { "%+.3f%%".format(it) } ?: "—", Modifier.weight(1f))
-                                        }
-                                        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                            MetricCard("Profit factor", validation.profitFactor?.let { "%.2f".format(it) } ?: if (validation.wins > 0 && validation.losses == 0) "n/a · no losses" else "—", Modifier.weight(1f))
-                                            MetricCard("Closed-trade DD", validation.closedTradeDrawdownPct?.let { "%.2f%%".format(it) } ?: "—", Modifier.weight(1f))
-                                        }
-                                        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                            MetricCard("2.9.18 net P&L", usd(netAccountPnl), Modifier.weight(1f), netAccountPnl >= 0.0)
-                                            MetricCard("Open positions", "${engine.positions.size}/$MAX_OPEN_POSITIONS", Modifier.weight(1f))
-                                        }
-                                        Text("LONG ${validation.long.trades}/30 · ${validation.long.winRatePct?.let { "%.1f%%".format(it) } ?: "n/a"} wins    SHORT ${validation.short.trades}/30 · ${validation.short.winRatePct?.let { "%.1f%%".format(it) } ?: "n/a"} wins", color = Muted, fontSize = 10.sp)
-                                        Text("1m QUICK · ${validation.oneMinute.trades} trades · WR ${validation.oneMinute.winRatePct?.let { "%.1f%%".format(it) } ?: "—"} · net ${validation.oneMinute.averageNetPct?.let { "%+.3f%%".format(it) } ?: "—"} · PF ${validation.oneMinute.profitFactor?.let { "%.2f".format(it) } ?: "—"}", color = Gold, fontSize = 9.sp)
-                                        Text("1m ETA/actual ${validation.oneMinute.averageEstimatedTargetMinutes?.let { "%.1f".format(it) } ?: "—"}/${validation.oneMinute.averageActualHoldingMinutes?.let { "%.1f".format(it) } ?: "—"} min · mean ETA error ${validation.oneMinute.meanAbsoluteEtaErrorMinutes?.let { "%.1f".format(it) } ?: "—"} min", color = Muted, fontSize = 8.sp)
-                                        Text("5m MAIN · ${validation.fiveMinute.trades} trades · WR ${validation.fiveMinute.winRatePct?.let { "%.1f%%".format(it) } ?: "—"} · net ${validation.fiveMinute.averageNetPct?.let { "%+.3f%%".format(it) } ?: "—"} · PF ${validation.fiveMinute.profitFactor?.let { "%.2f".format(it) } ?: "—"}", color = Gold, fontSize = 9.sp)
-                                        Text("5m ETA/actual ${validation.fiveMinute.averageEstimatedTargetMinutes?.let { "%.1f".format(it) } ?: "—"}/${validation.fiveMinute.averageActualHoldingMinutes?.let { "%.1f".format(it) } ?: "—"} min · mean ETA error ${validation.fiveMinute.meanAbsoluteEtaErrorMinutes?.let { "%.1f".format(it) } ?: "—"} min", color = Muted, fontSize = 8.sp)
-                                        evidenceGate.segments.forEach { segment ->
-                                            Text(
-                                                "${segment.label} · ${segment.trades}/100 · wins ${segment.winRatePct?.let { "%.1f%%".format(it) } ?: "—"} · 95% Wilson lower bound ${segment.wilsonLowerBoundPct?.let { "%.1f%%".format(it) } ?: "—"} · avg net ${segment.averageNetPct?.let { "%+.3f%%".format(it) } ?: "—"}",
-                                                color = if (segment.passed) Green else Muted, fontSize = 8.sp
-                                            )
-                                        }
-                                        Text(
-                                            if (sampleGate) "PAPER EVIDENCE FLOOR: PASSED · STILL NOT LIVE-TRADING APPROVAL"
-                                            else "PAPER EVIDENCE FLOOR: NOT MET · " + evidenceGate.unmetReasons.take(3).joinToString(" · "),
-                                            color = if (sampleGate) Green else Color(0xFFFFD58A),
-                                            fontSize = 10.sp, fontWeight = FontWeight.Bold
-                                        )
-                                        Text("The 95% Wilson bound assumes independent trades; clustered market outcomes can overstate certainty. Clean chronological out-of-sample replay, regime checks and intratrade drawdown are still required. Liquidation, partial-fill and full depth impact are not modelled. Real order placement is disabled.", color = Color(0xFFFFD58A), fontSize = 9.sp)
-                                    }
+                                    scanStatus = "Paper auto-scanner paused."
+                                } else {
+                                    running = true
+                                    scanStatus = "Paper auto-scanner starting. Live orders are never sent."
+                                    val intent = Intent(context, TradingForegroundService::class.java)
+                                        .setAction(TradingForegroundService.ACTION_START)
+                                    if (Build.VERSION.SDK_INT >= 26) context.startForegroundService(intent)
+                                    else context.startService(intent)
                                 }
-                                item { PremiumCard("FIVE POSITION SLOTS", "Maximum five simultaneous virtual positions") {
-                                    (1..5).forEach { slot ->
-                                        val p = engine.positions.firstOrNull { it.slot == slot }
-                                        Row(Modifier.fillMaxWidth().padding(vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
-                                            Text("%02d".format(slot), color = Gold, fontWeight = FontWeight.Bold, modifier = Modifier.width(30.dp))
-                                            Column(Modifier.weight(1f)) { Text(p?.symbol ?: "Available", color = Color.White, fontWeight = FontWeight.SemiBold); Text(if (p == null) "Waiting for qualified setup" else "${p.side} · Entry ${price(p.entry)}", color = Muted, fontSize = 9.sp) }
-                                            if (p != null) Text(usd(markPosition(p)), color = if (markPosition(p) >= 0) Green else Red, fontSize = 11.sp)
-                                        }
-                                        if (slot < 5) HorizontalDivider(color = Panel2)
-                                    }
-                                } }
-                                item { PremiumCard("OPEN POSITIONS", "Paper positions only") {
-                                    if (engine.positions.isEmpty()) Text("No open simulated positions.", color = Muted, fontSize = 11.sp)
-                                    engine.positions.forEach { p ->
-                                        Row(verticalAlignment = Alignment.CenterVertically) { Column(Modifier.weight(1f)) { Text("${p.symbol} · ${p.side}", color = Color.White, fontWeight = FontWeight.Bold); Text("Entry ${price(p.entry)} · Last ${price(p.lastPrice)} · ${p.timeframeMinutes}m source · ETA ${"%.1f".format(p.estimatedMinutesToTarget)}m", color = Muted, fontSize = 10.sp) }; Text(usd(markPosition(p)), color = if (markPosition(p) >= 0) Green else Red) }
-                                        Text("Notional ${usd(p.exposureUsdt)} · Funding ${usd(p.fundingPnlUsdt)} · Stop ${price(p.stop)} · Target ${price(p.target)} · Risk ${usd(p.riskUsdt)}", color = Muted, fontSize = 9.sp)
-                                        TextButton(onClick = { engine.close(p) }) { Text("Close paper position", color = Gold) }
-                                        HorizontalDivider(color = Panel2)
-                                    }
-                                } }
-                                item { PremiumCard("TRADE HISTORY", "Completed virtual trades") {
-                                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) { TextButton(onClick = { showHistory = !showHistory }) { Text(if (showHistory) "Hide history" else "Show history") }; TextButton(onClick = { engine.reset() }) { Text("Reset wallet") } }
-                                    if (showHistory) engine.history.take(50).forEach { t -> Row(Modifier.fillMaxWidth().padding(vertical = 5.dp), verticalAlignment = Alignment.CenterVertically) { Column(Modifier.weight(1f)) { Text("${t.symbol} · ${t.side}", color = Color.White, fontSize = 11.sp); Text("${t.timeframeMinutes}m source · ETA ${"%.1f".format(t.estimatedMinutesToTarget)}m · actual hold ${"%.1f".format(((t.closedAt-t.openedAt).coerceAtLeast(0L))/60_000.0)}m · ${t.reason}", color = Muted, fontSize = 9.sp) }; Text(usd(t.pnl), color = if (t.pnl >= 0) Green else Red, fontWeight = FontWeight.Bold) } }
-                                } }
-                            }
-                            3 -> {
-                                item { PageHeading("Technical Lab", "Adaptive short-term movement engine") }
-                                item { PremiumCard("TECHNICAL-ONLY MODE", "No ML dependency or model-generated direction") {
-                                    Text("Completed 1m/5m triggers plus independent breakout-retest, trend-continuation, sweep-reclaim, failed-breakout and live-flow absorption setups. 15m/1h structure, BTC/ETH relative strength, global long/short accounts, taker positioning, OI, funding, market regime, depth and observed liquidation skew refine ranking softly.", color = Green, fontSize = 12.sp)
-                                    Text("Economic-event policy is implemented but no live calendar provider is connected yet. News/social/on-chain remain test-only until they show out-of-sample value.", color = Muted, fontSize = 9.sp)
-                                    Text("EMA 8/21 · RSI7 slope · MACD · RVOL · VWAP · ATR/ADX/DMI · candle structure · live bid/ask and wrong-way checks.", color = Muted, fontSize = 10.sp)
-                                    Spacer(Modifier.height(8.dp))
-                                    Text("5m uses ATR-scaled impulse plus confirmed three-bar continuation; 1m triggers must align with the completed 5m trend. The technical score is not a calibrated win probability. Every accepted target must clear at least 0.40% net after fees and estimated slippage; a setup with insufficient structural room is rejected. The paper engine arms this profit floor on first touch, permits extension up to 0.70% net when supported, and exits on a retracement to +0.40% or at the 15-minute maximum holding time. Structure, 1.30 net R:R and wrong-way checks remain active.", color = Color(0xFFFFD58A), fontSize = 10.sp)
-                                } }
-                                item { SignalPanel(signals) }
-                            }
-                            else -> {
-                                item { PageHeading("Settings", "Execution controls and app status") }
-                                item { PremiumCard("EXECUTION SAFETY", "Virtual mode only · real orders disabled") {
-                                    Text("Current mode: $mode", color = Color.White, fontSize = 12.sp)
-                                    Text("Real account connection and real order placement are not implemented.", color = Muted, fontSize = 10.sp)
-                                } }
-                                item { PremiumCard("MANUAL LIVE SIZE PREVIEW · ₹12,000", "Separate from the $350,000 paper wallet · no orders are sent") {
-                                    Text("No fixed rupee stop-risk or aggregate-risk cap. Quantity preview uses available account margin and 5x maximum leverage; the structural stop-loss amount is displayed, not capped. Manual order only.", color = Muted, fontSize = 10.sp)
-                                    OutlinedTextField(
-                                        value = usdtInrRateText,
-                                        onValueChange = {
-                                            usdtInrRateText = it
-                                            manualSizingPrefs.edit().putString("usdt_inr", it).apply()
-                                        },
-                                        modifier = Modifier.fillMaxWidth(),
-                                        singleLine = true,
-                                        label = { Text("Current USDT → INR conversion") },
-                                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal)
-                                    )
-                                    OutlinedTextField(
-                                        value = activeLiveMarginInrText,
-                                        onValueChange = {
-                                            activeLiveMarginInrText = it
-                                            manualSizingPrefs.edit().putString("active_margin_inr", it).apply()
-                                        },
-                                        modifier = Modifier.fillMaxWidth(),
-                                        singleLine = true,
-                                        label = { Text("Margin already used on Binance (₹)") },
-                                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal)
-                                    )
-                                    OutlinedTextField(
-                                        value = aggregateLiveRiskInrText,
-                                        onValueChange = {
-                                            aggregateLiveRiskInrText = it
-                                            manualSizingPrefs.edit().putString("aggregate_risk_inr", it).apply()
-                                        },
-                                        modifier = Modifier.fillMaxWidth(),
-                                        singleLine = true,
-                                        label = { Text("Existing open stop-risk (₹, optional reference only)") },
-                                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal)
-                                    )
-                                    val candidate = signals.firstOrNull()
-                                    val fx = usdtInrRateText.toDoubleOrNull()
-                                    val activeMargin = activeLiveMarginInrText.toDoubleOrNull()
-                                    val openRisk = aggregateLiveRiskInrText.toDoubleOrNull() ?: 0.0
-                                    when {
-                                        candidate == null -> Text("No verified signal available; position size is not calculated.", color = Color(0xFFFFD58A), fontSize = 10.sp)
-                                        fx == null || fx <= 0.0 -> Text("Enter a fresh USDT/INR conversion rate to calculate live quantity.", color = Color(0xFFFFD58A), fontSize = 10.sp)
-                                        activeMargin == null || activeMargin < 0.0 ->
-                                            Text("Enter valid existing margin.", color = Color(0xFFFFD58A), fontSize = 10.sp)
-                                        else -> {
-                                            val decision = ManualLiveSizingPolicy.calculate(
-                                                ManualLiveSizingInput(
-                                                    accountEquityInr = ManualLiveSizingPolicy.DEFAULT_EQUITY_INR,
-                                                    activeMarginInr = activeMargin,
-                                                    aggregateOpenRiskInr = openRisk,
-                                                    usdtInr = fx,
-                                                    entryPriceUsdt = candidate.entry,
-                                                    stopPriceUsdt = candidate.stop,
-                                                    side = candidate.side,
-                                                    leverage = ManualLiveSizingPolicy.DEFAULT_MAX_LEVERAGE
-                                                )
-                                            )
-                                            if (decision.result == null) {
-                                                Text("Sizing blocked · ${decision.rejectionReason}", color = Color(0xFFFFD58A), fontSize = 10.sp)
-                                            } else {
-                                                val size = decision.result
-                                                Text("Top verified setup · ${candidate.symbol} · ${candidate.side}", color = Green, fontWeight = FontWeight.Bold, fontSize = 11.sp)
-                                                Text("Est. quantity ${"%.6f".format(size.quantityBase)} · Notional ${"%.2f".format(size.notionalUsdt)} USDT", color = Color.White, fontSize = 11.sp)
-                                                Text("Required margin ₹${"%.0f".format(size.marginRequiredInr)} · Estimated loss at structural SL ₹${"%.0f".format(size.estimatedStopRiskInr)} · stop-risk ${"%.3f".format(size.effectiveStopRiskPctOfNotional)}% of notional", color = Muted, fontSize = 10.sp)
-                                                Text("Uses 0.0375% fee each side (0.075% round trip) and estimated stop-exit slippage. Round quantity DOWN to Binance symbol step size. Funding, sudden gaps and liquidation are not guaranteed by this estimate; check Binance's current contract filters before manual order entry.", color = Color(0xFFFFD58A), fontSize = 9.sp)
-                                            }
-                                        }
-                                    }
-                                } }
-                                item { PremiumCard("RISK CONTROLS", "USDⓈ-M perpetual paper simulation · mark-price valuation · no live orders") {
-                                    Text("Maximum positions: $MAX_OPEN_POSITIONS · $50,000 notional cap per position", color = Muted, fontSize = 11.sp)
-                                    Text("Protective stop uses Futures mark price · 0.5% per-trade risk ceiling · 2% aggregate open-risk ceiling. Binance funding settlements are included when confirmed from exchange history; an unresolved payment blocks the evidence gate.", color = Muted, fontSize = 10.sp)
-                                } }
-                                item { PremiumCard("CONNECTION & SCANNER", "Runtime diagnostics") {
-                                    Text("USDⓈ-M API: $apiStatus", color = Color.White, fontSize = 11.sp)
-                                    Text(fundingStatus, color = if (fundingStatus.contains("pending", true)) Color(0xFFFFD58A) else Muted, fontSize = 10.sp)
-                                    Text("Eligible: $discovered · Analysed: $analysed · Ticker monitor: ${trackedSymbols.size}", color = Muted, fontSize = 10.sp)
-                                    Text("Updated: $updated", color = Muted, fontSize = 10.sp)
-                                    Text(status, color = Muted, fontSize = 10.sp)
-                                } }
+                            },
+                            modifier = Modifier.weight(1f).heightIn(min = 52.dp),
+                            colors = ButtonDefaults.outlinedButtonColors(contentColor = if (running) Red else Green)
+                        ) {
+                            Text(if (running) "PAUSE PAPER" else "START PAPER", fontSize = 11.sp, fontWeight = FontWeight.Bold)
+                        }
+                    }
+                }
+                if (scanning) {
+                    item {
+                        Column(verticalArrangement = Arrangement.spacedBy(5.dp)) {
+                            if (scanTotal > 0) {
+                                LinearProgressIndicator(
+                                    progress = (scanProgress.toFloat() / scanTotal).coerceIn(0f, 1f),
+                                    modifier = Modifier.fillMaxWidth()
+                                )
+                                Text("Analysing $scanProgress / $scanTotal contracts", color = Gold, fontSize = 10.sp)
+                            } else {
+                                LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
+                                Text("Loading Binance market data…", color = Gold, fontSize = 10.sp)
                             }
                         }
                     }
+                }
+                item { SignalPanel(signals, scanStatus, primaryRejection) }
+                item {
+                    Text(
+                        "Paper wallet $350,000 · Open paper slots ${engine.positions.size}/$MAX_OPEN_POSITIONS",
+                        color = Muted,
+                        fontSize = 10.sp
+                    )
+                }
+                if (discovered > 0 || analysed > 0) {
+                    item {
+                        Text(
+                            "$discovered eligible · $analysed analysed",
+                            color = Muted,
+                            fontSize = 9.sp
+                        )
+                    }
+                }
+                item {
+                    Text(
+                        "Signal-only app · check the displayed prices on Binance before manual order entry. No live orders are placed.",
+                        color = Muted,
+                        fontSize = 9.sp
+                    )
                 }
             }
         }
@@ -2596,39 +2238,39 @@ private fun ChartPanel(symbol: String, interval: String, candles: List<OhlcCandl
 }
 
 @Composable
-private fun SignalPanel(signals: List<Signal>) {
-    PremiumCard("TRADE SETUP", "Verified direction · executable entry · target · stop-loss") {
+private fun SignalPanel(
+    signals: List<Signal>,
+    scanStatus: String,
+    primaryRejection: String
+) {
+    PremiumCard("TRADE SETUP", "Verified direction and executable prices") {
         if (signals.isEmpty()) {
             Text(
-                "No verified setup right now. Tap Scan market to check again.",
-                color = Muted,
-                fontSize = 11.sp
+                if (scanStatus.isBlank()) "No verified trade available. Scan the market to check."
+                else scanStatus,
+                color = Color.White,
+                fontSize = 12.sp
             )
+            if (primaryRejection.isNotBlank()) {
+                Text("Main rejection: $primaryRejection", color = Muted, fontSize = 9.sp)
+            }
         }
         signals.take(10).forEach { signal ->
             Column(
-                Modifier.fillMaxWidth().padding(vertical = 9.dp),
+                Modifier.fillMaxWidth().padding(vertical = 8.dp),
                 verticalArrangement = Arrangement.spacedBy(8.dp)
             ) {
                 Row(
                     Modifier.fillMaxWidth(),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    Column(Modifier.weight(1f).widthIn(min = 0.dp)) {
-                        Text(
-                            signal.symbol,
-                            color = Color.White,
-                            fontWeight = FontWeight.Bold,
-                            fontSize = 14.sp,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis
-                        )
-                        Text(
-                            "${signal.timeframeMinutes}m technical setup",
-                            color = Muted,
-                            fontSize = 9.sp
-                        )
-                    }
+                    Text(
+                        signal.symbol,
+                        color = Color.White,
+                        fontWeight = FontWeight.Bold,
+                        fontSize = 15.sp,
+                        modifier = Modifier.weight(1f)
+                    )
                     Text(
                         if (signal.side == "LONG") "LONG ↑" else "SHORT ↓",
                         color = if (signal.side == "LONG") Green else Color(0xFFFF9C76),
@@ -2638,36 +2280,32 @@ private fun SignalPanel(signals: List<Signal>) {
                 }
                 Row(
                     Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    horizontalArrangement = Arrangement.spacedBy(6.dp)
                 ) {
                     Column(Modifier.weight(1f).widthIn(min = 0.dp)) {
-                        Text("ENTRY", color = Gold, fontSize = 9.sp, fontWeight = FontWeight.Bold, maxLines = 1)
-                        Text(price(signal.entry), color = Color.White, fontSize = 13.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, softWrap = false, overflow = TextOverflow.Ellipsis)
+                        Text("ENTRY", color = Gold, fontSize = 9.sp, fontWeight = FontWeight.Bold)
+                        Text(price(signal.entry), color = Color.White, fontSize = 13.sp, maxLines = 1, softWrap = false)
                     }
                     Column(Modifier.weight(1f).widthIn(min = 0.dp)) {
-                        Text("TARGET", color = Green, fontSize = 9.sp, fontWeight = FontWeight.Bold, maxLines = 1)
-                        Text(price(signal.target), color = Color.White, fontSize = 13.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, softWrap = false, overflow = TextOverflow.Ellipsis)
+                        Text("TARGET", color = Green, fontSize = 9.sp, fontWeight = FontWeight.Bold)
+                        Text(price(signal.target), color = Color.White, fontSize = 13.sp, maxLines = 1, softWrap = false)
                     }
                     Column(Modifier.weight(1f).widthIn(min = 0.dp)) {
-                        Text("STOP-LOSS", color = Red, fontSize = 9.sp, fontWeight = FontWeight.Bold, maxLines = 1)
-                        Text(price(signal.stop), color = Color.White, fontSize = 13.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, softWrap = false, overflow = TextOverflow.Ellipsis)
+                        Text("STOP-LOSS", color = Red, fontSize = 9.sp, fontWeight = FontWeight.Bold)
+                        Text(price(signal.stop), color = Color.White, fontSize = 13.sp, maxLines = 1, softWrap = false)
                     }
                 }
                 Text(
-                    "Expected net target +${"%.3f".format(signal.targetNetPct)}% after estimated fees/slippage.",
+                    "Expected net target +${"%.3f".format(signal.targetNetPct)}% after estimated costs.",
                     color = Green,
                     fontSize = 9.sp
-                )
-                Text(
-                    "Direction checked at scan time. Re-scan if price changes before manual entry; market direction can reverse.",
-                    color = Muted,
-                    fontSize = 8.sp
                 )
             }
             HorizontalDivider(color = Panel2)
         }
     }
 }
+
 @Composable
 private fun CandleChart(data: List<OhlcCandle>) {
     if (data.isEmpty()) {

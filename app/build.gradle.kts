@@ -12,8 +12,8 @@ android {
         applicationId = "com.spledtrading.app"
         minSdk = 26
         targetSdk = 35
-        versionCode = 39
-        versionName = "2.9.21"
+        versionCode = 40
+        versionName = "2.9.22"
     }
 
     buildFeatures { compose = true }
