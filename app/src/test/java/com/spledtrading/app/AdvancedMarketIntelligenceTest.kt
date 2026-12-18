@@ -38,6 +38,8 @@ class AdvancedMarketIntelligenceTest {
         )
 
         assertTrue(result.scoreAdjustment > 0.0)
+        assertTrue(result.directionConfirmed)
+        assertTrue(result.supportingEvidence.size >= 2)
         assertTrue(result.summary.contains("15m aligned"))
         assertTrue(result.summary.contains("1h aligned"))
         assertTrue(result.summary.contains("taker delta"))
@@ -57,11 +59,12 @@ class AdvancedMarketIntelligenceTest {
         )
 
         assertTrue(result.scoreAdjustment < 0.0)
+        assertFalse(result.directionConfirmed)
         assertTrue(result.scoreAdjustment >= -6.0)
         assertTrue(result.summary.contains("opposed") || result.summary.contains("opposing"))
     }
 
-    @Test fun missingAdvancedFeedsStayNeutralAndDoNotBlockBaseSetup() {
+    @Test fun missingAdvancedFeedsDoNotCreateFalseDirectionConfirmation() {
         val result = AdvancedMarketIntelligence.evaluate(
             side = "SHORT",
             baseTimeframeBars = emptyList(),
@@ -71,6 +74,8 @@ class AdvancedMarketIntelligenceTest {
         )
 
         assertEquals(0.0, result.scoreAdjustment, 1e-9)
+        assertFalse(result.directionConfirmed)
+        assertTrue(result.directionReason.contains("need at least 2"))
         assertTrue(result.summary.contains("base setup retained"))
     }
 
@@ -219,5 +224,36 @@ class AdvancedMarketIntelligenceTest {
         )
         assertEquals(withoutFlow.scoreAdjustment, stale.scoreAdjustment, 1e-9)
         assertFalse(stale.summary.contains("live OFI"))
+    }
+}
+
+class DirectionConfirmationPolicyTest {
+    @Test fun twoIndependentConfirmationsAreRequired() {
+        val result = DirectionConfirmationPolicy.evaluate(mapOf(
+            "15m" to true, "1h" to true, "CVD" to false
+        ))
+        org.junit.Assert.assertTrue(result.accepted)
+        org.junit.Assert.assertEquals(2, result.supportingEvidence.size)
+        org.junit.Assert.assertEquals(1, result.opposingEvidence.size)
+    }
+
+    @Test fun multipleContradictionsReject() {
+        val result = DirectionConfirmationPolicy.evaluate(mapOf(
+            "15m" to false, "1h" to true, "CVD" to false
+        ))
+        org.junit.Assert.assertFalse(result.accepted)
+    }
+
+    @Test fun bothHigherTimeframesOpposingAlwaysReject() {
+        val result = DirectionConfirmationPolicy.evaluate(mapOf(
+            "15m" to false, "1h" to false, "CVD" to true, "structure" to true
+        ))
+        org.junit.Assert.assertFalse(result.accepted)
+        org.junit.Assert.assertTrue(result.rejectionReason.contains("15m and 1h"))
+    }
+
+    @Test fun oneConfirmationOrMissingEvidenceDoesNotPass() {
+        org.junit.Assert.assertFalse(DirectionConfirmationPolicy.evaluate(mapOf("15m" to true)).accepted)
+        org.junit.Assert.assertFalse(DirectionConfirmationPolicy.evaluate(emptyMap()).accepted)
     }
 }

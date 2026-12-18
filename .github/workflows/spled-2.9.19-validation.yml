@@ -109,7 +109,7 @@ jobs:
         run: |
           python3 tools/download_spled_binance_history.py \
             --symbols 150 \
-            --days 14 \
+            --days 30 \
             --workers 6 \
             --output app/src/test/resources/historical-2.9.19
 

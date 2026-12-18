@@ -197,6 +197,11 @@ private object BinancePublic {
         val rejection: String? = null,
         val candles: List<OhlcCandle>? = null
     )
+    private data class ContextSignalResult(
+        val signal: Signal,
+        val directionConfirmed: Boolean,
+        val rejectionReason: String
+    )
     private data class OpenInterestObservation(val value: Double, val timestampMs: Long)
     private data class AdvancedMarketSnapshot(
         val fifteenMinuteBars: List<OhlcCandle>,
@@ -1015,16 +1020,24 @@ private object BinancePublic {
                     ?.apply()
             }
         )
-        val contextSignals = coroutineScope {
+        val contextResults = coroutineScope {
             val gate = Semaphore(permits = MAX_CONCURRENT_ADVANCED_CONTEXT)
             contextCandidates.map { signal ->
                 async(Dispatchers.IO) {
                     gate.withPermit {
-                        if (rateLimited.get()) return@withPermit signal
+                        if (rateLimited.get()) {
+                            return@withPermit ContextSignalResult(
+                                signal, false, "Binance rate limit prevented direction confirmation"
+                            )
+                        }
                         val sourceBars = candlesBySymbolAndTimeframe[
                             signal.symbol to signal.timeframeMinutes
                         ].orEmpty()
-                        if (sourceBars.size < 30) return@withPermit signal
+                        if (sourceBars.size < 30) {
+                            return@withPermit ContextSignalResult(
+                                signal, false, "matching source timeframe context unavailable"
+                            )
+                        }
                         val matchingBtcBars = if (signal.timeframeMinutes == 1)
                             btcOneMinuteCandles else btcCandles
                         try {
@@ -1043,31 +1056,45 @@ private object BinancePublic {
                                 positioningSnapshot = snapshot.positioningSnapshot,
                                 ethBaseTimeframeBars = snapshot.ethBaseTimeframeBars
                             )
-                            signal.copy(
-                                score = (signal.score + context.scoreAdjustment).coerceIn(0.0, 98.0),
-                                reason = signal.reason + " · " + context.summary
+                            ContextSignalResult(
+                                signal = signal.copy(
+                                    score = (signal.score + context.scoreAdjustment).coerceIn(0.0, 98.0),
+                                    reason = signal.reason + " · " + context.summary
+                                ),
+                                directionConfirmed = context.directionConfirmed,
+                                rejectionReason = context.directionReason
                             )
                         } catch (e: BinanceRateLimitException) {
                             rateLimited.set(true)
-                            signal
+                            ContextSignalResult(signal, false, "Binance rate limit prevented direction confirmation")
                         } catch (e: kotlinx.coroutines.CancellationException) {
                             throw e
                         } catch (_: Exception) {
-                            signal
+                            ContextSignalResult(signal, false, "advanced direction data unavailable")
                         }
                     }
                 }
             }.awaitAll()
         }
-        val enrichedBySymbol = contextCandidates.zip(contextSignals).associate { it.first.symbol to it.second }
-        val candidates = preliminaryCandidates.map { signal ->
-            val enriched = enrichedBySymbol[signal.symbol] ?: signal
-            val preliminaryNetRisk = enriched.targetNetPct / (enriched.stopPct + (NetProfitPolicy.estimatedRoundTripCostPct(enriched.spreadPct) ?: NetProfitPolicy.ROUND_TRIP_FEE_PCT)).coerceAtLeast(0.05)
-            enriched.copy(rankingScore = OpportunityRankingPolicy.rankScore(
-                enriched.score, preliminaryNetRisk, enriched.targetNetPct,
-                enriched.spreadPct, enriched.estimatedMinutesToTarget
-            ))
-        }.sortedByDescending { it.rankingScore }
+        contextCandidates.zip(contextResults)
+            .filterNot { it.second.directionConfirmed }
+            .forEach { (_, result) ->
+                val key = "Direction confirmation · " + result.rejectionReason
+                rejectionReasons[key] = (rejectionReasons[key] ?: 0) + 1
+            }
+        val candidates = contextCandidates.zip(contextResults)
+            .filter { it.second.directionConfirmed }
+            .map { (_, result) ->
+                val enriched = result.signal
+                val preliminaryNetRisk = enriched.targetNetPct /
+                    (enriched.stopPct + (NetProfitPolicy.estimatedRoundTripCostPct(enriched.spreadPct)
+                        ?: NetProfitPolicy.ROUND_TRIP_FEE_PCT)).coerceAtLeast(0.05)
+                enriched.copy(rankingScore = OpportunityRankingPolicy.rankScore(
+                    enriched.score, preliminaryNetRisk, enriched.targetNetPct,
+                    enriched.spreadPct, enriched.estimatedMinutesToTarget
+                ))
+            }
+            .sortedByDescending { it.rankingScore }
         // Verify every preliminary candidate; the old top-20 cap hid lower-ranked valid setups.
         val livePrices = if (candidates.isEmpty()) emptyMap() else
             runCatching { fetchPrices(candidates.map { it.symbol }) }.getOrDefault(emptyMap())

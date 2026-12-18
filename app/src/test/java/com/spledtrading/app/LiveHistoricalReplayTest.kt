@@ -336,7 +336,7 @@ class LiveHistoricalReplayTest {
             val preliminary = rawCandidates.groupBy { it.symbol }
                 .values.mapNotNull { group -> group.maxByOrNull { it.rankingScore } }
                 .sortedByDescending { it.rankingScore }
-            val advanced = preliminary.take(MAX_ADVANCED_CONTEXT_SYMBOLS).associate { candidate ->
+            val advanced = preliminary.take(MAX_ADVANCED_CONTEXT_SYMBOLS).mapNotNull { candidate ->
                 val pair = bySymbol[candidate.symbol]!!
                 val baseBenchmark = if (candidate.timeframeMinutes == 1) btc.oneMinute else btc.fiveMinute
                 val ethBase = if (candidate.timeframeMinutes == 1) eth.oneMinute else eth.fiveMinute
@@ -360,14 +360,14 @@ class LiveHistoricalReplayTest {
                     positioningSnapshot = null,
                     ethBaseTimeframeBars = window(ethBase, ethIndex, 99)
                 )
+                if (!context.directionConfirmed) return@mapNotNull null
                 val score = (candidate.adjustedScore + context.scoreAdjustment).coerceIn(0.0, 98.0)
-                candidate.symbol to candidate.copy(
+                candidate.copy(
                     adjustedScore = score,
                     rankingScore = rankingScore(candidate.plan, score)
                 )
             }
-            val ranked = preliminary.map { advanced[it.symbol] ?: it }
-                .sortedByDescending { it.rankingScore }
+            val ranked = advanced.sortedByDescending { it.rankingScore }
 
             val verified = mutableListOf<Pair<Candidate, ExecutablePlan>>()
             for (candidate in ranked) {
