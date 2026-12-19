@@ -55,11 +55,8 @@ s, n = pattern.subn(replacement, s, count=1)
 if n != 1:
     raise SystemExit(f"Futures fetchPrices replacement expected one function, found {n}")
 print("PATCHED USD-M ticker price retrieval")
-replace_once(
-    'if (volumeRatio < 0.65 || atrPct !in 0.10..4.5) return null',
-    'if (volumeRatio < 1.50 || atrPct !in 0.80..4.5) return null',
-    "V2.9 LIVE SIGNALS volume/ATR thresholds"
-)
+# Volume/ATR gates and pullback/range signal fields are applied by
+# scripts/upgrade_live_signals.py before this Futures transport port.
 replace_once(
     'val fee = .001',
     'val fee = .00075',
@@ -81,7 +78,11 @@ required = [
     'interval=15m&limit=120', 'interval=1h&limit=70', 'interval=4h&limit=70',
     'volumeRatio < 1.50', 'atrPct !in 0.80..4.5',
     'longVotes >= 4', 'shortVotes >= 4', 'directionalVotes * 6.0',
-    'BTC counter-trend (-7)', 'take(500)', 'ranked.take(250)', 'take(7)'
+    'BTC counter-trend (-7)', 'take(500)', 'ranked.take(250)', 'take(7)',
+    'volumeRatio < 1.50', 'atrPct !in 0.80..4.5',
+    'val pullbackEntry =', 'val confirmationPrice =',
+    'val rangeLow = last - atr', 'val rangeHigh = last + atr',
+    'rangeHorizonMinutes', 'EXPECTED'
 ]
 missing = [x for x in required if x not in s]
 if missing:
