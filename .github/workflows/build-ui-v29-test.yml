@@ -1,0 +1,14 @@
+name: SPLED UI V2.9 build trigger check
+on:
+  push:
+    branches:
+      - feat/2.9.24-style-usdm
+    paths:
+      - '.github/workflows/build-ui-v29-test.yml'
+  workflow_dispatch:
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Confirm workflow starts
+        run: echo "workflow started"
