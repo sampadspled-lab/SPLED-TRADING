@@ -42,7 +42,7 @@ new='''        return Signal(symbol, side, combinedScore, last, target, review, 
 assert old in s
 s=s.replace(old,new,1)
 old='''PremiumCard("LIVE SIGNALS", "Top-5 weighted ranking · ML class confidence is not win probability")'''
-new='''PremiumCard("LIVE SIGNALS", "ML-assisted ranking · ATR ≥ 0.8% · volume ≥ 1.5x · estimated range rechecked every 15m")'''
+new='''PremiumCard("LIVE SIGNALS", "Technical-only ranking · ATR ≥ 0.8% · volume ≥ 1.5x · estimated range rechecked every 15m")'''
 assert old in s
 s=s.replace(old,new,1)
 old='''            Row(Modifier.fillMaxWidth().padding(vertical = 5.dp), verticalAlignment = Alignment.CenterVertically) {
