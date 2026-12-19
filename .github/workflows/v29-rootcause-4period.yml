@@ -1,0 +1,86 @@
+name: SPLED V2.9.0 Deep Root-Cause Replay (Research Only)
+
+on:
+  push:
+    branches:
+      - research/v29-deep-rootcause-2026
+    paths:
+      - ".github/scripts/backtest_v29_usdm_rootcause_4period.py"
+      - ".github/scripts/upgrade_live_signals.py"
+      - ".github/scripts/port_usdm.py"
+      - ".github/workflows/v29-rootcause-4period.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: spled-v29-deep-rootcause-new-account
+  cancel-in-progress: false
+
+jobs:
+  replay:
+    runs-on: ubuntu-latest
+    timeout-minutes: 240
+    steps:
+      - name: Checkout isolated research branch
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ github.ref_name }}
+          fetch-depth: 0
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Install numerical dependency
+        run: python -m pip install --disable-pip-version-check numpy
+
+      - name: Retrieve exact V2.9.0 source fixture
+        shell: bash
+        run: |
+          set -euo pipefail
+          curl --fail --location --retry 3 --retry-delay 2 \
+            "https://raw.githubusercontent.com/sampadpadhi777-cmd/SPLED-TRADING/main/SPLED_TRADING_V2_9_0_UNITTEST_FIXED_SOURCE.zip" \
+            --output SPLED_TRADING_V2_9_0_UNITTEST_FIXED_SOURCE.zip
+          test -s SPLED_TRADING_V2_9_0_UNITTEST_FIXED_SOURCE.zip
+          sha256sum SPLED_TRADING_V2_9_0_UNITTEST_FIXED_SOURCE.zip
+
+      - name: Compile and run full root-cause replay
+        shell: bash
+        run: |
+          set -euo pipefail
+          python -m py_compile .github/scripts/backtest_v29_usdm_rootcause_4period.py
+          python -u .github/scripts/backtest_v29_usdm_rootcause_4period.py 2>&1 | tee rootcause-4period-replay.log
+
+      - name: Upload diagnostics (non-blocking)
+        if: always()
+        continue-on-error: true
+        uses: actions/upload-artifact@v4
+        with:
+          name: spled-v29-deep-rootcause-results
+          path: |
+            results/v2.9.0-usdm-rootcause-4period-summary.md
+            results/v2.9.0-usdm-rootcause-4period-summary.json
+            results/v2.9.0-usdm-rootcause-4period-trades.csv
+            rootcause-4period-replay.log
+          if-no-files-found: warn
+          retention-days: 14
+
+      - name: Publish replay results to this research branch
+        if: success()
+        shell: bash
+        run: |
+          set -euo pipefail
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add results/v2.9.0-usdm-rootcause-4period-summary.md \
+                  results/v2.9.0-usdm-rootcause-4period-summary.json \
+                  results/v2.9.0-usdm-rootcause-4period-trades.csv
+          if git diff --cached --quiet; then
+            echo "No report changes to publish."
+            exit 0
+          fi
+          git commit -m "Publish V2.9.0 deep root-cause replay results"
+          git push origin "HEAD:${GITHUB_REF_NAME}"
