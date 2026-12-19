@@ -42,7 +42,7 @@ jobs:
         run: |
           set -euo pipefail
           curl --fail --location --retry 3 --retry-delay 2 \
-            "https://raw.githubusercontent.com/sampadpadhi777-cmd/SPLED-TRADING/main/SPLED_TRADING_V2_9_0_UNITTEST_FIXED_SOURCE.zip" \
+            "https://github.com/sampadpadhi777-cmd/SPLED-TRADING/raw/refs/heads/main/SPLED_TRADING_V2_9_0_UNITTEST_FIXED_SOURCE.zip" \
             --output SPLED_TRADING_V2_9_0_UNITTEST_FIXED_SOURCE.zip
           test -s SPLED_TRADING_V2_9_0_UNITTEST_FIXED_SOURCE.zip
           sha256sum SPLED_TRADING_V2_9_0_UNITTEST_FIXED_SOURCE.zip
