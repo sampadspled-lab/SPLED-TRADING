@@ -1,0 +1,136 @@
+name: SPLED 3.6.7 UI + V2.9 Engine — USD-M Futures APK
+
+on:
+  push:
+    branches: [feat/2.9.24-style-usdm]
+    paths:
+      - 'scripts/merge_v29_into_367.py.gz.b64'
+      - 'scripts/verify_ui_v29_usdm.py'
+      - '.github/workflows/build-ui-v29-usdm.yml'
+      - 'source/SPLED_TRADING_V2_9_0_UNITTEST_FIXED_SOURCE.zip'
+      - 'SPLED_TRADING_3_6_7_SOURCE.zip'
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: spled-ui367-v29-usdm-build
+  cancel-in-progress: true
+
+jobs:
+  build:
+    name: Keep 3.6.7 UI, use V2.9 engine, target USD-M Futures
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Set up JDK 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - name: Set up Android SDK
+        uses: android-actions/setup-android@v4
+        with:
+          packages: 'platform-tools platforms;android-35 build-tools;35.0.0'
+          accept-android-sdk-licenses: true
+          log-accepted-android-sdk-licenses: false
+
+      - name: Set up Gradle 8.9
+        uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.9'
+
+      - name: Extract the new UI source and old engine source
+        shell: bash
+        run: |
+          set -euo pipefail
+          unzip -t SPLED_TRADING_3_6_7_SOURCE.zip
+          unzip -t source/SPLED_TRADING_V2_9_0_UNITTEST_FIXED_SOURCE.zip
+          mkdir -p .work/new-ui .work/legacy
+          unzip -q SPLED_TRADING_3_6_7_SOURCE.zip -d .work/new-ui
+          unzip -q source/SPLED_TRADING_V2_9_0_UNITTEST_FIXED_SOURCE.zip -d .work/legacy
+          test -f .work/new-ui/app/src/main/java/com/spledtrading/app/MainActivity.kt
+          test -f .work/legacy/app/src/main/java/com/spledtrading/app/MainActivity.kt
+
+      - name: Merge the V2.9 engine into the existing 3.6.7 UI shell
+        shell: bash
+        run: |
+          set -euo pipefail
+          base64 -d scripts/merge_v29_into_367.py.gz.b64 | gzip -dc > .work/merge_v29_into_367.py
+          python3 .work/merge_v29_into_367.py
+
+      - name: Validate the UI and engine source split
+        shell: bash
+        run: |
+          set -euo pipefail
+          python3 scripts/verify_ui_v29_usdm.py
+          grep -q 'versionName = "3.6.7"' .work/new-ui/app/build.gradle.kts
+          grep -q 'applicationId = "com.spledtrading.app"' .work/new-ui/app/build.gradle.kts
+          mkdir -p .work/new-ui/docs
+          cp docs/V29_TECHNICAL_INVENTORY.md .work/new-ui/docs/V29_TECHNICAL_INVENTORY.md
+          cat > .work/new-ui/README.md <<'EOF'
+# SPLED TRADING — 3.6.7 UI + V2.9.0 Engine on Binance USD-M Futures
+
+Presentation layer: existing SPLED 3.6.7 Compose UI, navigation, dashboard pages, charts, visual components and card layout.
+
+Active trading engine: V2.9.0 from original workflow run 46113030311, including the final live-signal patch. The newer 3.6.7 5-minute decision engine is not the active signal source.
+
+Market transport only: Binance Spot REST/WebSocket is adapted to Binance USD-M Futures USDT perpetuals.
+
+Active V2.9 logic: top-500 discovery, top-250 deep analysis, top-7 signals; 15m/1h/4h EMA 9/21, MACD 12/26/9, RSI 14 and divergence, ATR 14, relative 15m volume, BTC 1h EMA regime, six-vote consensus, final volume >=1.50x and ATR 0.80%-4.50% filters, pullback/confirmation and 15m working range.
+
+Legacy paper engine: 350,000 USDT reference capital, fixed 50,000 USDT notional, seven slots, 0.075% Futures fee per side and 0.05% slippage assumption per side. Hybrid trailing exit retained. As in V2.9, displayed ATR stop is informational only; no hard stop execution, daily loss lockout or finite time stop. The legacy leverage selector does not change fixed-notional sizing.
+
+Manual real mode is read-only; no exchange orders are placed. The embedded backtest is a simplified EMA/RSI replay, not full six-vote strategy validation. No profitability or accuracy claim is made.
+
+See TECHNICAL_ENGINE_SPEC.md and docs/V29_TECHNICAL_INVENTORY.md.
+EOF
+          cat > .work/new-ui/TECHNICAL_ENGINE_SPEC.md <<'EOF'
+# Active engine contract
+
+- UI source: SPLED TRADING 3.6.7.
+- Active strategy source: SPLED TRADING V2.9.0 from workflow run 46113030311 plus its final live-signal patch.
+- Market: Binance USD-M Futures USDT perpetual contracts only.
+- The 3.6.7 5-minute EMA/DMI/impulse/RSI7 engine, structural stop planner, reward/risk gates and order-book ranking do not drive signal decisions.
+- V2.9 six-vote signal engine, top-500/top-250/top-7 scanner, original paper-exit policy and simplified backtest are retained.
+- Legacy engine limitations are unchanged: no executed hard stop, no finite time stop, no daily-loss lockout, and read-only live execution.
+- The 3.6.7 UI shell remains; signal cards show the legacy engine's fields in the new visual system.
+
+USD-M data mapping: fapi.binance.com REST, /fapi/v1 endpoints, PERPETUAL + USDT margin/quote contract selection, and fstream.binance.com ticker stream.
+EOF
+
+      - name: Run existing Android unit tests
+        working-directory: .work/new-ui
+        run: gradle --no-daemon --stacktrace :app:testDebugUnitTest
+
+      - name: Assemble Android APK
+        working-directory: .work/new-ui
+        run: gradle --no-daemon --stacktrace :app:assembleDebug
+
+      - name: Verify APK and package the integrated source
+        shell: bash
+        run: |
+          set -euo pipefail
+          APK='.work/new-ui/app/build/outputs/apk/debug/app-debug.apk'
+          test -s "$APK"
+          file "$APK"
+          sha256sum "$APK" | tee "$APK.sha256"
+          (cd .work/new-ui && zip -qr ../../SPLED_TRADING_3_6_7_UI_V29_USDM_SOURCE.zip .)
+          test -s SPLED_TRADING_3_6_7_UI_V29_USDM_SOURCE.zip
+
+      - name: Publish APK and integrated source bundle
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: spled-3.6.7-ui-v29-usdm-build-${{ github.run_number }}
+          name: SPLED 3.6.7 UI + V2.9 Engine — USD-M build ${{ github.run_number }}
+          prerelease: true
+          files: |
+            .work/new-ui/app/build/outputs/apk/debug/app-debug.apk
+            .work/new-ui/app/build/outputs/apk/debug/app-debug.apk.sha256
+            SPLED_TRADING_3_6_7_UI_V29_USDM_SOURCE.zip
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
