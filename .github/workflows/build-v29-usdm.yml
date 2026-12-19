@@ -5,6 +5,7 @@ on:
     paths:
       - 'source/SPLED_TRADING_V2_9_0_UNITTEST_FIXED_SOURCE.zip'
       - 'scripts/port_v29_usdm.py'
+      - 'scripts/upgrade_live_signals.py'
       - '.github/workflows/build-v29-usdm.yml'
   workflow_dispatch:
 permissions:
@@ -39,6 +40,8 @@ jobs:
           mkdir -p .work/source
           unzip -q source/SPLED_TRADING_V2_9_0_UNITTEST_FIXED_SOURCE.zip -d .work/source
           test -f .work/source/app/src/main/java/com/spledtrading/app/MainActivity.kt
+      - name: Apply original V2.9 live signal upgrade
+        run: python3 scripts/upgrade_live_signals.py
       - name: Port V2.9 strategy transport to USD-M Futures
         run: python3 scripts/port_v29_usdm.py
       - name: Verify USD-M-only source and preserved strategy
@@ -49,6 +52,10 @@ jobs:
           ! grep -q '/api/v3/' .work/source/app/src/main/java/com/spledtrading/app/MainActivity.kt
           grep -q 'volumeRatio < 1.50' .work/source/app/src/main/java/com/spledtrading/app/MainActivity.kt
           grep -q 'atrPct !in 0.80..4.5' .work/source/app/src/main/java/com/spledtrading/app/MainActivity.kt
+          grep -q 'pullbackEntry' .work/source/app/src/main/java/com/spledtrading/app/MainActivity.kt
+          grep -q 'confirmationPrice' .work/source/app/src/main/java/com/spledtrading/app/MainActivity.kt
+          grep -q 'rangeLow' .work/source/app/src/main/java/com/spledtrading/app/MainActivity.kt
+          grep -q 'rangeHigh' .work/source/app/src/main/java/com/spledtrading/app/MainActivity.kt
       - name: Run original unit tests
         working-directory: .work/source
         run: gradle --no-daemon --stacktrace :app:testDebugUnitTest
