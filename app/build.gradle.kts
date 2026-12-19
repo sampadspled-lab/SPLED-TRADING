@@ -12,8 +12,8 @@ android {
         applicationId = "com.spledtrading.app"
         minSdk = 26
         targetSdk = 35
-        versionCode = 36
-        versionName = "2.9.18"
+        versionCode = 43
+        versionName = "2.9.25"
     }
 
     buildFeatures { compose = true }
@@ -39,4 +39,11 @@ dependencies {
     implementation("com.squareup.okhttp3:okhttp:4.12.0")
     testImplementation("junit:junit:4.13.2")
     debugImplementation("androidx.compose.ui:ui-tooling")
+}
+
+
+// The historical replay loads multiple weeks of 1m/5m futures candles in one JVM.
+// Give unit-test workers enough heap for that bounded dataset.
+tasks.withType<org.gradle.api.tasks.testing.Test>().configureEach {
+    maxHeapSize = "1g"
 }

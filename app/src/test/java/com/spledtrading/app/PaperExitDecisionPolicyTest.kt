@@ -80,7 +80,7 @@ class PaperExitDecisionPolicyTest {
         )
     }
 
-    @Test fun maximumHoldingTimeIsExactlyFifteenMinutesAndDoesNotOverridePriceExits() {
+    @Test fun maximumHoldingTimeIsExactlySixtyMinutesAndDoesNotOverridePriceExits() {
         val openedAt = 10_000L
         assertNull(PaperExitDecisionPolicy.decide(
             "LONG", 100.0, 99.0, 101.0,

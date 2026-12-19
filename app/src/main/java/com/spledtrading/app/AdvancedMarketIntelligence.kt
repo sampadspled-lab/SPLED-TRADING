@@ -19,9 +19,12 @@ internal data class OrderBookNotional(
 }
 
 internal data class AdvancedContextAdjustment(
-    /** Ranking-only adjustment; this object never accepts or rejects a trade. */
     val scoreAdjustment: Double,
-    val summary: String
+    val summary: String,
+    val directionConfirmed: Boolean,
+    val directionReason: String,
+    val supportingEvidence: List<String>,
+    val opposingEvidence: List<String>
 )
 
 /**
@@ -42,20 +45,27 @@ internal object AdvancedMarketIntelligence {
         btcBaseTimeframeMinutes: Int = baseTimeframeMinutes,
         openInterestChangePct: Double? = null,
         orderBook: OrderBookNotional? = null,
-        orderFlow: OrderFlowMetrics? = null
+        orderFlow: OrderFlowMetrics? = null,
+        positioningSnapshot: FuturesPositioningSnapshot? = null,
+        ethBaseTimeframeBars: List<OhlcCandle> = emptyList()
     ): AdvancedContextAdjustment {
         if (side != "LONG" && side != "SHORT") {
-            return AdvancedContextAdjustment(0.0, "advanced context unavailable")
+            return AdvancedContextAdjustment(
+                0.0, "advanced context unavailable", false,
+                "invalid trade side", emptyList(), emptyList()
+            )
         }
 
         val direction = if (side == "LONG") 1.0 else -1.0
         var adjustment = 0.0
         val notes = mutableListOf<String>()
+        val directionalEvidence = linkedMapOf<String, Boolean>()
 
         fun applyFrame(name: String, bars: List<OhlcCandle>, weight: Double) {
             val trend = trendDirection(bars)
             if (trend == 0) return
             val aligned = trend * direction > 0.0
+            directionalEvidence[name] = aligned
             adjustment += if (aligned) weight else -weight
             notes += "$name ${if (aligned) "aligned" else "opposed"}"
         }
@@ -65,6 +75,7 @@ internal object AdvancedMarketIntelligence {
         val structure = structureEvent(baseTimeframeBars)
         if (structure.direction != 0) {
             val aligned = structure.direction * direction > 0.0
+            directionalEvidence["structure"] = aligned
             adjustment += if (aligned) 2.0 else -2.0
             notes += "${if (aligned) "supportive" else "opposing"} ${structure.label}"
         }
@@ -74,6 +85,8 @@ internal object AdvancedMarketIntelligence {
         if (availableCvd.isNotEmpty()) {
             val alignedCount = availableCvd.count { it * direction >= 0.06 }
             val opposingCount = availableCvd.count { it * direction <= -0.06 }
+            if (alignedCount >= 2) directionalEvidence["CVD"] = true
+            else if (opposingCount >= 2) directionalEvidence["CVD"] = false
             adjustment += when {
                 alignedCount >= 2 -> 2.0
                 alignedCount == 1 && opposingCount == 0 -> 1.0
@@ -89,9 +102,11 @@ internal object AdvancedMarketIntelligence {
         if (relativeStrength != null) {
             val signedStrength = relativeStrength * direction
             if (signedStrength >= 0.03) {
+                directionalEvidence["BTC relative strength"] = true
                 adjustment += 1.0
                 notes += "relative strength supportive"
             } else if (signedStrength <= -0.03) {
+                directionalEvidence["BTC relative strength"] = false
                 adjustment -= 1.0
                 notes += "relative strength weak"
             }
@@ -117,10 +132,12 @@ internal object AdvancedMarketIntelligence {
             val signedPressure = bookImbalance * direction
             when {
                 signedPressure >= 0.12 -> {
+                    directionalEvidence["order book"] = true
                     adjustment += 2.0
                     notes += "depth pressure supportive"
                 }
                 signedPressure <= -0.12 -> {
+                    directionalEvidence["order book"] = false
                     adjustment -= 2.0
                     notes += "depth pressure opposing"
                 }
@@ -149,6 +166,11 @@ internal object AdvancedMarketIntelligence {
                 else -> notes += "live OFI neutral"
             }
             val signedAggressor = flow.signedTradePressure * direction
+            if (signedOfi >= 0.20 && signedAggressor >= 0.25) {
+                directionalEvidence["live order flow"] = true
+            } else if (signedOfi <= -0.20 && signedAggressor <= -0.25) {
+                directionalEvidence["live order flow"] = false
+            }
             when {
                 flow.tradeCount >= 3 && signedAggressor >= 0.25 -> {
                     adjustment += 1.0
@@ -183,14 +205,59 @@ internal object AdvancedMarketIntelligence {
             }
         }
 
+        // Futures positioning, broad market state and squeeze context are soft ranking inputs.
+        val contextNowMs = BinanceServerClock.nowMs().takeIf { it > 0L } ?: System.currentTimeMillis()
+        val positioning = FuturesPositioningIntelligence.evaluate(
+            side, positioningSnapshot, contextNowMs, recentReturnPct(baseTimeframeBars, 6)
+        )
+        if (positioning.usableFields > 0) {
+            adjustment += positioning.scoreAdjustment
+            notes += positioning.summary
+        }
+
+        val regime = MarketRegimeClassifier.classify(baseTimeframeBars)
+        when {
+            regime.directionalBias * direction > 0.0 -> {
+                directionalEvidence["local market regime"] = true
+                adjustment += 0.50
+            }
+            regime.directionalBias * direction < 0.0 -> {
+                directionalEvidence["local market regime"] = false
+                adjustment -= 0.50
+            }
+            regime.regime == MarketRegime.HIGH_VOLATILITY -> adjustment -= 0.25
+        }
+        if (regime.regime != MarketRegime.UNKNOWN) notes += regime.summary
+
+        val crossAsset = CrossAssetIntelligence.evaluate(
+            side, baseTimeframeBars, btcBaseTimeframeBars, ethBaseTimeframeBars
+        )
+        if (crossAsset.btcReturnPct != null) {
+            if (crossAsset.scoreAdjustment >= 1.0) directionalEvidence["cross-asset context"] = true
+            else if (crossAsset.scoreAdjustment <= -1.0) directionalEvidence["cross-asset context"] = false
+            adjustment += crossAsset.scoreAdjustment
+            notes += crossAsset.summary
+        }
+
+        val squeeze = LiquidationSqueezeIntelligence.evaluate(side, orderFlow)
+        if (squeeze.pressure != SqueezePressure.UNKNOWN) {
+            adjustment += squeeze.scoreAdjustment
+            notes += squeeze.summary
+        }
+
         val summary = if (notes.isEmpty()) {
             "advanced context n/a · base setup retained"
         } else {
             "advanced: " + notes.joinToString(" · ")
         }
+        val decision = DirectionConfirmationPolicy.evaluate(directionalEvidence)
         return AdvancedContextAdjustment(
             scoreAdjustment = adjustment.coerceIn(-6.0, 8.0),
-            summary = summary
+            summary = summary,
+            directionConfirmed = decision.accepted,
+            directionReason = decision.rejectionReason,
+            supportingEvidence = decision.supportingEvidence,
+            opposingEvidence = decision.opposingEvidence
         )
     }
 

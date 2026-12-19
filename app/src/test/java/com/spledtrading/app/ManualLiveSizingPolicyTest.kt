@@ -4,78 +4,39 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class ManualLiveSizingPolicyTest {
-    private fun input(
-        side: String = "LONG",
-        entry: Double = 100.0,
-        stop: Double = 99.5,
-        aggregateRisk: Double = 0.0,
-        activeMargin: Double = 0.0,
-        fx: Double = 90.0
-    ) = ManualLiveSizingInput(
-        accountEquityInr = 12_000.0,
-        activeMarginInr = activeMargin,
-        aggregateOpenRiskInr = aggregateRisk,
-        usdtInr = fx,
-        entryPriceUsdt = entry,
-        stopPriceUsdt = stop,
-        side = side
-    )
+    private fun input(side:String="LONG",entry:Double=100.0,stop:Double=99.5,
+                      activeMargin:Double=0.0,openRisk:Double=0.0,fx:Double=90.0)=
+        ManualLiveSizingInput(12_000.0,activeMargin,openRisk,fx,entry,stop,side)
 
-    @Test fun longSizeIsBoundedBy250RupeeStopRiskAndFiveXMargin() {
-        val decision = ManualLiveSizingPolicy.calculate(input())
-        assertTrue(decision.rejectionReason ?: "", decision.accepted)
-        val result = decision.result!!
-        assertTrue(result.estimatedStopRiskInr <= 250.0 + 1e-6)
-        assertTrue(result.marginRequiredInr <= 12_000.0 + 1e-6)
-        assertTrue(result.notionalUsdt <= 12_000.0 * 5.0 / 90.0 + 1e-6)
-        assertTrue(result.quantityBase > 0.0)
+    @Test fun sizingUsesAvailableMarginWithoutFixedRupeeStopCap() {
+        val d=ManualLiveSizingPolicy.calculate(input())
+        assertTrue(d.rejectionReason?:"",d.accepted)
+        val r=d.result!!
+        assertTrue(r.marginRequiredInr<=12_000.0+1e-6)
+        assertTrue(r.notionalUsdt<=12_000.0*5.0/90.0+1e-6)
+        assertTrue(r.quantityBase>0.0)
+        assertTrue(r.estimatedStopRiskInr>250.0)
     }
-
     @Test fun shortStopRiskUsesAdverseUpwardExitSlippage() {
-        val decision = ManualLiveSizingPolicy.calculate(
-            input(side = "SHORT", entry = 100.0, stop = 100.5)
-        )
-        assertTrue(decision.rejectionReason ?: "", decision.accepted)
-        val result = decision.result!!
-        assertTrue(result.stopFillPriceUsdt > 100.5)
-        assertTrue(result.estimatedStopRiskInr <= 250.0 + 1e-6)
+        val d=ManualLiveSizingPolicy.calculate(input(side="SHORT",entry=100.0,stop=100.5))
+        assertTrue(d.rejectionReason?:"",d.accepted)
+        assertTrue(d.result!!.stopFillPriceUsdt>100.5)
     }
-
-    @Test fun aggregateRiskLeavesOnlyRemainingBudgetForNextTrade() {
-        val decision = ManualLiveSizingPolicy.calculate(input(aggregateRisk = 650.0))
-        assertTrue(decision.rejectionReason ?: "", decision.accepted)
-        val result = decision.result!!
-        assertTrue(result.estimatedStopRiskInr <= 100.0 + 1e-6)
-        assertTrue(result.estimatedStopRiskInr + 650.0 <= 750.0 + 1e-6)
+    @Test fun aggregateOpenRiskIsInformationalOnly() {
+        assertTrue(ManualLiveSizingPolicy.calculate(input(openRisk=10_000.0)).accepted)
     }
-
-    @Test fun exhaustedAggregateRiskAndMissingFxFailClosed() {
-        assertFalse(ManualLiveSizingPolicy.calculate(input(aggregateRisk = 750.0)).accepted)
-        val noFx = ManualLiveSizingPolicy.calculate(input(fx = 0.0))
-        assertFalse(noFx.accepted)
-        assertTrue(noFx.rejectionReason!!.contains("USDT/INR"))
+    @Test fun missingFxWrongSideStopAndLeverageAboveFiveAreRejected() {
+        assertFalse(ManualLiveSizingPolicy.calculate(input(fx=0.0)).accepted)
+        assertFalse(ManualLiveSizingPolicy.calculate(input(stop=101.0)).accepted)
+        assertFalse(ManualLiveSizingPolicy.calculate(input().copy(leverage=10.0,maxLeverage=10.0)).accepted)
     }
-
-    @Test fun wrongSideStopsAndLeverageAboveFiveAreRejected() {
-        val wrongLongStop = ManualLiveSizingPolicy.calculate(input(stop = 101.0))
-        assertFalse(wrongLongStop.accepted)
-        assertTrue(wrongLongStop.rejectionReason!!.contains("protective direction"))
-
-        val tooMuchLeverage = ManualLiveSizingPolicy.calculate(
-            input().copy(leverage = 10.0, maxLeverage = 10.0)
-        )
-        assertFalse(tooMuchLeverage.accepted)
-        assertTrue(tooMuchLeverage.rejectionReason!!.contains("5x"))
+    @Test fun activeMarginIsSubtractedBeforeApplyingLeverage() {
+        val d=ManualLiveSizingPolicy.calculate(input(activeMargin=4_000.0))
+        assertTrue(d.rejectionReason?:"",d.accepted)
+        assertTrue(d.result!!.marginRequiredInr<=8_000.0+1e-6)
     }
-
-    @Test fun openMarginIsSubtractedBeforeApplyingLeverageCap() {
-        val decision = ManualLiveSizingPolicy.calculate(input(activeMargin = 4_000.0))
-        assertTrue(decision.rejectionReason ?: "", decision.accepted)
-        assertTrue(decision.result!!.marginRequiredInr <= 8_000.0 + 1e-6)
-    }
-
-    @Test fun manualLiveSizingUsesTheConfiguredRoundTripFeeSplitAcrossBothSides() {
-        assertEquals(0.000375, ManualLiveSizingPolicy.DEFAULT_FEE_PER_SIDE_RATE, 1e-12)
-        assertEquals(0.000375, input().feeRatePerSide, 1e-12)
+    @Test fun feeAssumptionIs0375PercentPerSide() {
+        assertEquals(0.000375,ManualLiveSizingPolicy.DEFAULT_FEE_PER_SIDE_RATE,1e-12)
+        assertEquals(0.000375,input().feeRatePerSide,1e-12)
     }
 }

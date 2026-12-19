@@ -9,7 +9,7 @@ internal enum class PaperExitTrigger {
 }
 
 internal object PaperExitDecisionPolicy {
-    const val MAX_HOLDING_TIME_MS = 15L * 60L * 1_000L
+    const val MAX_HOLDING_TIME_MS = 60L * 60L * 1_000L
 
     fun decide(
         side: String,

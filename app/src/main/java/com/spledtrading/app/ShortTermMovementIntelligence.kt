@@ -18,7 +18,8 @@ internal data class ShortTermMovementPlan(
     val expectedMovePerMinutePct: Double,
     val estimatedMinutesToTarget: Double,
     val speedLabel: String,
-    val reason: String
+    val reason: String,
+    val setupType: PriceSetupType = PriceSetupType.MOMENTUM_CONTINUATION
 )
 
 /**
@@ -42,7 +43,8 @@ internal object ShortTermMovementIntelligence {
         candles: List<OhlcCandle>,
         spreadPct: Double,
         timeframeMinutes: Int = 5,
-        onReject: (String) -> Unit = {}
+        onReject: (String) -> Unit = {},
+        orderFlow: OrderFlowMetrics? = null
     ): ShortTermMovementPlan? {
         fun reject(reason: String): ShortTermMovementPlan? {
             onReject(reason)
@@ -132,6 +134,7 @@ internal object ShortTermMovementIntelligence {
         }
         val wrongWay = WrongWayTradeGuard.assess(candles, side)
         if (!wrongWay.accepted) return reject("wrong-way guard: ${wrongWay.reason}")
+        val structureSetup = PriceStructureSetupEngine.detect(candles, side, orderFlow).firstOrNull()
 
         // Additional, mostly-soft confirmations: trend strength, order-flow proxy and
         // expanding volatility. None are mandatory when the exchange kline omits flow data.
@@ -169,6 +172,9 @@ internal object ShortTermMovementIntelligence {
         // Use more of measured recent movement capacity; opposing-swing room,
         // net-fee target and final executable R:R checks remain hard constraints.
         val capacityTarget = min(grossCapacity * 0.78, MAX_GROSS_TARGET_PCT)
+        // The setup engine labels the nearest structural objective separately. The
+        // executable target is derived from current capacity and the swing-room model;
+        // a stale/short ATR fallback objective must not veto an otherwise valid impulse.
         val nearbyStructureRoom = nearestSwingRoomPct(candles, side, price)
         val breakoutHasPressure = breakoutConfirmed && dmiAligned &&
             (takerFlowAligned || relativeVolume >= 1.20)
@@ -201,11 +207,15 @@ internal object ShortTermMovementIntelligence {
         ) ?: return reject("time-to-target estimate unavailable")
 
         val stopBars = candles.takeLast(4)
-        val structuralStop = if (isLong) {
+        val fallbackStructuralStop = if (isLong) {
             stopBars.minOf { it.low } - recentAtr * 0.05
         } else {
             stopBars.maxOf { it.high } + recentAtr * 0.05
         }
+        val structuralStop = structureSetup?.invalidationPrice?.takeIf { candidate ->
+            val distance = abs(price - candidate) / price * 100.0
+            (if (isLong) candidate < price else candidate > price) && distance in MIN_STOP_PCT..MAX_STOP_PCT
+        } ?: fallbackStructuralStop
         val stopPct = abs(price - structuralStop) / price * 100.0
         if (!stopPct.isFinite() || stopPct !in MIN_STOP_PCT..MAX_STOP_PCT) return reject("structural stop outside allowed risk band")
 
@@ -217,8 +227,9 @@ internal object ShortTermMovementIntelligence {
             riskReward >= 0.75 -> 1.0
             else -> -4.0
         }
+        val setupBonus = if (structureSetup != null) 2.0 else 0.0
         val score = (
-            48.0 + baseVotes * 5.0 + volumeBonus + extraConfluence + riskRewardAdjustment
+            48.0 + baseVotes * 5.0 + volumeBonus + extraConfluence + riskRewardAdjustment + setupBonus
         ).coerceIn(0.0, 98.0)
 
         val flowText = takerBuyRatio?.let { " · taker buy %.0f%%".format(it * 100.0) }
@@ -229,6 +240,8 @@ internal object ShortTermMovementIntelligence {
             flowText +
             " · RVOL %.2fx".format(relativeVolume) +
             " · ATR expansion %.2fx".format(recentAtrExpansion) +
+            " · setup ${structureSetup?.type?.name ?: PriceSetupType.MOMENTUM_CONTINUATION.name}" +
+            (structureSetup?.let { " · ${it.rationale}" } ?: " · generic momentum structure") +
             " · estimated movement capacity %.2f%%".format(grossCapacity) +
             " · target %.2f%% gross / %.3f%% net · estimated target time %.1f min".format(targetGrossPct, expectedNet, timeEstimate.estimatedMinutesToTarget)
 
@@ -246,7 +259,8 @@ internal object ShortTermMovementIntelligence {
             expectedMovePerMinutePct = timeEstimate.expectedMovePerMinutePct,
             estimatedMinutesToTarget = timeEstimate.estimatedMinutesToTarget,
             speedLabel = timeEstimate.speedLabel,
-            reason = reason
+            reason = reason,
+            setupType = structureSetup?.type ?: PriceSetupType.MOMENTUM_CONTINUATION
         )
     }
 
