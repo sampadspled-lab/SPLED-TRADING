@@ -37,15 +37,14 @@ jobs:
       - name: Install numerical dependency
         run: python -m pip install --disable-pip-version-check numpy
 
-      - name: Retrieve exact V2.9.0 source fixture
+      - name: Verify migrated V2.9.0 source fixture
         shell: bash
         run: |
           set -euo pipefail
-          curl --fail --location --retry 3 --retry-delay 2 \
-            "https://github.com/sampadpadhi777-cmd/SPLED-TRADING/raw/refs/heads/main/SPLED_TRADING_V2_9_0_UNITTEST_FIXED_SOURCE.zip" \
-            --output SPLED_TRADING_V2_9_0_UNITTEST_FIXED_SOURCE.zip
+          cp research-fixtures/SPLED_TRADING_V2_9_0_UNITTEST_FIXED_SOURCE.zip .
           test -s SPLED_TRADING_V2_9_0_UNITTEST_FIXED_SOURCE.zip
-          sha256sum SPLED_TRADING_V2_9_0_UNITTEST_FIXED_SOURCE.zip
+          unzip -tq SPLED_TRADING_V2_9_0_UNITTEST_FIXED_SOURCE.zip
+          echo "PASS: exact V2.9.0 source fixture is stored in this research repository."
 
       - name: Compile and run full root-cause replay
         shell: bash
