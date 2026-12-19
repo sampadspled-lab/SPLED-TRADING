@@ -1,0 +1,74 @@
+name: SPLED V2.9.0 Root-Cause Four-Period Audit
+
+on:
+  push:
+    branches:
+      - spled-v29-rootcause-4period-audit
+    paths:
+      - ".github/scripts/backtest_v29_usdm_rootcause_4period.py"
+      - ".github/workflows/v29-rootcause-4period.yml"
+
+permissions:
+  contents: write
+
+concurrency:
+  group: spled-v29-rootcause-four-period
+  cancel-in-progress: false
+
+jobs:
+  replay:
+    runs-on: ubuntu-latest
+    timeout-minutes: 240
+    steps:
+      - name: Checkout isolated root-cause research branch
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ github.ref_name }}
+          fetch-depth: 0
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Install numerical dependency
+        run: python -m pip install --disable-pip-version-check numpy
+
+      - name: Run root-cause four-period replay
+        id: replay
+        shell: bash
+        run: |
+          set -euo pipefail
+          python -m py_compile .github/scripts/backtest_v29_usdm_rootcause_4period.py
+          python -u .github/scripts/backtest_v29_usdm_rootcause_4period.py 2>&1 | tee rootcause-4period-replay.log
+
+      - name: Upload root-cause reports (non-blocking if quota is exhausted)
+        if: always()
+        continue-on-error: true
+        uses: actions/upload-artifact@v4
+        with:
+          name: spled-v29-rootcause-four-period-results
+          path: |
+            results/v2.9.0-usdm-rootcause-4period-summary.md
+            results/v2.9.0-usdm-rootcause-4period-summary.json
+            results/v2.9.0-usdm-rootcause-4period-trades.csv
+            rootcause-4period-replay.log
+          if-no-files-found: warn
+          retention-days: 30
+
+      - name: Publish full diagnostics and trade-level CSV to isolated research branch
+        if: success()
+        shell: bash
+        run: |
+          set -euo pipefail
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add results/v2.9.0-usdm-rootcause-4period-summary.md \
+                  results/v2.9.0-usdm-rootcause-4period-summary.json \
+                  results/v2.9.0-usdm-rootcause-4period-trades.csv
+          if git diff --cached --quiet; then
+            echo "No report changes to publish."
+            exit 0
+          fi
+          git commit -m "Publish V2.9.0 root-cause four-period diagnostics"
+          git push origin "HEAD:${GITHUB_REF_NAME}"
