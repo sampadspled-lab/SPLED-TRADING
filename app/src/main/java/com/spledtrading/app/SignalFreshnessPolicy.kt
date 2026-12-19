@@ -4,7 +4,7 @@ import kotlin.math.abs
 
 /** Freshness and live-price drift checks for the adaptive movement scanner. */
 internal object SignalFreshnessPolicy {
-    const val MAX_SIGNAL_AGE_MS=15L*60L*1000L
+    const val MAX_SIGNAL_AGE_MS=9L*60L*1000L
     const val MAX_ENTRY_DRIFT_PCT=0.20
     fun isCandleClosed(closeTimeMs:Long,nowMs:Long,safetyLagMs:Long=500L)=closeTimeMs>0L&&closeTimeMs<nowMs-safetyLagMs
     fun isFresh(closeTimeMs:Long,nowMs:Long,maxAgeMs:Long=MAX_SIGNAL_AGE_MS)=closeTimeMs>0L&&closeTimeMs<=nowMs&&nowMs-closeTimeMs<=maxAgeMs

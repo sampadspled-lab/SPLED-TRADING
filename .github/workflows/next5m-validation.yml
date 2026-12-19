@@ -5,6 +5,7 @@ on:
   push:
     branches:
       - upgrade/run-47839754978-next5m
+      - upgrade/2.9.10-time-and-freshness-audit
     paths:
       - 'app/**'
       - 'build.gradle.kts'
@@ -28,7 +29,7 @@ jobs:
       - name: Checkout upgrade branch
         uses: actions/checkout@v4
         with:
-          ref: upgrade/run-47839754978-next5m
+          ref: ${{ github.sha }}
 
       - name: Set up JDK 17
         uses: actions/setup-java@v4
@@ -52,19 +53,61 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
+          grep -Fq 'versionCode = 33' app/build.gradle.kts
+          grep -Fq 'versionName = "2.9.15"' app/build.gradle.kts
           test -s app/src/main/java/com/spledtrading/app/MainActivity.kt
           test -s app/src/main/java/com/spledtrading/app/ShortTermMovementIntelligence.kt
           test -s app/src/main/java/com/spledtrading/app/NetProfitPolicy.kt
           test -s app/src/main/java/com/spledtrading/app/WrongWayTradeGuard.kt
           test -s app/src/main/java/com/spledtrading/app/SignalFreshnessPolicy.kt
+          test -s app/src/main/java/com/spledtrading/app/ExchangeClockPolicy.kt
+          test -s app/src/test/java/com/spledtrading/app/ExchangeClockPolicyTest.kt
+          test -s app/src/main/java/com/spledtrading/app/FastTargetPriorityPolicy.kt
+          test -s app/src/test/java/com/spledtrading/app/FastTargetPriorityPolicyTest.kt
+          test -s app/src/main/java/com/spledtrading/app/PaperExitPolicy.kt
+          test -s app/src/test/java/com/spledtrading/app/PaperExitPolicyTest.kt
+          test -s app/src/main/java/com/spledtrading/app/DirectionalSidePolicy.kt
+          test -s app/src/test/java/com/spledtrading/app/DirectionalSidePolicyTest.kt
+          test -s app/src/main/java/com/spledtrading/app/UsdtInrRatePolicy.kt
+          test -s app/src/test/java/com/spledtrading/app/UsdtInrRatePolicyTest.kt
+          test -s app/src/main/java/com/spledtrading/app/ManualRiskSizingPolicy.kt
+          test -s app/src/test/java/com/spledtrading/app/ManualRiskSizingPolicyTest.kt
+          test -s app/src/main/java/com/spledtrading/app/SignalDisplayFreshnessPolicy.kt
+          test -s app/src/test/java/com/spledtrading/app/SignalDisplayFreshnessPolicyTest.kt
+          test -s app/src/main/java/com/spledtrading/app/FundingPaymentPolicy.kt
+          test -s app/src/test/java/com/spledtrading/app/FundingPaymentPolicyTest.kt
           test -s app/src/test/java/com/spledtrading/app/ShortTermMovementIntelligenceTest.kt
           test -s app/src/test/java/com/spledtrading/app/NetProfitPolicyTest.kt
           test -s app/src/test/java/com/spledtrading/app/SignalFreshnessPolicyTest.kt
           test -s app/src/test/java/com/spledtrading/app/WrongWayTradeGuardTest.kt
+          grep -q 'syncExchangeClockIfNeeded' app/src/main/java/com/spledtrading/app/MainActivity.kt
+          grep -q 'PaperExitPolicy.closeReason' app/src/main/java/com/spledtrading/app/MainActivity.kt
+          grep -q 'FastTargetPriorityPolicy.rank' app/src/main/java/com/spledtrading/app/MainActivity.kt
+          grep -q 'DirectionalSidePolicy.selectSide' app/src/main/java/com/spledtrading/app/ShortTermMovementIntelligence.kt
+          grep -q 'DirectionalSidePolicy.eligibleSides' app/src/main/java/com/spledtrading/app/ShortTermMovementIntelligence.kt
+          grep -q 'lastManualScanAt' app/src/main/java/com/spledtrading/app/MainActivity.kt
+          grep -q 'SignalPanel(signals, lastManualScanAt, lastManualScanFxRate)' app/src/main/java/com/spledtrading/app/MainActivity.kt
+          grep -q 'paper.enter(result.signals)' app/src/main/java/com/spledtrading/app/MainActivity.kt
+          if grep -q 'SignalDisplayFreshnessPolicy.isActionable' app/src/main/java/com/spledtrading/app/MainActivity.kt; then
+            echo 'Live ticker is not allowed to mutate the manual signal snapshot'; exit 1
+          fi
+          if grep -Eq 'PositionHoldPolicy|MAX_HOLD_MS|Maximum 15-minute holding time reached' app/src/main/java/com/spledtrading/app/MainActivity.kt; then
+            echo 'Time-based paper position expiry is forbidden'; exit 1
+          fi
+          grep -q 'refreshUsdtInrRateIfNeeded' app/src/main/java/com/spledtrading/app/MainActivity.kt
+          grep -Fq 'MAX_DEEP_ANALYSIS_SYMBOLS = 600' app/src/main/java/com/spledtrading/app/MainActivity.kt
+          grep -q 'ACTION_MONITOR' app/src/main/java/com/spledtrading/app/MainActivity.kt
+          grep -q 'LIVE SIGNAL FEED · MANUAL SCAN SNAPSHOT' app/src/main/java/com/spledtrading/app/MainActivity.kt
+          grep -q 'ManualRiskSizingPolicy.plan' app/src/main/java/com/spledtrading/app/MainActivity.kt
+          grep -q 'paper.updatePremiums' app/src/main/java/com/spledtrading/app/MainActivity.kt
+          grep -q 'notionalInr' app/src/main/java/com/spledtrading/app/ForwardValidationAnalyzer.kt
+          grep -q 'MAX_LEVERAGE = 5.0' app/src/main/java/com/spledtrading/app/MainActivity.kt
           grep -Fq 'INPUT_INTERVAL = "3m"' app/src/main/java/com/spledtrading/app/ShortTermMovementIntelligence.kt
           grep -Fq 'interval=${ShortTermMovementIntelligence.INPUT_INTERVAL}' app/src/main/java/com/spledtrading/app/MainActivity.kt
           if grep -q 'interval=1m' app/src/main/java/com/spledtrading/app/MainActivity.kt; then echo 'Legacy one-minute scanner route detected'; exit 1; fi
-          grep -q 'MIN_GROSS_MOVE_PCT = 0.40' app/src/main/java/com/spledtrading/app/ShortTermMovementIntelligence.kt
+          grep -q 'MIN_GROSS_MOVE_PCT = 0.30' app/src/main/java/com/spledtrading/app/ShortTermMovementIntelligence.kt
+          grep -q 'MIN_ACTIONABLE_NET_TARGET_PCT = MIN_NET_PROFIT_PCT' app/src/main/java/com/spledtrading/app/NetProfitPolicy.kt
+          grep -q 'actualNetAtTarget + 1e-9 < NetProfitPolicy.MIN_ACTIONABLE_NET_TARGET_PCT' app/src/main/java/com/spledtrading/app/MainActivity.kt
           grep -q 'MAX_GROSS_TARGET_PCT = 0.70' app/src/main/java/com/spledtrading/app/ShortTermMovementIntelligence.kt
           grep -q 'targetGrossPct' app/src/main/java/com/spledtrading/app/MainActivity.kt
           grep -q 'private fun directionalMovement' app/src/main/java/com/spledtrading/app/ShortTermMovementIntelligence.kt
@@ -74,7 +117,7 @@ jobs:
           grep -Eq 'MAX_ADVERSE_LIVE_MOVE_PCT[[:space:]]*=[[:space:]]*0\.20' app/src/main/java/com/spledtrading/app/WrongWayTradeGuard.kt
           grep -q 'WrongWayTradeGuard.assess' app/src/main/java/com/spledtrading/app/ShortTermMovementIntelligence.kt
           grep -q 'ROUND_TRIP_FEE_PCT = 0.075' app/src/main/java/com/spledtrading/app/NetProfitPolicy.kt
-          echo 'Adaptive 3m source bars, 0.40% gross target and execution guards found.'
+          echo 'Adaptive 3m engine, full two-sided plan validation, cost-aware net target floor, immutable manual snapshot and price-based exits found.'
 
       - name: Run Android unit tests
         shell: bash
@@ -101,7 +144,7 @@ jobs:
       - name: Upload verified APK
         uses: actions/upload-artifact@v4
         with:
-          name: SPLED-TRADING-2.9.7-FIXED-ENTRY-INTELLIGENCE-DEBUG-APK
+          name: SPLED-TRADING-2.9.15-DIRECTION-FIRST-ADAPTIVE-NET-DEBUG-APK
           path: app/build/outputs/apk/debug/app-debug.apk
           if-no-files-found: error
           retention-days: 14
@@ -110,7 +153,7 @@ jobs:
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: SPLED-2.9.7-VALIDATION-REPORTS
+          name: SPLED-2.9.15-VALIDATION-REPORTS
           path: |
             unit-test.log
             assemble.log
