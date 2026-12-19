@@ -1,0 +1,59 @@
+name: Inspect legacy and current SPLED source layouts
+
+on:
+  push:
+    branches: [feat/2.9.24-style-usdm]
+    paths:
+      - '.github/workflows/inspect-integration-sources.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  inspect:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Extract both source archives and produce integration bundle
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p .work/new-ui .work/legacy
+          unzip -q SPLED_TRADING_3_6_7_SOURCE.zip -d .work/new-ui
+          unzip -q source/SPLED_TRADING_V2_9_0_UNITTEST_FIXED_SOURCE.zip -d .work/legacy
+          python3 - <<'PY'
+          from pathlib import Path
+          from zipfile import ZipFile, ZIP_DEFLATED
+          import hashlib
+          roots = {
+              "new_ui_3_6_7": Path(".work/new-ui"),
+              "legacy_engine_2_9_0": Path(".work/legacy"),
+          }
+          output = Path("integration-source-bundle.zip")
+          report = []
+          with ZipFile(output, "w", ZIP_DEFLATED) as archive:
+              for label, root in roots.items():
+                  files = sorted(p for p in root.rglob("*") if p.is_file())
+                  report.append(f"{label}: {len(files)} files")
+                  for path in files:
+                      rel = Path(label) / path.relative_to(root)
+                      archive.write(path, rel.as_posix())
+                      if path.suffix in {".kt", ".kts", ".xml", ".gradle"}:
+                          report.append(f"{rel.as_posix()}\t{path.stat().st_size}")
+              report_path = Path("integration-source-inventory.txt")
+              report_path.write_text("\n".join(report) + "\n")
+              archive.write(report_path, report_path.name)
+          print("\n".join(report))
+          print(f"bundle_bytes={output.stat().st_size}")
+          print("sha256=" + hashlib.sha256(output.read_bytes()).hexdigest())
+          PY
+      - name: Upload both full extracted source trees for merge audit
+        uses: actions/upload-artifact@v4
+        with:
+          name: spled-dual-source-inspection
+          path: |
+            integration-source-bundle.zip
+            integration-source-inventory.txt
+          if-no-files-found: error
+          retention-days: 3
