@@ -4,7 +4,7 @@ on:
   push:
     branches: [feat/2.9.24-style-usdm]
     paths:
-      - 'scripts/merge_v29_into_367.py.gz.b64'
+      - 'scripts/merge_v29_payload_chunk*.txt'
       - 'scripts/verify_ui_v29_usdm.py'
       - '.github/workflows/build-ui-v29-usdm.yml'
       - 'source/SPLED_TRADING_V2_9_0_UNITTEST_FIXED_SOURCE.zip'
@@ -52,7 +52,12 @@ jobs:
       - name: Merge V2.9 engine into existing 3.6.7 UI shell
         run: |
           set -euo pipefail
-          base64 -d scripts/merge_v29_into_367.py.gz.b64 | gzip -dc > .work/merge_v29_into_367.py
+          cat scripts/merge_v29_payload_chunk*.txt > .work/merge_v29_into_367.py.xz.b64
+          test "$(wc -c < .work/merge_v29_into_367.py.xz.b64)" -eq 15144
+          base64 -d .work/merge_v29_into_367.py.xz.b64 > .work/merge_v29_into_367.py.xz
+          xz -t .work/merge_v29_into_367.py.xz
+          xz -dc .work/merge_v29_into_367.py.xz > .work/merge_v29_into_367.py
+          echo '83958cc91674508058fbfb49b2cac08f7d89c2847e75c0f1f8812184c467556d  .work/merge_v29_into_367.py' | sha256sum -c -
           python3 .work/merge_v29_into_367.py
 
       - name: Validate UI, engine, and USD-M contract
