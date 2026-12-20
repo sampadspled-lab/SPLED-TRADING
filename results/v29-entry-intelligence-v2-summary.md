@@ -1,52 +1,53 @@
-# SPLED V2.9 Entry Intelligence V2 — Pullback/Reclaim
+# SPLED V2.9 Entry Micro-Confirmation V4 — 5m
 
-- Binance USD-M Futures USDT perpetuals; August-November 2026 UTC; July warm-up.
-- Entry: completed 1h/4h trend + ADX/DMI + prior 20-bar breakout + low-volume retest/reclaim.
+- Binance USD-M Futures USDT perpetuals; August-November 2026 UTC; 15m scanner and 5m execution/exit candles.
+- Entry: V2.9 15m signal + soft quality ranking + 5m retest/reclaim or momentum continuation; no 5m volume veto.
 - Fixed exits: SL 1.20%, target 0.30%, max hold 60 minutes. Costs: 0.075% round-trip fee + 0.05% adverse slippage each side.
 
 ## Overall result
 
 | Metric | Trades | Rate |
 |---|---:|---:|
-| Total accepted entries | 9314 | — |
-| Target hit first (0.50%) | 6146 | 65.99% |
-| SL hit first (1.20%) | 1872 | 20.1% |
-| +0.30% before SL | 6146 | 65.99% |
-| Time exit at 60m | 1296 | 13.91% |
-| Mean net/trade | — | -0.2245% |
-| Profit factor | — | 0.341 |
-| Adverse-first at ±0.20% | — | 40.86% |
+| Total accepted entries | 8112 | — |
+| Target hit first (0.30%) | 5505 | 67.86% |
+| SL hit first (1.20%) | 1413 | 17.42% |
+| +0.30% before SL | 5505 | 67.86% |
+| Time exit at 60m | 1194 | 14.72% |
+| Mean net/trade | — | -0.1898% |
+| Profit factor | — | 0.386 |
+| Adverse-first at ±0.20% | — | 54.49% |
 
 ## Train vs November holdout
 
 | Cohort | Trades | Target first | SL first | +0.30 before SL | Time exit | Mean net | PF |
 |---|---:|---:|---:|---:|---:|---:|---:|
-| Aug-Oct train | 6836 | 65.74% | 20.79% | 65.74% | 13.47% | -0.2324% | 0.332 |
-| November holdout | 2478 | 66.67% | 18.2% | 66.67% | 15.13% | -0.2026% | 0.367 |
+| Aug-Oct train | 5994 | 67.88% | 17.62% | 67.88% | 14.5% | -0.1911% | 0.384 |
+| November holdout | 2118 | 67.8% | 16.86% | 67.8% | 15.34% | -0.1858% | 0.391 |
 
 ## LONG / SHORT
 
 | Side | Trades | Target first | SL first | +0.30 before SL | Mean net | PF |
 |---|---:|---:|---:|---:|---:|---:|
-| LONG | 4279 | 64.85% | 23.72% | 64.85% | -0.2653% | 0.3 |
-| SHORT | 5035 | 66.95% | 17.02% | 66.95% | -0.1898% | 0.384 |
+| LONG | 3773 | 68.62% | 19.29% | 68.62% | -0.2028% | 0.372 |
+| SHORT | 4339 | 67.2% | 15.79% | 67.2% | -0.1784% | 0.399 |
 
 ## Monthly
 
 | Month | Trades | Target first | SL first | +0.30 before SL | Mean net | PF |
 |---|---:|---:|---:|---:|---:|---:|
-| 2026-08 | 2139 | 64.56% | 23.09% | 64.56% | -0.2599% | 0.303 |
-| 2026-09 | 2189 | 66.06% | 21.01% | 66.06% | -0.2322% | 0.333 |
-| 2026-10 | 2508 | 66.47% | 18.62% | 66.47% | -0.209% | 0.359 |
-| 2026-11 | 2478 | 66.67% | 18.2% | 66.67% | -0.2026% | 0.367 |
+| 2026-08 | 1887 | 67.41% | 18.07% | 67.41% | -0.1952% | 0.377 |
+| 2026-09 | 1985 | 67.71% | 18.44% | 67.71% | -0.2024% | 0.37 |
+| 2026-10 | 2122 | 68.47% | 16.45% | 68.47% | -0.1771% | 0.405 |
+| 2026-11 | 2118 | 67.8% | 16.86% | 67.8% | -0.1858% | 0.391 |
 
 ## Entry rejection reasons
 
-- 60M_SYMBOL_COOLDOWN: 1217
-- ENTRY_TOO_EXTENDED: 65467
-- INSUFFICIENT_POST_ENTRY_BARS: 11
-- NO_TWO_BAR_PRICE_CONFIRMATION: 7143
-- STRUCTURE_INVALIDATED: 32898
+- 60M_SYMBOL_COOLDOWN: 702
+- ENTRY_TOO_EXTENDED_5M: 69507
+- INSUFFICIENT_POST_ENTRY_5M_BARS: 5
+- NO_5M_ENTRY_CANDLE: 10
+- NO_5M_PRICE_CONFIRMATION: 12221
+- STRUCTURE_INVALIDATED_5M: 25493
 
 ## Decision
 
@@ -55,6 +56,6 @@
 ## Limitations
 
 - Historical OHLC replay cannot guarantee a live entry will not move against the trade.
-- Same-candle ordering is unknowable from 15m OHLC; conservative SL-first is used.
+- Same-candle ordering is unknowable from 5m OHLC; conservative SL-first is used. MAE/MFE use only candles through the first exit event.
 - November-end symbol selection introduces survivorship/selection bias.
 - Funding, liquidation, market impact, five-slot allocation and correlation are not simulated.
