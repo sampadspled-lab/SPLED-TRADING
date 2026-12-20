@@ -389,7 +389,7 @@ atr_entry_anchor = "        val atrPct = atr / last * 100.0"
 if atr_entry_anchor not in main:
     raise SystemExit("Could not locate ATR percent calculation.")
 main = main.replace(atr_entry_anchor,
-    atr_entry_anchor + "\\n        val atrPctAtEntry = atr / entry * 100.0", 1)
+    atr_entry_anchor + "\n        val atrPctAtEntry = atr / entry * 100.0", 1)
 old_gate = """        // Keep liquid, tradable volatility; avoid requiring a volume spike on every setup.
         if (volumeRatio < 0.65 || atrPct !in 0.10..4.5) return null"""
 new_gate = """        // Hard short-term gates: ATR >=0.8% at the live entry quote and relative volume >=1.5x.
