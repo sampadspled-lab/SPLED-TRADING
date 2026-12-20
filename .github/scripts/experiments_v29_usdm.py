@@ -689,6 +689,16 @@ def main():
             "max_stop_atr":1e9,"max_stop_pct":1e9,"min_votes":4,"trail03":True,
             "lock_trigger_pct":0.30,"lock_stop_pct":0.27,"cooldown_bars":4,
         },
+        # Four user hard rules; stop methods and entry methods are isolated experiments.
+        "user_rules_latest_pivot": {"entry":"close","stop":"latest_pivot","min_rr":0.0,"min_reward_pct":0.50,"max_stop_atr":1e9,"max_stop_pct":1.20,"min_atr_pct":0.80,"min_volume_ratio":1.50,"min_votes":4,"trail03":False},
+        "user_rules_wick50": {"entry":"close","stop":"wick50","min_rr":0.0,"min_reward_pct":0.50,"max_stop_atr":1e9,"max_stop_pct":1.20,"min_atr_pct":0.80,"min_volume_ratio":1.50,"min_votes":4,"trail03":False},
+        "user_rules_wick75": {"entry":"close","stop":"wick75","min_rr":0.0,"min_reward_pct":0.50,"max_stop_atr":1e9,"max_stop_pct":1.20,"min_atr_pct":0.80,"min_volume_ratio":1.50,"min_votes":4,"trail03":False},
+        "user_rules_wick90": {"entry":"close","stop":"wick90","min_rr":0.0,"min_reward_pct":0.50,"max_stop_atr":1e9,"max_stop_pct":1.20,"min_atr_pct":0.80,"min_volume_ratio":1.50,"min_votes":4,"trail03":False},
+        "user_rules_nearest_pivot": {"entry":"close","stop":"nearest_pivot","min_rr":0.0,"min_reward_pct":0.50,"max_stop_atr":1e9,"max_stop_pct":1.20,"min_atr_pct":0.80,"min_volume_ratio":1.50,"min_votes":4,"trail03":False},
+        "user_rules_wick75_confirm": {"entry":"confirm","expiry_bars":1,"stop":"wick75","min_rr":0.0,"min_reward_pct":0.50,"max_stop_atr":1e9,"max_stop_pct":1.20,"min_atr_pct":0.80,"min_volume_ratio":1.50,"min_votes":4,"trail03":False},
+        "user_rules_wick75_pullback": {"entry":"pullback","pullback_atr":0.15,"expiry_bars":4,"stop":"wick75","min_rr":0.0,"min_reward_pct":0.50,"max_stop_atr":1e9,"max_stop_pct":1.20,"min_atr_pct":0.80,"min_volume_ratio":1.50,"min_votes":4,"trail03":False},
+        "user_rules_wick75_rr075": {"entry":"close","stop":"wick75","min_rr":0.75,"min_reward_pct":0.50,"max_stop_atr":1e9,"max_stop_pct":1.20,"min_atr_pct":0.80,"min_volume_ratio":1.50,"min_votes":4,"trail03":False},
+        "user_rules_wick75_rr100": {"entry":"close","stop":"wick75","min_rr":1.00,"min_reward_pct":0.50,"max_stop_atr":1e9,"max_stop_pct":1.20,"min_atr_pct":0.80,"min_volume_ratio":1.50,"min_votes":4,"trail03":False},
     }
     states = {
         name:{"positions":[],"pending":[],"trades":[],"next_trade_id":1,
@@ -696,6 +706,34 @@ def main():
               "cooldown_until":{},"signals_seen":0}
         for name in variants
     }
+
+    def point_in_time_volume_ratio(si,t):
+        if t<20: return 0.0
+        hist=volumes[si,t-20:t]; cur=volumes[si,t]
+        if not np.isfinite(cur) or not np.all(np.isfinite(hist)): return 0.0
+        return float(cur/max(float(np.mean(hist)),1e-10))
+
+    def wick_buffered_stop(si,t,side,stop,atr,q):
+        start=max(0,t-19)
+        oo=opens[si,start:t+1]; hh=highs[si,start:t+1]; ll=lows[si,start:t+1]; cc=closes[si,start:t+1]
+        valid=np.isfinite(oo)&np.isfinite(hh)&np.isfinite(ll)&np.isfinite(cc)
+        if not np.any(valid): return float(stop)
+        if side==1: w=np.maximum(0.0,np.minimum(oo[valid],cc[valid])-ll[valid])
+        else: w=np.maximum(0.0,hh[valid]-np.maximum(oo[valid],cc[valid]))
+        empirical=float(np.quantile(w,q)) if len(w) else 0.0
+        extra=max(0.0,empirical-float(atr)*0.12)
+        return float(stop-extra if side==1 else stop+extra)
+
+    def variant_stop(cfg,si,t,side,raw,stop,atr,supports,resistances,j):
+        mode=cfg["stop"]
+        if mode=="nearest_pivot":
+            if side==1 and np.isfinite(supports[j]): return float(supports[j]-atr*0.12)
+            if side==-1 and np.isfinite(resistances[j]): return float(resistances[j]+atr*0.12)
+        elif mode=="atr_1.5":
+            return float(raw-(atr*1.5 if side==1 else -atr*1.5))
+        elif mode in ("wick50","wick75","wick90"):
+            return wick_buffered_stop(si,t,side,stop,atr,{"wick50":.50,"wick75":.75,"wick90":.90}[mode])
+        return float(stop)
 
     def calc_trade_metrics(side, entry, stop, target, atr):
         if side == 1:
@@ -708,24 +746,20 @@ def main():
         stop_atr = abs(entry-stop)/atr if atr>0 else 1e9
         return risk,reward,rr,stop_atr
 
-    def passes_quality(cfg, side, entry, stop, target, atr, votes):
-        # Baseline reproduces PaperEngine: it has no reward/risk or stop-width gate.
-        if (cfg["min_rr"]<=0 and cfg["min_reward_pct"]<=0
-            and cfg["max_stop_atr"]>=1e8 and cfg.get("max_stop_pct",1e9)>=1e8 and cfg["min_votes"]<=4):
+    def passes_quality(cfg,side,entry,stop,target,atr,votes,atr_pct=0.0,volume_ratio=0.0):
+        if atr_pct+1e-12 < cfg.get("min_atr_pct",0.0): return False
+        if volume_ratio+1e-12 < cfg.get("min_volume_ratio",0.0): return False
+        if (cfg["min_rr"]<=0 and cfg["min_reward_pct"]<=0 and cfg["max_stop_atr"]>=1e8
+            and cfg.get("max_stop_pct",1e9)>=1e8 and cfg.get("min_atr_pct",0)<=0
+            and cfg.get("min_volume_ratio",0)<=0 and cfg["min_votes"]<=4):
             return True
         risk,reward,rr,stop_atr=calc_trade_metrics(side,entry,stop,target,atr)
-        if risk<=0 or reward<=0:
-            return False
-        if reward < cfg["min_reward_pct"]:
-            return False
-        if rr < cfg["min_rr"]:
-            return False
-        if stop_atr > cfg["max_stop_atr"]:
-            return False
-        if risk > cfg.get("max_stop_pct",1e9):
-            return False
-        if votes < cfg["min_votes"]:
-            return False
+        if risk<=0 or reward<=0: return False
+        if reward+1e-12 < cfg["min_reward_pct"]: return False
+        if rr+1e-12 < cfg["min_rr"]: return False
+        if stop_atr > cfg["max_stop_atr"]: return False
+        if risk > cfg.get("max_stop_pct",1e9)+1e-12: return False
+        if votes < cfg["min_votes"]: return False
         return True
 
 
@@ -857,7 +891,7 @@ def main():
         return result,rows
 
     def make_position(state, variant_name, symbol, si, side, score, signal_entry,
-                      entry_raw, stop, target, atr, votes, opened_index):
+                      entry_raw, stop, target, atr, votes, opened_index, atr_pct, volume_ratio):
         cfg=variants[variant_name]
         entry=entry_raw*(1.0+SLIPPAGE if side==1 else 1.0-SLIPPAGE)
         # Never enter after price has already crossed the fixed structural stop/target.
@@ -865,7 +899,8 @@ def main():
             state["rejected"]["quality"]+=1
             return False
         risk,reward,rr,stop_atr=calc_trade_metrics(side,entry,stop,target,atr)
-        if not passes_quality(cfg,side,entry,stop,target,atr,votes):
+        actual_atr_pct=atr/entry*100.0 if entry>0 else 0.0
+        if not passes_quality(cfg,side,entry,stop,target,atr,votes,actual_atr_pct,volume_ratio):
             state["rejected"]["quality"]+=1
             return False
         trade_id=state["next_trade_id"]
@@ -879,6 +914,7 @@ def main():
             **anchor_info,
             "side":side,"side_text":"LONG" if side==1 else "SHORT",
             "score":float(score),"votes":int(votes),"atr":float(atr),
+            "atr_pct":float(actual_atr_pct),"volume_ratio":float(volume_ratio),
             "signal_entry":float(signal_entry),"entry":float(entry),
             "stop":float(stop),"target":float(target),"threshold":float(threshold),
             "risk_pct":float(risk),"reward_pct":float(reward),"rr":float(rr),
@@ -1004,7 +1040,7 @@ def main():
                     continue
                 make_position(state,name,pending["symbol"],si,side,pending["score"],
                     pending["signal_entry"],float(fill_raw),pending["stop"],pending["target"],
-                    pending["atr"],pending["votes"],t)
+                    pending["atr"],pending["votes"],t,pending["atr_pct"],pending["volume_ratio"])
             state["pending"]=kept
 
         # Reconstruct historical 24h ticker movement and quote-volume ranking.
@@ -1050,21 +1086,17 @@ def main():
                     si=int(candidates[j])
                     side=int(ss[j])
                     raw=float(entries[j]); atr=float(atrs[j])
-                    stop=float(stops[j]); target=float(targets[j])
-                    votes=int(votes_out[j])
-                    if cfg["stop"]=="nearest_pivot":
-                        if side==1 and np.isfinite(supports[j]):
-                            stop=float(supports[j]-atr*0.12)
-                        elif side==-1 and np.isfinite(resistances[j]):
-                            stop=float(resistances[j]+atr*0.12)
-                    elif cfg["stop"]=="atr_1.5":
-                        stop=raw-(atr*1.5 if side==1 else -atr*1.5)
+                    stop=float(stops[j]); target=float(targets[j]); votes=int(votes_out[j])
+                    stop=variant_stop(cfg,si,t,side,raw,stop,atr,supports,resistances,j)
+                    atr_pct=atr/raw*100.0 if raw>0 else 0.0
+                    volume_ratio=point_in_time_volume_ratio(si,t)
                     if cfg["entry"]=="pullback":
                         expected=raw-(atr*cfg["pullback_atr"] if side==1 else -atr*cfg["pullback_atr"])
                     else:
                         expected=raw
                     expected_fill=expected*(1.0+SLIPPAGE if side==1 else 1.0-SLIPPAGE)
-                    if not passes_quality(cfg,side,expected_fill,stop,target,atr,votes):
+                    expected_atr_pct=atr/expected_fill*100.0 if expected_fill>0 else 0.0
+                    if not passes_quality(cfg,side,expected_fill,stop,target,atr,votes,expected_atr_pct,volume_ratio):
                         state["rejected"]["quality"]+=1
                         continue
                     candidate_score=float(scores[j])
@@ -1088,28 +1120,27 @@ def main():
                         break
                     raw=float(entries[j]); atr=float(atrs[j])
                     stop=float(stops[j]); target=float(targets[j]); votes=int(votes_out[j])
-                    if cfg["stop"]=="nearest_pivot":
-                        if side==1 and np.isfinite(supports[j]):
-                            stop=float(supports[j]-atr*0.12)
-                        elif side==-1 and np.isfinite(resistances[j]):
-                            stop=float(resistances[j]+atr*0.12)
-                    elif cfg["stop"]=="atr_1.5":
-                        stop=raw-(atr*1.5 if side==1 else -atr*1.5)
+                    stop=variant_stop(cfg,si,t,side,raw,stop,atr,supports,resistances,j)
+                    atr_pct=atr/raw*100.0 if raw>0 else 0.0
+                    volume_ratio=point_in_time_volume_ratio(si,t)
                     if cfg["entry"]=="pullback":
                         limit=raw-(atr*cfg["pullback_atr"] if side==1 else -atr*cfg["pullback_atr"])
                         state["pending"].append({
                             "si":si,"symbol":symbol,"side":side,"score":score,
                             "signal_entry":raw,"limit":limit,"stop":stop,"target":target,
-                            "atr":atr,"votes":votes,"expiry":min(n_times-1,t+cfg["expiry_bars"])
+                            "atr":atr,"votes":votes,"atr_pct":atr_pct,"volume_ratio":volume_ratio,
+                            "expiry":min(n_times-1,t+cfg["expiry_bars"])
                         })
                     elif cfg["entry"] in ("confirm","next_open"):
                         state["pending"].append({
                             "si":si,"symbol":symbol,"side":side,"score":score,
                             "signal_entry":raw,"stop":stop,"target":target,
-                            "atr":atr,"votes":votes,"expiry":min(n_times-1,t+cfg["expiry_bars"])
+                            "atr":atr,"votes":votes,"atr_pct":atr_pct,"volume_ratio":volume_ratio,
+                            "expiry":min(n_times-1,t+cfg["expiry_bars"])
                         })
                     else:
-                        make_position(state,name,symbol,si,side,score,raw,raw,stop,target,atr,votes,t)
+                        make_position(state,name,symbol,si,side,score,raw,raw,stop,target,atr,votes,t,
+                            atr_pct,volume_ratio)
         eval_count+=1
         if eval_count%480==0:
             details=" ".join(f"{k}:{len(v['trades'])+len(v['positions'])}" for k,v in states.items())
@@ -1174,7 +1205,7 @@ def main():
             "holdout_last_40pct":summarize(items,name,train_cut,n_times),
         }
         # Detailed CSV per strategy makes false entries and exit mechanics auditable.
-        fields=["trade_id","variant","symbol","side_text","score","votes","atr","signal_entry","entry",
+        fields=["trade_id","variant","symbol","side_text","score","votes","atr","atr_pct","volume_ratio","signal_entry","entry",
             "stop","target","risk_pct","reward_pct","rr","stop_atr","stop_source","stop_anchor_price",
             "stop_anchor_age_bars","qualifying_pivot_count","opened_utc","exit","exit_price",
             "exit_fill","exit_utc","net_pct","hit_0_3_before_sl","mfe_pct","mae_pct","mfe_utc","mae_utc"]
@@ -1187,6 +1218,7 @@ def main():
                 w.writerow({
                     "trade_id":p["trade_id"],"variant":name,"symbol":p["symbol"],"side_text":p["side_text"],
                     "score":round(p["score"],4),"votes":p["votes"],"atr":p["atr"],
+                    "atr_pct":p.get("atr_pct",""),"volume_ratio":p.get("volume_ratio",""),
                     "signal_entry":p["signal_entry"],"entry":p["entry"],"stop":p["stop"],"target":p["target"],
                     "risk_pct":p["risk_pct"],"reward_pct":p["reward_pct"],"rr":p["rr"],"stop_atr":p["stop_atr"],
                     "stop_source":p.get("stop_source","unknown"),"stop_anchor_price":p.get("stop_anchor_price",""),
@@ -1218,6 +1250,9 @@ def main():
         "holdout_split":"First 60% of 90-day window used as development period; final 40% kept as chronological holdout.",
         "variants":all_summaries,
         "stop_behavior_diagnostics":stop_diag,
+        "hard_eligibility_rules":{"maximum_stop_distance_pct":1.20,"minimum_target_distance_pct":0.50,
+            "minimum_atr_pct":0.80,"minimum_relative_15m_volume_ratio":1.50,
+            "volume_ratio_definition":"latest completed 15m base-asset volume divided by mean of preceding 20 completed 15m bars"},
         "notes":[
             "Signals are generated only at completed 15m bar snapshots; 1h/4h context is built only from fully completed higher-timeframe bars. Entry is filled at close for baseline and next-bar logic for delayed variants.",
             "Limit pullback order is valid for up to four following 15m bars. If it fills during a bar, exit evaluation starts from the next bar to avoid intrabar look-ahead.",
