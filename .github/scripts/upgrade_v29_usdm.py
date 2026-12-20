@@ -67,7 +67,20 @@ new_levels = """        // One scan-time market entry. Freeze exact exits from c
         val recentStart = max(0, k15.length() - 13)
         val recentLows = (recentStart until k15.length()).map { k15.getJSONArray(it).getDouble(3) }
         val recentHighs = (recentStart until k15.length()).map { k15.getJSONArray(it).getDouble(2) }
-        val buffer = atr * 0.12
+        // Adaptive one-sided wick-noise buffer from the last 20 closed 15m candles.
+        val wickStart = max(0, k15.length() - 20)
+        val directionalWicks = (wickStart until k15.length()).map { idx ->
+            val bar = k15.getJSONArray(idx)
+            val open = bar.getDouble(1)
+            val high = bar.getDouble(2)
+            val low = bar.getDouble(3)
+            val close = bar.getDouble(4)
+            if (side == "LONG") (min(open, close) - low).coerceAtLeast(0.0)
+            else (high - max(open, close)).coerceAtLeast(0.0)
+        }.sorted()
+        val wickBuffer = if (directionalWicks.size >= 8)
+            directionalWicks[((directionalWicks.size - 1) * 0.75).toInt()] else 0.0
+        val buffer = max(atr * 0.12, wickBuffer)
         val review: Double
         val target: Double
         if (side == "LONG") {
@@ -199,11 +212,45 @@ internal object ExitRiskPolicy {
         return (grossLoss + entryFee + stopExitFee).coerceAtLeast(0.0)
     }
 }
+
+internal object TradeEligibilityPolicy {
+    const val MAX_STOP_PCT = 1.20
+    const val MIN_TARGET_PCT = 0.50
+    const val MIN_ATR_PCT = 0.80
+    const val MIN_VOLUME_RATIO = 1.50
+
+    fun isEligible(side: String, entry: Double, stop: Double, target: Double,
+                   atrPct: Double, volumeRatio: Double): Boolean {
+        if (!ExitRiskPolicy.isValid(side, entry, stop, target)) return false
+        if (!atrPct.isFinite() || !volumeRatio.isFinite()) return false
+        val stopPct = kotlin.math.abs(entry - stop) / entry * 100.0
+        val targetPct = kotlin.math.abs(target - entry) / entry * 100.0
+        return stopPct <= MAX_STOP_PCT + 1e-9 &&
+            targetPct + 1e-9 >= MIN_TARGET_PCT &&
+            atrPct + 1e-9 >= MIN_ATR_PCT &&
+            volumeRatio + 1e-9 >= MIN_VOLUME_RATIO
+    }
+}
 """
 marker = ")\ndata class PaperPosition("
 if marker not in main:
     raise SystemExit("Could not find Signal/PaperPosition declaration boundary.")
 main = main.replace(marker, ")\n\n" + risk_objects + "\ndata class PaperPosition(", 1)
+
+old_signal = """data class Signal(
+    val symbol: String, val side: String, val score: Double, val entry: Double,
+    val target: Double, val stop: Double, val stopPct: Double, val reason: String,
+    val mlSide: String, val mlConfidence: Double
+)"""
+new_signal = """data class Signal(
+    val symbol: String, val side: String, val score: Double, val entry: Double,
+    val target: Double, val stop: Double, val stopPct: Double,
+    val atrPct: Double, val volumeRatio: Double, val reason: String,
+    val mlSide: String, val mlConfidence: Double
+)"""
+if old_signal not in main:
+    raise SystemExit("Could not locate Signal data class.")
+main = main.replace(old_signal, new_signal, 1)
 
 scan_start = main.find("    suspend fun scan(")
 scan_end = main.find("    private fun buildSignal(", scan_start)
@@ -338,6 +385,13 @@ new_last = "        val atr = atr(k15)\n        val last = c15.last()\n        v
 if old_last not in main:
     raise SystemExit("Could not find buildSignal price anchor.")
 main = main.replace(old_last, new_last, 1)
+old_gate = """        // Keep liquid, tradable volatility; avoid requiring a volume spike on every setup.
+        if (volumeRatio < 0.65 || atrPct !in 0.10..4.5) return null"""
+new_gate = """        // Hard short-term gates: ATR >=0.8% and relative volume >=1.5x.
+        if (volumeRatio + 1e-9 < 1.50 || atrPct + 1e-9 < 0.80 || atrPct > 4.5) return null"""
+if old_gate not in main:
+    raise SystemExit("Could not locate old ATR/volume gate.")
+main = main.replace(old_gate, new_gate, 1)
 for old, new in [
     ("val protectedSwing = pivotLows.filter { it < last }.lastOrNull()", "val protectedSwing = pivotLows.filter { it < entry }.lastOrNull()"),
     ("val opposingSwing = pivotHighs.filter { it > last }.minOrNull()", "val opposingSwing = pivotHighs.filter { it > entry }.minOrNull()"),
@@ -351,12 +405,12 @@ for old, new in [
     main = main.replace(old, new, 1)
 main = main.replace(
     "        val stopPct = abs(last - review) / last * 100.0",
-    "        if (!ExitRiskPolicy.isValid(side, entry, review, target)) return null\n        val stopPct = abs(entry - review) / entry * 100.0",
+    "        if (!ExitRiskPolicy.isValid(side, entry, review, target)) return null\n        val stopPct = abs(entry - review) / entry * 100.0\n        if (!TradeEligibilityPolicy.isEligible(side, entry, review, target, atrPct, volumeRatio)) return null",
     1
 )
 main = main.replace(
     "return Signal(symbol, side, combinedScore, last, target, review, stopPct,",
-    "return Signal(symbol, side, combinedScore, entry, target, review, stopPct,",
+    "return Signal(symbol, side, combinedScore, entry, target, review, stopPct, atrPct, volumeRatio,",
     1
 )
 
@@ -406,7 +460,7 @@ new_enter = """    fun enter(signals: List<Signal>, leverage: Int) {
             val exposure = SLOT_CAP
             val collateral = exposure
             val entry = if (s.side == "LONG") s.entry * (1.0 + slip) else s.entry * (1.0 - slip)
-            if (!ExitRiskPolicy.isValid(s.side, entry, s.stop, s.target)) continue
+            if (!TradeEligibilityPolicy.isEligible(s.side, entry, s.stop, s.target, s.atrPct, s.volumeRatio)) continue
             val qty = exposure / (entry * FX_USDT_INR_ESTIMATE)
             val risk = ExitRiskPolicy.estimatedStopRisk(
                 s.side, entry, s.stop, qty, fee, slip, FX_USDT_INR_ESTIMATE
@@ -440,8 +494,8 @@ main = main.replace(
 main = main.replace("Rank every viable setup and expose only the five strongest candidates.", "Rank every viable setup and expose only the seven strongest candidates.")
 if "val risk = 0.0" in main or "Maximum five simultaneous" in main or "no stop-loss or daily loss limit" in main:
     raise SystemExit("A known V2.9 risk/UI defect remains after patching.")
-if "keepClosedKlines" not in main or "ExitRiskPolicy.estimatedStopRisk" not in main or "Semaphore(8)" not in main or "ticker/price?symbol=" not in main:
-    raise SystemExit("V2.9 scan/risk hardening patch is incomplete.")
+if "keepClosedKlines" not in main or "ExitRiskPolicy.estimatedStopRisk" not in main or "Semaphore(8)" not in main or "ticker/price?symbol=" not in main or "TradeEligibilityPolicy.isEligible" not in main or "MIN_VOLUME_RATIO" not in main:
+    raise SystemExit("V2.9 scan/risk/short-term hardening patch is incomplete.")
 write(main_path, main)
 
 write(main_path, main)
@@ -532,6 +586,25 @@ class HybridExitPolicyTest {
 write(test_path, test_text)
 
 test_text = "package com.spledtrading.app\n\nimport org.junit.Assert.assertEquals\nimport org.junit.Assert.assertFalse\nimport org.junit.Assert.assertTrue\nimport org.junit.Test\n\n/** Regression tests for confirmed-bar filtering and V2.9 structural paper exits. */\nclass HybridExitPolicyTest {\n    @Test\n    fun onlyServerConfirmedKlinesAreUsed() {\n        assertTrue(MarketBarPolicy.isClosed(1_000L, 1_001L))\n        assertFalse(MarketBarPolicy.isClosed(1_001L, 1_001L))\n        assertFalse(MarketBarPolicy.isClosed(1_002L, 1_001L))\n    }\n\n    @Test\n    fun validLongAndShortExitPlansAreAccepted() {\n        assertTrue(ExitRiskPolicy.isValid(\"LONG\", 100.0, 98.5, 102.0))\n        assertTrue(ExitRiskPolicy.isValid(\"SHORT\", 100.0, 101.5, 98.0))\n    }\n\n    @Test\n    fun invalidOrAlreadyCrossedExitPlansAreRejected() {\n        assertFalse(ExitRiskPolicy.isValid(\"LONG\", 100.0, 100.0, 102.0))\n        assertFalse(ExitRiskPolicy.isValid(\"LONG\", 100.0, 98.5, 99.9))\n        assertFalse(ExitRiskPolicy.isValid(\"SHORT\", 100.0, 99.9, 98.0))\n        assertFalse(ExitRiskPolicy.isValid(\"SHORT\", 100.0, 101.5, 100.1))\n        assertFalse(ExitRiskPolicy.isValid(\"LONG\", Double.NaN, 98.5, 102.0))\n    }\n\n    @Test\n    fun plannedStopRiskIncludesAdverseExitSlippageAndBothFees() {\n        val risk = ExitRiskPolicy.estimatedStopRisk(\n            \"LONG\", 100.0, 98.5, 10.0, 0.00075, 0.0005, 1.0\n        )\n        val stopExit = 98.5 * (1.0 - 0.0005)\n        val expected = (100.0 - stopExit) * 10.0 +\n            100.0 * 10.0 * 0.00075 +\n            stopExit * 10.0 * 0.00075\n        assertEquals(expected, risk, 1e-9)\n        assertTrue(risk > 0.0)\n    }\n\n    @Test\n    fun invalidStopCannotProduceAnEstimatedRisk() {\n        assertEquals(0.0, ExitRiskPolicy.estimatedStopRisk(\n            \"LONG\", 100.0, 101.0, 10.0, 0.00075, 0.0005, 1.0\n        ), 0.0)\n    }\n\n    @Test\n    fun sevenFixedPositionsMatchVirtualWalletAllocation() {\n        assertEquals(350_000.0, 50_000.0 * 7.0, 0.0)\n    }\n}\n"
+test_insert = """
+    @Test
+    fun shortTermRulesAcceptExactBoundaries() {
+        assertTrue(TradeEligibilityPolicy.isEligible("LONG",100.0,98.8,100.5,0.8,1.5))
+        assertTrue(TradeEligibilityPolicy.isEligible("SHORT",100.0,101.2,99.5,0.8,1.5))
+    }
+
+    @Test
+    fun shortTermRulesRejectEachFailedThreshold() {
+        assertFalse(TradeEligibilityPolicy.isEligible("LONG",100.0,98.79,100.5,0.8,1.5))
+        assertFalse(TradeEligibilityPolicy.isEligible("LONG",100.0,98.8,100.49,0.8,1.5))
+        assertFalse(TradeEligibilityPolicy.isEligible("LONG",100.0,98.8,100.5,0.79,1.5))
+        assertFalse(TradeEligibilityPolicy.isEligible("LONG",100.0,98.8,100.5,0.8,1.49))
+    }
+"""
+pos = test_text.rfind("\\n}")
+if pos < 0:
+    raise SystemExit("Could not find test class end.")
+test_text = test_text[:pos] + "\\n" + test_insert + test_text[pos:]
 write(test_path, test_text)
 
 active = main + "\n" + trainer
