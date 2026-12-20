@@ -37,10 +37,12 @@ jobs:
           files=[p for p in root.rglob("*") if p.is_file() and ("model" in p.name.lower() or p.suffix.lower()==".json")]
           src=(root/"app/src/main/java/com/spledtrading/app/MainActivity.kt").read_text()
           calls=[(i+1,line.strip()) for i,line in enumerate(src.splitlines()) if "MlModel.load" in line]
-          print("ML_MODEL_FILES=" + repr([str(p.relative_to(root)) for p in files[:30]]))
+          model_assets=[p for p in files if p.name.lower()=="ml_model.json"]
+          print("ML_MODEL_FILES=" + repr([str(p.relative_to(root)) for p in model_assets]))
           print("ML_LOAD_CALLS=" + repr(calls))
-          if calls:
-              raise SystemExit("Unexpected model load call: replay script requires matching model parameters.")
+          if model_assets:
+              raise SystemExit("A trained ML asset is present; this replay needs the exact model coefficients wired in.")
+          print("ML_MODE=technical-only fallback (loader call exists, but ml_model.json is absent from the V2.9 source archive)")
           PY
       - name: Run 90-day historical replay with V2.9 signal and exit rules
         run: python3 .github/scripts/backtest_v29_usdm.py --days 90 --warmup-days 14 --max-symbols 500 --horizon-minutes 60 --scan-every-bars 1
