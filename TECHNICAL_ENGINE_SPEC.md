@@ -11,11 +11,14 @@
 
 - Only klines whose close time is strictly earlier than the Binance server-time snapshot may contribute to indicators, volume, pivots or higher-timeframe context.
 - Entry uses a fresh per-symbol public ticker quote after candle analysis, not the previous 15m candle's close.
-- A signal is discarded when its structural stop and target are invalid relative to the fresh entry. The paper engine repeats validation after modeled adverse entry slippage.
+- Entry uses a fresh per-symbol public ticker quote after candle analysis, not the previous 15m candle's close.
+- A signal is discarded when the structural stop exceeds 1.20%, the target is below 0.50%, ATR is below 0.80%, or relative volume is below 1.50x. These checks are repeated after modeled adverse entry slippage.
 
 ## Structural exits and paper accounting
 
-- Stop-loss is derived from a confirmed 15m swing with a 0.12 ATR buffer; recent-bar extrema are the fallback.
+- Stop-loss is derived from the latest confirmed 15m swing; its cushion is max(0.12 ATR, the 75th-percentile directional wick from the latest 20 completed 15m candles). Recent-bar extrema are the fallback.
+- Hard eligibility: stop distance <=1.20% of entry, target distance >=0.50%, 15m ATR >=0.80% of last completed close, and latest completed 15m volume >=1.50x the preceding 20-bar average. Each is rechecked after modeled entry slippage.
+- Volume ratio means the latest completed 15m base-asset volume divided by the mean volume of the preceding 20 completed 15m bars.
 - Take-profit is the nearest opposing confirmed 15m swing, or an ATR/risk projection fallback when no opposing pivot exists.
 - Entry, stop and target are frozen at signal time and enforced by the paper position manager.
 - Planned stop-risk includes estimated stop-side slippage plus both entry and exit fees. It is an estimate, not a guaranteed maximum loss under gaps or outages.

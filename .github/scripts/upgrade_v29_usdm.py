@@ -533,6 +533,16 @@ new_exit_notes = """- Each signal has one current-price market entry; no staged 
 if old_exit_notes not in readme:
     raise SystemExit("Could not locate old README exit description.")
 readme = readme.replace(old_exit_notes, new_exit_notes)
+readme += """
+
+## Short-term setup eligibility
+- Reject any setup with structural stop distance above 1.20% of entry.
+- Reject any setup whose structural target is less than 0.50% from entry.
+- Require 15m ATR of at least 0.80% of the last completed close.
+- Require latest completed 15m volume to be at least 1.50x the average of the preceding 20 completed 15m bars.
+- The pivot stop cushion is adaptive: max(0.12 ATR, 75th-percentile directional wick over the latest 20 completed 15m bars).
+- All four hard eligibility rules are checked again after modeled adverse entry slippage.
+"""
 write("README_V2_9.md", readme)
 root_readme = read("README.md").replace("Binance Spot", "Binance USD-M Futures").replace("Spot USDT", "USD-M USDT")
 write("README.md", root_readme)
