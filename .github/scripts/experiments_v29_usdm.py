@@ -1201,7 +1201,10 @@ def main():
     baseline_items=states["baseline_original"]["trades"]+states["baseline_original"]["positions"]
     stop_diag,stop_rows=stop_recovery_diagnostics(baseline_items)
     if stop_rows:
-        pd.DataFrame(stop_rows).to_csv(outdir/"sl_recovery_baseline_original.csv",index=False)
+        with (outdir/"sl_recovery_baseline_original.csv").open("w",newline="") as recovery_file:
+            recovery_writer=csv.DictWriter(recovery_file,fieldnames=list(stop_rows[0].keys()))
+            recovery_writer.writeheader()
+            recovery_writer.writerows(stop_rows)
 
     summary={
         "engine":"Exact V2.9 Kotlin technical scanner formulas; controlled USD-M entry/SL/TP experiments",
