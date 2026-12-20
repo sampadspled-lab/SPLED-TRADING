@@ -1308,7 +1308,7 @@ def main():
       "- Fixed exits: SL 1.20%, target 0.30%, max hold 60 minutes. Costs: 0.075% round-trip fee + 0.05% adverse slippage each side.","",
       "## Overall result","","| Metric | Trades | Rate |","|---|---:|---:|",
       f"| Total accepted entries | {overall.get('trades',0)} | — |",
-      f"| Target hit first (0.30%) | {overall.get('target_first',0)} | {overall.get('target_first_pct',0)}% |,
+      f"| Target hit first (0.30%) | {overall.get('target_first',0)} | {overall.get('target_first_pct',0)}% |",
       f"| SL hit first (1.20%) | {overall.get('sl_first',0)} | {overall.get('sl_first_pct',0)}% |",
       f"| +0.30% before SL | {overall.get('touch_0.30_before_sl',0)} | {overall.get('touch_0.30_before_sl_pct',0)}% |",
       f"| Time exit at 60m | {overall.get('time_exit_no_target_or_sl',0)} | {overall.get('time_exit_pct',0)}% |",
