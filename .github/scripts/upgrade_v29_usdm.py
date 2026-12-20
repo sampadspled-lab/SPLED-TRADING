@@ -595,26 +595,77 @@ class HybridExitPolicyTest {
 """
 write(test_path, test_text)
 
-test_text = "package com.spledtrading.app\n\nimport org.junit.Assert.assertEquals\nimport org.junit.Assert.assertFalse\nimport org.junit.Assert.assertTrue\nimport org.junit.Test\n\n/** Regression tests for confirmed-bar filtering and V2.9 structural paper exits. */\nclass HybridExitPolicyTest {\n    @Test\n    fun onlyServerConfirmedKlinesAreUsed() {\n        assertTrue(MarketBarPolicy.isClosed(1_000L, 1_001L))\n        assertFalse(MarketBarPolicy.isClosed(1_001L, 1_001L))\n        assertFalse(MarketBarPolicy.isClosed(1_002L, 1_001L))\n    }\n\n    @Test\n    fun validLongAndShortExitPlansAreAccepted() {\n        assertTrue(ExitRiskPolicy.isValid(\"LONG\", 100.0, 98.5, 102.0))\n        assertTrue(ExitRiskPolicy.isValid(\"SHORT\", 100.0, 101.5, 98.0))\n    }\n\n    @Test\n    fun invalidOrAlreadyCrossedExitPlansAreRejected() {\n        assertFalse(ExitRiskPolicy.isValid(\"LONG\", 100.0, 100.0, 102.0))\n        assertFalse(ExitRiskPolicy.isValid(\"LONG\", 100.0, 98.5, 99.9))\n        assertFalse(ExitRiskPolicy.isValid(\"SHORT\", 100.0, 99.9, 98.0))\n        assertFalse(ExitRiskPolicy.isValid(\"SHORT\", 100.0, 101.5, 100.1))\n        assertFalse(ExitRiskPolicy.isValid(\"LONG\", Double.NaN, 98.5, 102.0))\n    }\n\n    @Test\n    fun plannedStopRiskIncludesAdverseExitSlippageAndBothFees() {\n        val risk = ExitRiskPolicy.estimatedStopRisk(\n            \"LONG\", 100.0, 98.5, 10.0, 0.00075, 0.0005, 1.0\n        )\n        val stopExit = 98.5 * (1.0 - 0.0005)\n        val expected = (100.0 - stopExit) * 10.0 +\n            100.0 * 10.0 * 0.00075 +\n            stopExit * 10.0 * 0.00075\n        assertEquals(expected, risk, 1e-9)\n        assertTrue(risk > 0.0)\n    }\n\n    @Test\n    fun invalidStopCannotProduceAnEstimatedRisk() {\n        assertEquals(0.0, ExitRiskPolicy.estimatedStopRisk(\n            \"LONG\", 100.0, 101.0, 10.0, 0.00075, 0.0005, 1.0\n        ), 0.0)\n    }\n\n    @Test\n    fun sevenFixedPositionsMatchVirtualWalletAllocation() {\n        assertEquals(350_000.0, 50_000.0 * 7.0, 0.0)\n    }\n}\n"
-test_insert = """
+test_text = """package com.spledtrading.app
+
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+/** Regression tests for completed bars, structural exits and short-term gates. */
+class HybridExitPolicyTest {
+    @Test
+    fun onlyServerConfirmedKlinesAreUsed() {
+        assertTrue(MarketBarPolicy.isClosed(1_000L, 1_001L))
+        assertFalse(MarketBarPolicy.isClosed(1_001L, 1_001L))
+        assertFalse(MarketBarPolicy.isClosed(1_002L, 1_001L))
+    }
+
+    @Test
+    fun validLongAndShortExitPlansAreAccepted() {
+        assertTrue(ExitRiskPolicy.isValid("LONG", 100.0, 98.5, 102.0))
+        assertTrue(ExitRiskPolicy.isValid("SHORT", 100.0, 101.5, 98.0))
+    }
+
+    @Test
+    fun invalidOrAlreadyCrossedExitPlansAreRejected() {
+        assertFalse(ExitRiskPolicy.isValid("LONG", 100.0, 100.0, 102.0))
+        assertFalse(ExitRiskPolicy.isValid("LONG", 100.0, 98.5, 99.9))
+        assertFalse(ExitRiskPolicy.isValid("SHORT", 100.0, 99.9, 98.0))
+        assertFalse(ExitRiskPolicy.isValid("SHORT", 100.0, 101.5, 100.1))
+        assertFalse(ExitRiskPolicy.isValid("LONG", Double.NaN, 98.5, 102.0))
+    }
+
+    @Test
+    fun plannedStopRiskIncludesAdverseExitSlippageAndBothFees() {
+        val risk = ExitRiskPolicy.estimatedStopRisk(
+            "LONG", 100.0, 98.5, 10.0, 0.00075, 0.0005, 1.0
+        )
+        val stopExit = 98.5 * (1.0 - 0.0005)
+        val expected = (100.0 - stopExit) * 10.0 +
+            100.0 * 10.0 * 0.00075 +
+            stopExit * 10.0 * 0.00075
+        assertEquals(expected, risk, 1e-9)
+        assertTrue(risk > 0.0)
+    }
+
+    @Test
+    fun invalidStopCannotProduceAnEstimatedRisk() {
+        assertEquals(0.0, ExitRiskPolicy.estimatedStopRisk(
+            "LONG", 100.0, 101.0, 10.0, 0.00075, 0.0005, 1.0
+        ), 0.0)
+    }
+
+    @Test
+    fun sevenFixedPositionsMatchVirtualWalletAllocation() {
+        assertEquals(350_000.0, 50_000.0 * 7.0, 0.0)
+    }
+
     @Test
     fun shortTermRulesAcceptExactBoundaries() {
-        assertTrue(TradeEligibilityPolicy.isEligible("LONG",100.0,98.8,100.5,0.8,1.5))
-        assertTrue(TradeEligibilityPolicy.isEligible("SHORT",100.0,101.2,99.5,0.8,1.5))
+        assertTrue(TradeEligibilityPolicy.isEligible("LONG", 100.0, 98.8, 100.5, 0.8, 1.5))
+        assertTrue(TradeEligibilityPolicy.isEligible("SHORT", 100.0, 101.2, 99.5, 0.8, 1.5))
     }
 
     @Test
     fun shortTermRulesRejectEachFailedThreshold() {
-        assertFalse(TradeEligibilityPolicy.isEligible("LONG",100.0,98.79,100.5,0.8,1.5))
-        assertFalse(TradeEligibilityPolicy.isEligible("LONG",100.0,98.8,100.49,0.8,1.5))
-        assertFalse(TradeEligibilityPolicy.isEligible("LONG",100.0,98.8,100.5,0.79,1.5))
-        assertFalse(TradeEligibilityPolicy.isEligible("LONG",100.0,98.8,100.5,0.8,1.49))
+        assertFalse(TradeEligibilityPolicy.isEligible("LONG", 100.0, 98.79, 100.5, 0.8, 1.5))
+        assertFalse(TradeEligibilityPolicy.isEligible("LONG", 100.0, 98.8, 100.49, 0.8, 1.5))
+        assertFalse(TradeEligibilityPolicy.isEligible("LONG", 100.0, 98.8, 100.5, 0.79, 1.5))
+        assertFalse(TradeEligibilityPolicy.isEligible("LONG", 100.0, 98.8, 100.5, 0.8, 1.49))
     }
+}
 """
-pos = test_text.rfind("\n}")
-if pos < 0:
-    raise SystemExit("Could not find test class end.")
-test_text = test_text[:pos] + "\\n" + test_insert + test_text[pos:]
 write(test_path, test_text)
 
 active = main + "\n" + trainer
