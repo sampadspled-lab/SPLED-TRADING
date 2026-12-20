@@ -720,7 +720,7 @@ def main():
         if not np.any(valid): return float(stop)
         if side==1: w=np.maximum(0.0,np.minimum(oo[valid],cc[valid])-ll[valid])
         else: w=np.maximum(0.0,hh[valid]-np.maximum(oo[valid],cc[valid]))
-        empirical=float(np.quantile(w,q)) if len(w) else 0.0
+        empirical=float(np.quantile(w,q,method="lower")) if len(w) else 0.0
         extra=max(0.0,empirical-float(atr)*0.12)
         return float(stop-extra if side==1 else stop+extra)
 
