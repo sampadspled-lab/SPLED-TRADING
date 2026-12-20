@@ -1,0 +1,23 @@
+name: SPLED V2.9 engine source extraction
+
+on:
+  push:
+    branches: [v2.9.0-usdm-single-entry-exits]
+    paths:
+      - '.github/scripts/inspect_v29_engine.py'
+      - '.github/workflows/inspect-v29-engine.yml'
+
+permissions:
+  contents: read
+
+jobs:
+  extract:
+    name: Extract V2.9 scanner and paper-exit logic
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - name: Convert original V2.9 source to USD-M Futures
+        run: python3 .github/scripts/upgrade_v29_usdm.py
+      - name: Print exact V2.9 scanner and exit code
+        run: python3 .github/scripts/inspect_v29_engine.py
