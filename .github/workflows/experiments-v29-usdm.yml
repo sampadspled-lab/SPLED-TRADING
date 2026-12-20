@@ -1,0 +1,69 @@
+name: SPLED V2.9 USD-M entry-stop-target experiments
+
+on:
+  push:
+    branches: [v2.9.0-usdm-single-entry-exits]
+    paths:
+      - '.github/scripts/experiments_v29_usdm.py'
+      - '.github/workflows/experiments-v29-usdm.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: spled-v29-usdm-entry-stop-experiments
+  cancel-in-progress: true
+
+jobs:
+  experiments:
+    name: Controlled entry, SL and target experiments on 90 days
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - name: Install numerical replay runtime
+        run: python -m pip install --disable-pip-version-check numpy numba
+      - name: Verify experiment script syntax
+        run: python -m py_compile .github/scripts/experiments_v29_usdm.py
+      - name: Convert original V2.9 source and verify technical fallback
+        run: |
+          python3 .github/scripts/upgrade_v29_usdm.py
+          python - <<'PY'
+          from pathlib import Path
+          root=Path(".work/source")
+          assets=[p for p in root.rglob("*") if p.is_file() and p.name.lower()=="ml_model.json"]
+          if assets:
+              raise SystemExit("Unexpected ML asset present; this experiment expects the original source fallback.")
+          print("V2.9_MODE=technical-only fallback; trained model asset absent.")
+          PY
+      - name: Run controlled 90-day USD-M experiments
+        run: python3 .github/scripts/experiments_v29_usdm.py --days 90 --warmup-days 14 --max-symbols 500 --horizon-minutes 60 --scan-every-bars 1 --out experiment-results
+      - name: Publish experiment comparison
+        if: always()
+        run: |
+          if [ -f experiment-results/experiment_comparison.csv ]; then
+            {
+              echo "## SPLED V2.9 USD-M controlled experiments"
+              echo
+              python - <<'PY'
+          import csv
+          rows=list(csv.DictReader(open("experiment-results/experiment_comparison.csv")))
+          print("| Variant | Entries | TP | SL | Lock | TP rate | +0.3 touch | Positive-net closes | Mean net/trade | Holdout TP | Holdout mean net |")
+          print("|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|")
+          for r in rows:
+              print("| {variant} | {entries} | {tp} | {sl} | {locked} | {tp_pct_all}% | {hit03_pct}% | {net_positive_pct_closed}% | {net_mean_pct}% | {holdout_tp_pct}% | {holdout_net_mean_pct}% |".format(**r))
+          PY
+            } >> "$GITHUB_STEP_SUMMARY"
+          fi
+      - name: Upload trade-level experiment reports
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: SPLED-V2.9-USDM-ENTRY-SL-TP-EXPERIMENTS
+          path: experiment-results/
+          if-no-files-found: warn
+          retention-days: 30
