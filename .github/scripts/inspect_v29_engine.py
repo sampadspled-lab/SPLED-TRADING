@@ -1,10 +1,9 @@
 #!/usr/bin/env python3
 from pathlib import Path
-import re
 p = Path(".work/source/app/src/main/java/com/spledtrading/app/MainActivity.kt")
 lines = p.read_text().splitlines()
 print(f"MAINACTIVITY_LINES={len(lines)}")
-patterns = re.compile(r"\\b(data class|sealed class|enum class|class |object |fun |suspend fun )|EMA|RSI|MACD|volume|score|vote|candidate|analy|signal|entry|stop|target|BTC|ATR", re.I)
-matches = [(i + 1, line.rstrip()) for i, line in enumerate(lines) if patterns.search(line)]
-for i, line in matches[:260]:
-    print(f"{i}: {line[:240]}")
+for start, end, title in [(275, 465, "SCANNER_AND_SIGNAL_CORE"), (545, 625, "PAPER_ENTRY_AND_EXIT_CORE"), (675, 705, "SERVICE_SCAN_LOOP")]:
+    print(f"\\n===== {title} lines {start+1}-{end} =====")
+    for i in range(start, min(end, len(lines))):
+        print(f"{i+1}: {lines[i]}")
