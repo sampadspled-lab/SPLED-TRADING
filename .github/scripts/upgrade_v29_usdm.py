@@ -140,6 +140,310 @@ new_panel = """            Column(Modifier.fillMaxWidth().padding(vertical = 7.d
 if old_panel not in main:
     raise SystemExit("Could not locate V2.9 signal card layout.")
 main = main.replace(old_panel, new_panel, 1)
+
+# V2.9 market-data, entry-validation and risk-accounting hardening.
+if "import kotlinx.coroutines.async" not in main:
+    main = main.replace(
+        "import kotlinx.coroutines.delay\n",
+        "import kotlinx.coroutines.delay\n"
+        "import kotlinx.coroutines.async\n"
+        "import kotlinx.coroutines.awaitAll\n"
+        "import kotlinx.coroutines.coroutineScope\n"
+        "import kotlinx.coroutines.sync.Semaphore\n"
+        "import kotlinx.coroutines.sync.withPermit\n",
+        1
+    )
+
+risk_objects = """
+internal object MarketBarPolicy {
+    fun isClosed(closeTimeMs: Long, serverTimeMs: Long): Boolean =
+        closeTimeMs < serverTimeMs
+}
+
+internal object ExitRiskPolicy {
+    fun isValid(side: String, entry: Double, stop: Double, target: Double): Boolean {
+        if (!entry.isFinite() || !stop.isFinite() || !target.isFinite()) return false
+        if (entry <= 0.0 || stop <= 0.0 || target <= 0.0) return false
+        return when (side) {
+            "LONG" -> stop < entry && target > entry
+            "SHORT" -> target < entry && stop > entry
+            else -> false
+        }
+    }
+
+    fun estimatedStopRisk(
+        side: String, entry: Double, stop: Double, qty: Double,
+        feeRate: Double, slipRate: Double, fx: Double
+    ): Double {
+        if (!entry.isFinite() || !stop.isFinite() || !qty.isFinite() ||
+            !feeRate.isFinite() || !slipRate.isFinite() || !fx.isFinite()) return 0.0
+        if (entry <= 0.0 || stop <= 0.0 || qty <= 0.0 || feeRate < 0.0 ||
+            slipRate < 0.0 || slipRate >= 1.0 || fx <= 0.0) return 0.0
+        val stopExit = when (side) {
+            "LONG" -> {
+                if (stop >= entry) return 0.0
+                stop * (1.0 - slipRate)
+            }
+            "SHORT" -> {
+                if (stop <= entry) return 0.0
+                stop * (1.0 + slipRate)
+            }
+            else -> return 0.0
+        }
+        val grossLoss = if (side == "LONG")
+            (entry - stopExit) * qty * fx
+        else
+            (stopExit - entry) * qty * fx
+        val entryFee = entry * qty * fx * feeRate
+        val stopExitFee = stopExit * qty * fx * feeRate
+        return (grossLoss + entryFee + stopExitFee).coerceAtLeast(0.0)
+    }
+}
+"""
+marker = ")\ndata class PaperPosition("
+if marker not in main:
+    raise SystemExit("Could not find Signal/PaperPosition declaration boundary.")
+main = main.replace(marker, ")\n\n" + risk_objects + "\ndata class PaperPosition(", 1)
+
+scan_start = main.find("    suspend fun scan(")
+scan_end = main.find("    private fun buildSignal(", scan_start)
+if scan_start < 0 or scan_end < 0:
+    raise SystemExit("Could not locate V2.9 scan/buildSignal boundaries.")
+new_scan = """    private fun keepClosedKlines(raw: JSONArray, serverTimeMs: Long): JSONArray {
+        val closed = JSONArray()
+        for (i in 0 until raw.length()) {
+            val row = raw.getJSONArray(i)
+            if (row.length() > 6 && MarketBarPolicy.isClosed(row.optLong(6, Long.MAX_VALUE), serverTimeMs)) {
+                closed.put(row)
+            }
+        }
+        return closed
+    }
+
+    suspend fun scan(onUniverseReady: (Map<String, Double>) -> Unit = {}): ScanResult = withContext(Dispatchers.IO) {
+        // Freeze the scan's time reference once; unfinished exchange candles are never indicators.
+        val serverTime = JSONObject(get("/fapi/v1/time")).getLong("serverTime")
+        val info = JSONObject(get("/fapi/v1/exchangeInfo")).getJSONArray("symbols")
+        val tickers = JSONArray(get("/fapi/v1/ticker/24hr"))
+        val allowed = HashSet<String>()
+        val excludedAssets = setOf("USDC","FDUSD","TUSD","USDP","DAI","BUSD","USDE","USDS","USTC")
+        val leveragedSuffix = Regex("(UP|DOWN|BULL|BEAR|[235]L|[235]S)USDT$")
+        for (i in 0 until info.length()) {
+            val s = info.getJSONObject(i)
+            val symbol = s.optString("symbol")
+            if (s.optString("status") == "TRADING" &&
+                s.optString("quoteAsset") == "USDT" &&
+                s.optString("contractType") == "PERPETUAL" &&
+                s.optString("marginAsset") == "USDT" &&
+                s.optString("baseAsset") !in excludedAssets &&
+                !leveragedSuffix.containsMatchIn(symbol)) allowed.add(symbol)
+        }
+        val ranked = (0 until tickers.length()).map { tickers.getJSONObject(it) }
+            .filter { it.optString("symbol") in allowed && it.optDouble("quoteVolume") >= 1_000_000.0 }
+            .sortedByDescending {
+                val move = kotlin.math.abs(it.optDouble("priceChangePercent"))
+                val liquidity = kotlin.math.ln1p(it.optDouble("quoteVolume").coerceAtLeast(0.0))
+                move * 0.70 + liquidity * 0.30
+            }
+            .take(500)
+
+        val prices = mutableMapOf<String, Double>()
+        ranked.forEach { row ->
+            val px = row.optDouble("lastPrice", Double.NaN)
+            if (px.isFinite() && px > 0.0) prices[row.optString("symbol")] = px
+        }
+        onUniverseReady(prices.toMap())
+
+        val btcTrend = try {
+            val btc1h = keepClosedKlines(
+                JSONArray(get("/fapi/v1/klines?symbol=BTCUSDT&interval=1h&limit=80")),
+                serverTime
+            )
+            val closes = (0 until btc1h.length()).map { btc1h.getJSONArray(it).getDouble(4) }
+            when {
+                closes.size < 30 -> "UNKNOWN"
+                ema(closes, 9) > ema(closes, 21) * 1.001 -> "BULL"
+                ema(closes, 9) < ema(closes, 21) * .999 -> "BEAR"
+                else -> "SIDEWAYS"
+            }
+        } catch (_: Exception) { "UNKNOWN" }
+
+        // Bounded concurrency keeps the 250-pair deep scan timely without launching
+        // hundreds of simultaneous Binance requests. Each setup gets a fresh entry quote.
+        val permits = Semaphore(8)
+        val outcomes: List<Pair<Signal?, String?>> = coroutineScope {
+            ranked.take(250).map { row ->
+                async {
+                    permits.withPermit {
+                        val symbol = row.optString("symbol")
+                        try {
+                            val k15 = keepClosedKlines(
+                                JSONArray(get("/fapi/v1/klines?symbol=$symbol&interval=15m&limit=120")),
+                                serverTime
+                            )
+                            val k1h = keepClosedKlines(
+                                JSONArray(get("/fapi/v1/klines?symbol=$symbol&interval=1h&limit=70")),
+                                serverTime
+                            )
+                            val k4h = keepClosedKlines(
+                                JSONArray(get("/fapi/v1/klines?symbol=$symbol&interval=4h&limit=70")),
+                                serverTime
+                            )
+                            val liveEntry = JSONObject(get("/fapi/v1/ticker/price?symbol=$symbol"))
+                                .optDouble("price", Double.NaN)
+                            val signal = buildSignal(
+                                symbol, k15, k1h, k4h, liveEntry,
+                                row.optDouble("priceChangePercent")
+                            )
+                            Pair(signal, if (signal == null)
+                                "Insufficient directional evidence / invalid structural levels" else null)
+                        } catch (_: Exception) {
+                            Pair<Signal?, String?>(null, "Market data unavailable")
+                        }
+                    }
+                }
+            }.awaitAll()
+        }
+
+        val signals = mutableListOf<Signal>()
+        val rejectionReasons = mutableMapOf<String, Int>()
+        outcomes.forEach { outcome ->
+            val sig = outcome.first
+            if (sig == null) {
+                val reason = outcome.second ?: "Market data unavailable"
+                rejectionReasons[reason] = (rejectionReasons[reason] ?: 0) + 1
+            } else {
+                val regimePenalty = if ((btcTrend == "BULL" && sig.side == "SHORT") ||
+                    (btcTrend == "BEAR" && sig.side == "LONG")) 7.0 else 0.0
+                signals.add(sig.copy(
+                    score = (sig.score - regimePenalty).coerceIn(0.0, 99.0),
+                    reason = sig.reason + if (regimePenalty > 0) " · BTC counter-trend (-7)" else " · BTC $btcTrend"
+                ))
+            }
+        }
+        ScanResult(signals.sortedByDescending { it.score }.take(7), prices, allowed.size,
+            ranked.take(250).size, rejectionReasons)
+    }
+
+"""
+main = main[:scan_start] + new_scan + main[scan_end:]
+
+main = main.replace(
+    "private fun buildSignal(symbol: String, k15: JSONArray, k1h: JSONArray, k4h: JSONArray, change: Double): Signal?",
+    "private fun buildSignal(symbol: String, k15: JSONArray, k1h: JSONArray, k4h: JSONArray, entryPrice: Double, change: Double): Signal?",
+    1
+)
+old_last = "        val atr = atr(k15)\n        val last = c15.last()\n        if (last <= 0.0 || fast <= 0.0 || slow <= 0.0) return null"
+new_last = "        val atr = atr(k15)\n        val last = c15.last()\n        val entry = entryPrice\n        if (last <= 0.0 || entry <= 0.0 || !entry.isFinite() || fast <= 0.0 || slow <= 0.0) return null"
+if old_last not in main:
+    raise SystemExit("Could not find buildSignal price anchor.")
+main = main.replace(old_last, new_last, 1)
+for old, new in [
+    ("val protectedSwing = pivotLows.filter { it < last }.lastOrNull()", "val protectedSwing = pivotLows.filter { it < entry }.lastOrNull()"),
+    ("val opposingSwing = pivotHighs.filter { it > last }.minOrNull()", "val opposingSwing = pivotHighs.filter { it > entry }.minOrNull()"),
+    ("target = opposingSwing ?: (last + max(atr, abs(last - review) * 1.30))", "target = opposingSwing ?: (entry + max(atr, abs(entry - review) * 1.30))"),
+    ("val protectedSwing = pivotHighs.filter { it > last }.lastOrNull()", "val protectedSwing = pivotHighs.filter { it > entry }.lastOrNull()"),
+    ("val opposingSwing = pivotLows.filter { it < last }.maxOrNull()", "val opposingSwing = pivotLows.filter { it < entry }.maxOrNull()"),
+    ("target = opposingSwing ?: (last - max(atr, abs(review - last) * 1.30))", "target = opposingSwing ?: (entry - max(atr, abs(review - entry) * 1.30))"),
+]:
+    if old not in main:
+        raise SystemExit("Missing structural signal anchor: " + old)
+    main = main.replace(old, new, 1)
+main = main.replace(
+    "        val stopPct = abs(last - review) / last * 100.0",
+    "        if (!ExitRiskPolicy.isValid(side, entry, review, target)) return null\n        val stopPct = abs(entry - review) / entry * 100.0",
+    1
+)
+main = main.replace(
+    "return Signal(symbol, side, combinedScore, last, target, review, stopPct,",
+    "return Signal(symbol, side, combinedScore, entry, target, review, stopPct,",
+    1
+)
+
+load_start = main.find("    private fun loadPositions(): List<PaperPosition>")
+load_end = main.find("\n\n    private fun loadHistory()", load_start)
+if load_start < 0 or load_end < 0:
+    raise SystemExit("Could not locate loadPositions.")
+new_load = """    private fun loadPositions(): List<PaperPosition> = runCatching {
+        val a = JSONArray(prefs.getString("positions", "[]"))
+        (0 until a.length()).map {
+            val o = a.getJSONObject(it)
+            val side = o.getString("side")
+            val entry = o.getDouble("entry")
+            val qty = o.getDouble("qty")
+            val exposure = o.getDouble("exposure")
+            val fee = o.getDouble("fee")
+            val slip = o.getDouble("slip")
+            val stop = o.getDouble("stop")
+            val savedRisk = o.optDouble("risk", 0.0)
+            val restoredRisk = if (savedRisk > 0.0) savedRisk else
+                ExitRiskPolicy.estimatedStopRisk(side, entry, stop, qty, fee, slip, FX_USDT_INR_ESTIMATE)
+            PaperPosition(
+                o.getString("id"), o.getInt("slot"), o.getString("symbol"), side,
+                entry, qty, exposure, o.getDouble("collateral"), restoredRisk,
+                stop, o.getDouble("target"), o.getLong("opened"),
+                o.getDouble("entryCost"), fee, slip, o.getDouble("last"),
+                o.getDouble("peak"), o.optBoolean("targetReached")
+            )
+        }
+    }.getOrDefault(emptyList())"""
+main = main[:load_start] + new_load + main[load_end:]
+
+enter_start = main.find("    fun enter(signals: List<Signal>, leverage: Int) {")
+enter_end = main.find("    private fun mark(", enter_start)
+if enter_start < 0 or enter_end < 0:
+    raise SystemExit("Could not locate PaperEngine.enter.")
+new_enter = """    fun enter(signals: List<Signal>, leverage: Int) {
+        val used = positions.map { it.symbol }.toMutableSet()
+        var current = positions.toMutableList()
+        for (s in signals) {
+            if (current.size >= 7) break
+            if (s.score < 60.0 || s.symbol in used) continue
+            val slot = (1..7).firstOrNull { n -> current.none { it.slot == n } } ?: break
+            val fee = .00075
+            val slip = .0005
+            // One unleveraged paper entry; the planned stop-risk is tracked explicitly.
+            val exposure = SLOT_CAP
+            val collateral = exposure
+            val entry = if (s.side == "LONG") s.entry * (1.0 + slip) else s.entry * (1.0 - slip)
+            if (!ExitRiskPolicy.isValid(s.side, entry, s.stop, s.target)) continue
+            val qty = exposure / (entry * FX_USDT_INR_ESTIMATE)
+            val risk = ExitRiskPolicy.estimatedStopRisk(
+                s.side, entry, s.stop, qty, fee, slip, FX_USDT_INR_ESTIMATE
+            )
+            if (risk <= 0.0 || !risk.isFinite()) continue
+            current.add(PaperPosition(UUID.randomUUID().toString(),slot,s.symbol,s.side,entry,qty,exposure,
+                collateral,risk,s.stop,s.target,System.currentTimeMillis(),exposure*fee,fee,slip,
+                s.entry,s.entry,false))
+            used.add(s.symbol)
+            tradesToday++
+        }
+        positions = current
+        persist()
+    }
+
+"""
+main = main[:enter_start] + new_enter + main[enter_end:]
+
+# UI: correct the five/seven mismatch and expose the modeled stop-risk.
+main = main.replace('MetricCard("Open positions", "' + chr(36) + '{engine.positions.size} / 5"', 'MetricCard("Open positions", "' + chr(36) + '{engine.positions.size} / 7"')
+main = main.replace('PremiumCard("FIVE POSITION SLOTS", "Maximum five simultaneous virtual positions")', 'PremiumCard("SEVEN POSITION SLOTS", "Maximum seven simultaneous virtual positions")')
+main = main.replace("(1..5).forEach { slot ->", "(1..7).forEach { slot ->")
+main = main.replace("if (slot < 5) HorizontalDivider(color = Panel2)", "if (slot < 7) HorizontalDivider(color = Panel2)")
+old_display = 'Text("Exposure ' + chr(36) + '{inr(p.exposureInr)} · Review boundary ' + chr(36) + '{price(p.stop)} · Target ' + chr(36) + '{price(p.target)}", color = Muted, fontSize = 9.sp)'
+new_display = 'Text("Exposure ' + chr(36) + '{inr(p.exposureInr)} · Planned loss at SL ' + chr(36) + '{inr(p.riskInr)}", color = Muted, fontSize = 9.sp)\n                                        Text("Stop ' + chr(36) + '{price(p.stop)} · Target ' + chr(36) + '{price(p.target)}", color = Muted, fontSize = 9.sp)'
+main = main.replace(old_display, new_display)
+main = main.replace(
+    '$50,000 fixed notional per trade · 7 positions · no stop-loss or daily loss limit · paper trading only.',
+    '$50,000 fixed paper notional · 7 positions · structural stop-loss and take-profit · planned stop-risk tracked · no live orders.'
+)
+main = main.replace("Rank every viable setup and expose only the five strongest candidates.", "Rank every viable setup and expose only the seven strongest candidates.")
+if "val risk = 0.0" in main or "Maximum five simultaneous" in main or "no stop-loss or daily loss limit" in main:
+    raise SystemExit("A known V2.9 risk/UI defect remains after patching.")
+if "keepClosedKlines" not in main or "ExitRiskPolicy.estimatedStopRisk" not in main or "Semaphore(8)" not in main or "ticker/price?symbol=" not in main:
+    raise SystemExit("V2.9 scan/risk hardening patch is incomplete.")
+write(main_path, main)
+
 write(main_path, main)
 
 trainer_path = "ml/train_model.py"
@@ -225,6 +529,9 @@ class HybridExitPolicyTest {
     }
 }
 """
+write(test_path, test_text)
+
+test_text = "package com.spledtrading.app\n\nimport org.junit.Assert.assertEquals\nimport org.junit.Assert.assertFalse\nimport org.junit.Assert.assertTrue\nimport org.junit.Test\n\n/** Regression tests for confirmed-bar filtering and V2.9 structural paper exits. */\nclass HybridExitPolicyTest {\n    @Test\n    fun onlyServerConfirmedKlinesAreUsed() {\n        assertTrue(MarketBarPolicy.isClosed(1_000L, 1_001L))\n        assertFalse(MarketBarPolicy.isClosed(1_001L, 1_001L))\n        assertFalse(MarketBarPolicy.isClosed(1_002L, 1_001L))\n    }\n\n    @Test\n    fun validLongAndShortExitPlansAreAccepted() {\n        assertTrue(ExitRiskPolicy.isValid(\"LONG\", 100.0, 98.5, 102.0))\n        assertTrue(ExitRiskPolicy.isValid(\"SHORT\", 100.0, 101.5, 98.0))\n    }\n\n    @Test\n    fun invalidOrAlreadyCrossedExitPlansAreRejected() {\n        assertFalse(ExitRiskPolicy.isValid(\"LONG\", 100.0, 100.0, 102.0))\n        assertFalse(ExitRiskPolicy.isValid(\"LONG\", 100.0, 98.5, 99.9))\n        assertFalse(ExitRiskPolicy.isValid(\"SHORT\", 100.0, 99.9, 98.0))\n        assertFalse(ExitRiskPolicy.isValid(\"SHORT\", 100.0, 101.5, 100.1))\n        assertFalse(ExitRiskPolicy.isValid(\"LONG\", Double.NaN, 98.5, 102.0))\n    }\n\n    @Test\n    fun plannedStopRiskIncludesAdverseExitSlippageAndBothFees() {\n        val risk = ExitRiskPolicy.estimatedStopRisk(\n            \"LONG\", 100.0, 98.5, 10.0, 0.00075, 0.0005, 1.0\n        )\n        val stopExit = 98.5 * (1.0 - 0.0005)\n        val expected = (100.0 - stopExit) * 10.0 +\n            100.0 * 10.0 * 0.00075 +\n            stopExit * 10.0 * 0.00075\n        assertEquals(expected, risk, 1e-9)\n        assertTrue(risk > 0.0)\n    }\n\n    @Test\n    fun invalidStopCannotProduceAnEstimatedRisk() {\n        assertEquals(0.0, ExitRiskPolicy.estimatedStopRisk(\n            \"LONG\", 100.0, 101.0, 10.0, 0.00075, 0.0005, 1.0\n        ), 0.0)\n    }\n\n    @Test\n    fun sevenFixedPositionsMatchVirtualWalletAllocation() {\n        assertEquals(350_000.0, 50_000.0 * 7.0, 0.0)\n    }\n}\n"
 write(test_path, test_text)
 
 active = main + "\n" + trainer

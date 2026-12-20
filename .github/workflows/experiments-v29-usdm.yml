@@ -2,7 +2,7 @@ name: SPLED V2.9 USD-M entry-stop-target experiments
 
 on:
   push:
-    branches: [v2.9.0-usdm-single-entry-exits]
+    branches: [v2.9.0-usdm-single-entry-exits, v2.9.0-usdm-fix-research]
     paths:
       - '.github/scripts/experiments_v29_usdm.py'
       - '.github/workflows/experiments-v29-usdm.yml'
@@ -19,7 +19,7 @@ jobs:
   experiments:
     name: Controlled entry, SL and target experiments on 90 days
     runs-on: ubuntu-latest
-    timeout-minutes: 60
+    timeout-minutes: 90
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
@@ -41,7 +41,7 @@ jobs:
           print("V2.9_MODE=technical-only fallback; trained model asset absent.")
           PY
       - name: Run controlled 90-day USD-M experiments
-        run: python3 .github/scripts/experiments_v29_usdm.py --days 90 --warmup-days 14 --max-symbols 500 --horizon-minutes 60 --scan-every-bars 1 --out experiment-results
+        run: python3 .github/scripts/experiments_v29_usdm.py --days 90 --warmup-days 14 --max-symbols 0 --horizon-minutes 60 --scan-every-bars 1 --out experiment-results
       - name: Publish experiment comparison
         if: always()
         run: |

@@ -3,7 +3,7 @@ name: SPLED TRADING V2.9.0 USD-M Futures APK
 on:
   workflow_dispatch:
   push:
-    branches: [v2.9.0-usdm-single-entry-exits]
+    branches: [v2.9.0-usdm-single-entry-exits, v2.9.0-usdm-fix-research]
     paths:
       - 'v2.9.0-usdm/SPLED_TRADING_V2_9_0_SPOT_BASE_SOURCE.zip'
       - '.github/scripts/upgrade_v29_usdm.py'

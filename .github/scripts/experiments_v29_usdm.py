@@ -115,6 +115,9 @@ def month_end_metrics(blob: bytes, last_open: int):
     return qvol,change,last_ts
 
 def get_historical_universe(last_open: int, max_symbols: int):
+    # Do not choose symbols using end-of-window (November) liquidity.
+    # Load every archived USD-M symbol; reconstruct liquid candidates at each
+    # historical timestamp using only the rolling 24h data available then.
     all_names=list_um_archive_symbols()
     candidates=[]
     for sym in all_names:
@@ -124,36 +127,18 @@ def get_historical_universe(last_open: int, max_symbols: int):
         if base_asset in EXCLUDED_ASSETS or LEVERAGED_SUFFIX.search(sym):
             continue
         candidates.append(sym)
-    print(f"ARCHIVE_USDM_SYMBOL_PREFIXES={len(all_names)} USDT_PERP_CANDIDATES={len(candidates)}",flush=True)
-    ranked=[]
-    nov_cache={}
-    done=0
-    with ThreadPoolExecutor(max_workers=12) as pool:
-        jobs={pool.submit(fetch_archive_zip,sym,"2026-11"):sym for sym in candidates}
-        for future in as_completed(jobs):
-            sym=jobs[future]
-            try:
-                blob=future.result()
-                if not blob:
-                    continue
-                metrics=month_end_metrics(blob,last_open)
-                if metrics is None:
-                    continue
-                qvol,change,last_ts=metrics
-                if qvol<1_000_000.0:
-                    continue
-                ranked.append((rank_score(change,qvol),sym,qvol,change))
-                nov_cache[sym]=blob
-            except Exception as exc:
-                print(f"NOV_ARCHIVE_WARNING={sym}:{str(exc)[:100]}",flush=True)
-            done+=1
-            if done%100==0 or done==len(candidates):
-                print(f"UNIVERSE_PROGRESS={done}/{len(candidates)} qualified={len(ranked)}",flush=True)
-    ranked.sort(reverse=True)
-    ranked=ranked[:max_symbols]
-    symbols=[x[1] for x in ranked]
-    nov_cache={sym:nov_cache[sym] for sym in symbols}
-    return symbols,len(candidates),len(ranked),nov_cache,ranked
+    candidates=sorted(set(candidates))
+    if max_symbols > 0:
+        candidates=candidates[:max_symbols]
+    print(
+        f"ARCHIVE_SYMBOL_PREFIXES={len(all_names)} "
+        f"POINT_IN_TIME_CANDIDATES={len(candidates)} MAX_SYMBOLS={max_symbols}",
+        flush=True
+    )
+    # Symbols listed after the test window have no candles at earlier timestamps,
+    # so historical NaN/data checks naturally exclude them.
+    ranked=[(0.0,sym,0.0,0.0) for sym in candidates]
+    return candidates,len(all_names),len(candidates),{},ranked
 
 def fill_arrays_from_zip(blob, si, fetch_start, n_times, opens, highs, lows, closes, volumes, quotevol):
     if not blob: return 0
@@ -178,15 +163,13 @@ def fill_arrays_from_zip(blob, si, fetch_start, n_times, opens, highs, lows, clo
 
 def download_months_for_universe(symbols, months, nov_cache, fetch_start, n_times,
                                  opens, highs, lows, closes, volumes, quotevol):
+    # Download every symbol/month; no month-end-only universe cache is used.
     total=0
-    for si,sym in enumerate(symbols):
-        total+=fill_arrays_from_zip(nov_cache.get(sym),si,fetch_start,n_times,
-            opens,highs,lows,closes,volumes,quotevol)
-    tasks=[(sym,month) for sym in symbols for month in months if month!="2026-11"]
+    tasks=[(sym,month) for sym in symbols for month in months]
     complete=0
     failures=[]
     symbol_to_idx={sym:i for i,sym in enumerate(symbols)}
-    with ThreadPoolExecutor(max_workers=12) as pool:
+    with ThreadPoolExecutor(max_workers=16) as pool:
         jobs={pool.submit(fetch_archive_zip,sym,month):(sym,month) for sym,month in tasks}
         for future in as_completed(jobs):
             sym,month=jobs[future]
@@ -199,8 +182,12 @@ def download_months_for_universe(symbols, months, nov_cache, fetch_start, n_time
             except Exception as exc:
                 failures.append((sym,month,str(exc)[:180]))
             complete+=1
-            if complete%100==0 or complete==len(tasks):
-                print(f"MONTHLY_DATA_PROGRESS={complete}/{len(tasks)} rows_loaded={total} failures={len(failures)}",flush=True)
+            if complete%250==0 or complete==len(tasks):
+                print(
+                    f"MONTHLY_DATA_PROGRESS={complete}/{len(tasks)} "
+                    f"rows_loaded={total} failures={len(failures)}",
+                    flush=True
+                )
     return total,failures
 
 def rank_score(change_pct: float, quote_volume: float) -> float:
@@ -274,12 +261,15 @@ def _macd_values_and_signal(c):
 @njit
 def _make_htf(closes, sym, t, block, size):
     out = np.empty(size, dtype=np.float64)
-    current_bucket = t // block
+    # Exclude the current, still-forming higher-timeframe bucket.
+    last_completed_bucket = t // block - 1
     for j in range(size):
-        bucket = current_bucket - size + 1 + j
+        bucket = last_completed_bucket - size + 1 + j
         if bucket < 0:
             return out[:0]
-        idx = min(t, bucket*block + block - 1)
+        idx = bucket*block + block - 1
+        if idx > t:
+            return out[:0]
         out[j] = closes[sym, idx]
         if not np.isfinite(out[j]):
             return out[:0]
@@ -481,12 +471,13 @@ def _scan_candidates(candidates, t, changes, btc_trend,
     return sides,scores,entries,stops,targets,atrs,supports,resistances,votes_out
 
 def build_1h_closes(close_matrix, sym, t, block, count):
-    current_bucket = t // block
+    # BTC context also uses fully completed 1h candles only.
+    last_completed_bucket = t // block - 1
     out = []
     for j in range(count):
-        bucket = current_bucket-count+1+j
-        ix = min(t, bucket*block+block-1)
-        if bucket < 0 or ix < 0:
+        bucket = last_completed_bucket-count+1+j
+        ix = bucket*block+block-1
+        if bucket < 0 or ix < 0 or ix > t:
             return None
         val = close_matrix[sym,ix]
         if not np.isfinite(val):
@@ -498,7 +489,7 @@ def main():
     ap=argparse.ArgumentParser()
     ap.add_argument("--days",type=int,default=90)
     ap.add_argument("--warmup-days",type=int,default=14)
-    ap.add_argument("--max-symbols",type=int,default=500)
+    ap.add_argument("--max-symbols",type=int,default=0)
     ap.add_argument("--horizon-minutes",type=int,default=60)
     ap.add_argument("--scan-every-bars",type=int,default=1)
     ap.add_argument("--out",default="backtest-results")
@@ -522,7 +513,7 @@ def main():
     print(f"DATA_START_UTC={datetime.fromtimestamp(fetch_start/1000,tz=timezone.utc).isoformat()} bars={n_times}",flush=True)
 
     symbols,eligible_count,ranked_count,nov_cache,ranked=get_historical_universe(last_open,args.max_symbols)
-    print(f"ARCHIVE_ACTIVE_LIQUID_UNIVERSE={ranked_count} SYMBOLS_SELECTED={len(symbols)}",flush=True)
+    print(f"POINT_IN_TIME_ARCHIVE_CANDIDATE_UNIVERSE={ranked_count} SYMBOLS_LOADED={len(symbols)}",flush=True)
     if "BTCUSDT" not in symbols:
         raise RuntimeError("BTCUSDT is absent from the historical Nov 2026 liquid USD-M archive universe.")
     n=len(symbols)
@@ -561,6 +552,10 @@ def main():
         "baseline_original": {
             "entry":"close","stop":"latest_pivot","min_rr":0.0,"min_reward_pct":0.0,
             "max_stop_atr":1e9,"min_votes":4,"trail03":False,
+        },
+        "votes_only_ranking": {
+            "entry":"close","stop":"latest_pivot","min_rr":0.0,"min_reward_pct":0.0,
+            "max_stop_atr":1e9,"min_votes":4,"trail03":False,"score_mode":"votes_only",
         },
         "target_min_0.30pct": {
             "entry":"close","stop":"latest_pivot","min_rr":0.0,"min_reward_pct":0.30,
@@ -942,7 +937,10 @@ def main():
                     if not passes_quality(cfg,side,expected_fill,stop,target,atr,votes):
                         state["rejected"]["quality"]+=1
                         continue
-                    eligible.append((float(scores[j]),int(j)))
+                    candidate_score=float(scores[j])
+                    if cfg.get("score_mode")=="votes_only":
+                        candidate_score=48.0+votes*6.0
+                    eligible.append((candidate_score,int(j)))
                 eligible.sort(reverse=True)
                 for score,j in eligible[:TOP_SIGNALS]:
                     if score<ENTRY_SCORE:
@@ -1071,7 +1069,7 @@ def main():
         "engine":"Exact V2.9 Kotlin technical scanner formulas; controlled USD-M entry/SL/TP experiments",
         "test_start_utc":datetime.fromtimestamp(eval_start_open/1000,tz=timezone.utc).isoformat(),
         "test_end_utc":datetime.fromtimestamp((last_open+INTERVAL_MS)/1000,tz=timezone.utc).isoformat(),
-        "data_source":"Binance official USD-M monthly kline archive; 496 liquid USDT perpetual candidates; 14-day warm-up.",
+        "data_source":"Binance official USD-M monthly kline archive; full archived USDT-perpetual symbol set; point-in-time 24h liquidity ranking; 14-day warm-up.",
         "symbols_downloaded":len(symbols),"historical_candles_loaded":rows_loaded,
         "scan_interval_minutes":args.scan_every_bars*15,
         "fees_per_side_pct":FEE*100,"slippage_per_side_pct":SLIPPAGE*100,
@@ -1079,12 +1077,12 @@ def main():
         "holdout_split":"First 60% of 90-day window used as development period; final 40% kept as chronological holdout.",
         "variants":all_summaries,
         "notes":[
-            "Signals are generated only at completed 15m bar snapshots; entry is filled at close for baseline and next-bar logic for delayed variants.",
+            "Signals are generated only at completed 15m bar snapshots; 1h/4h context is built only from fully completed higher-timeframe bars. Entry is filled at close for baseline and next-bar logic for delayed variants.",
             "Limit pullback order is valid for up to four following 15m bars. If it fills during a bar, exit evaluation starts from the next bar to avoid intrabar look-ahead.",
             "Stop-first precedence applies whenever SL/target overlap in the same OHLC candle.",
             "A +0.3% touch arms a +0.22% gross cost-cover stop only from the following candle in the lock variant.",
             "Net return includes 0.075% fee per side and 0.05% adverse slippage on both entry and exit. Notional-weighted portfolio compounding is not modelled.",
-            "November-end universe selection creates survivorship bias; 15m OHLC cannot determine exact intrabar sequence."
+            "Universe includes all symbols with USD-M monthly archive prefixes; eligible pairs are reconstructed at each historical snapshot using trailing 24h data. Symbols listed after the replay window have no earlier candles and are excluded by historical data checks. 15m OHLC cannot determine exact intrabar sequence."
         ]
     }
     (outdir/"experiment_summary.json").write_text(json.dumps(summary,indent=2))
