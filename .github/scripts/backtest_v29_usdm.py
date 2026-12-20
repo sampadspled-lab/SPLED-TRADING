@@ -631,3 +631,5 @@ def main():
 
 if __name__=="__main__":
     main()
+
+# Historical replay script schema: V2.9_USDM_FIXED_EXITS_REPLAY_V1
