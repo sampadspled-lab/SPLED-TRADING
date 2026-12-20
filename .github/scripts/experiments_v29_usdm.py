@@ -642,10 +642,41 @@ def main():
             "stop":"latest_pivot","min_rr":0.0,"min_reward_pct":0.0,
             "max_stop_atr":1e9,"max_stop_pct":1e9,"min_votes":4,"trail03":False,
         },
+        "rr12_lock27": {
+            "entry":"close","stop":"latest_pivot","min_rr":1.20,"min_reward_pct":0.0,
+            "max_stop_atr":1e9,"max_stop_pct":1e9,"min_votes":4,"trail03":True,
+            "lock_trigger_pct":0.30,"lock_stop_pct":0.27,
+        },
+        "rr12_lock27_cd4": {
+            "entry":"close","stop":"latest_pivot","min_rr":1.20,"min_reward_pct":0.0,
+            "max_stop_atr":1e9,"max_stop_pct":1e9,"min_votes":4,"trail03":True,
+            "lock_trigger_pct":0.30,"lock_stop_pct":0.27,"cooldown_bars":4,
+        },
+        "rr12_lock32_cd4": {
+            "entry":"close","stop":"latest_pivot","min_rr":1.20,"min_reward_pct":0.0,
+            "max_stop_atr":1e9,"max_stop_pct":1e9,"min_votes":4,"trail03":True,
+            "lock_trigger_pct":0.40,"lock_stop_pct":0.32,"cooldown_bars":4,
+        },
+        "rr12_lock20_cd4": {
+            "entry":"close","stop":"latest_pivot","min_rr":1.20,"min_reward_pct":0.0,
+            "max_stop_atr":1e9,"max_stop_pct":1e9,"min_votes":4,"trail03":True,
+            "lock_trigger_pct":0.25,"lock_stop_pct":0.20,"cooldown_bars":4,
+        },
+        "rr10_lock27_cd4": {
+            "entry":"close","stop":"latest_pivot","min_rr":1.0,"min_reward_pct":0.0,
+            "max_stop_atr":1e9,"max_stop_pct":1e9,"min_votes":4,"trail03":True,
+            "lock_trigger_pct":0.30,"lock_stop_pct":0.27,"cooldown_bars":4,
+        },
+        "baseline_lock27_cd4": {
+            "entry":"close","stop":"latest_pivot","min_rr":0.0,"min_reward_pct":0.0,
+            "max_stop_atr":1e9,"max_stop_pct":1e9,"min_votes":4,"trail03":True,
+            "lock_trigger_pct":0.30,"lock_stop_pct":0.27,"cooldown_bars":4,
+        },
     }
     states = {
         name:{"positions":[],"pending":[],"trades":[],"next_trade_id":1,
-              "rejected":{"quality":0,"slots":0,"duplicate":0},"signals_seen":0}
+              "rejected":{"quality":0,"slots":0,"duplicate":0,"cooldown":0},
+              "cooldown_until":{},"signals_seen":0}
         for name in variants
     }
 
@@ -690,7 +721,9 @@ def main():
             return False
         trade_id=state["next_trade_id"]
         state["next_trade_id"]+=1
-        threshold=entry*(1.003 if side==1 else 1.0/1.003)
+        lock_trigger=cfg.get("lock_trigger_pct",0.30)
+        lock_stop_pct=cfg.get("lock_stop_pct",0.22)
+        threshold=entry*(1.0+lock_trigger/100.0 if side==1 else 1.0/(1.0+lock_trigger/100.0))
         state["positions"].append({
             "trade_id":trade_id,"variant":variant_name,"symbol":symbol,"si":si,
             "side":side,"side_text":"LONG" if side==1 else "SHORT",
@@ -698,7 +731,7 @@ def main():
             "signal_entry":float(signal_entry),"entry":float(entry),
             "stop":float(stop),"target":float(target),"threshold":float(threshold),
             "risk_pct":float(risk),"reward_pct":float(reward),"rr":float(rr),
-            "stop_atr":float(stop_atr),
+            "stop_atr":float(stop_atr),"lock_stop_pct":float(lock_stop_pct),
             "opened_index":int(opened_index),"opened_ms":fetch_start+opened_index*INTERVAL_MS,
             "hit03":False,"hit03_index":-1,"trail_armed":False,"lock_stop":np.nan,
             "exit":"OPEN","exit_index":-1,"exit_price":np.nan,"net_pct":np.nan,
@@ -755,6 +788,8 @@ def main():
                 if stop_touch:
                     reason="LOCK" if p["trail_armed"] else "SL"
                     state["trades"].append(close_position(p,reason,stop_level,t))
+                    if cfg.get("cooldown_bars",0)>0:
+                        state["cooldown_until"][si]=t+cfg["cooldown_bars"]
                     if t<=p["opened_index"]+4:
                         p["sl_60"]=True
                     continue
@@ -767,10 +802,13 @@ def main():
                     # Activate cost-cover stop from the NEXT candle only.
                     if cfg["trail03"]:
                         p["trail_armed"]=True
-                        p["lock_stop"]=p["entry"]*(1.0022 if p["side"]==1 else 0.9978)
+                        pct=p["lock_stop_pct"]/100.0
+                        p["lock_stop"]=p["entry"]*(1.0+pct if p["side"]==1 else 1.0-pct)
 
                 if target_touch:
                     state["trades"].append(close_position(p,"TP",p["target"],t))
+                    if cfg.get("cooldown_bars",0)>0:
+                        state["cooldown_until"][si]=t+cfg["cooldown_bars"]
                     if t<=p["opened_index"]+4:
                         p["target_60"]=True
                     continue
@@ -881,6 +919,9 @@ def main():
                         continue
                     si=int(candidates[j]); side=int(ss[j])
                     symbol=symbols[si]
+                    if t <= state["cooldown_until"].get(si,-1):
+                        state["rejected"]["cooldown"]+=1
+                        continue
                     if any(p["si"]==si for p in state["positions"]) or any(p["si"]==si for p in state["pending"]):
                         state["rejected"]["duplicate"]+=1
                         continue
@@ -961,6 +1002,7 @@ def main():
             "within_60m_target":sum(p["target_60"] for p in horizon),
             "within_60m_sl":sum(p["sl_60"] for p in horizon),
             "rejected_quality":states[name]["rejected"]["quality"],
+            "rejected_cooldown":states[name]["rejected"]["cooldown"],
             "signals_seen":states[name]["signals_seen"],
         }
 
