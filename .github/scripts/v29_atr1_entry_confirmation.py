@@ -103,48 +103,81 @@ def atr(rows,i,p=14):
     return s/p
 
 def close_indices(i,t,bucket_ms,slots,count):
+    """Return only completed higher-timeframe candles available at the signal close."""
     within=(t%bucket_ms)//BAR
-    back=[i]+[i-(within+1)-n*slots for n in range(count-1)]
-    return list(reversed(back))
+    last_complete=i if within==slots-1 else i-(within+1)
+    return list(reversed([last_complete-n*slots for n in range(count)]))
+
+def dmi_adx(rows,i,p=14):
+    """Wilder-style ADX and DI values using completed 15m candles only."""
+    start=max(1,i-100)
+    tr_values=[];plus_values=[];minus_values=[]
+    for j in range(start,i+1):
+        high=float(rows[j,2]);low=float(rows[j,3])
+        ph=float(rows[j-1,2]);pl=float(rows[j-1,3]);pc=float(rows[j-1,4])
+        up=high-ph;down=pl-low
+        plus_values.append(up if up>down and up>0 else 0.0)
+        minus_values.append(down if down>up and down>0 else 0.0)
+        tr_values.append(max(high-low,abs(high-pc),abs(low-pc)))
+    if len(tr_values)<p*2:return 0.0,0.0,0.0
+    tr_s=sum(tr_values[:p]);plus_s=sum(plus_values[:p]);minus_s=sum(minus_values[:p]);dx_values=[]
+    for k in range(p,len(tr_values)):
+        tr_s=tr_s-tr_s/p+tr_values[k];plus_s=plus_s-plus_s/p+plus_values[k];minus_s=minus_s-minus_s/p+minus_values[k]
+        if tr_s<=1e-12:dx_values.append(0.0);continue
+        pdi=100.0*plus_s/tr_s;mdi=100.0*minus_s/tr_s;den=pdi+mdi
+        dx_values.append(100.0*abs(pdi-mdi)/den if den>1e-12 else 0.0)
+    if len(dx_values)<p:return 0.0,0.0,0.0
+    adx=sum(dx_values[:p])/p
+    for dx in dx_values[p:]:adx=(adx*(p-1)+dx)/p
+    return adx,(100.0*plus_s/tr_s if tr_s>1e-12 else 0.0),(100.0*minus_s/tr_s if tr_s>1e-12 else 0.0)
+
 
 def signal(rows,i,symbol,change,btc_trend):
     if i<1120:return None
-    c=rows[:,4];v=rows[:,5]
-    c15=c[i-119:i+1].tolist();vol=v[i-119:i+1].tolist();last=float(c15[-1])
+    c=rows[:,4];v=rows[:,5];c15=c[i-119:i+1].tolist();vol=v[i-119:i+1].tolist();last=float(c15[-1])
     if last<=0:return None
-    a=atr(rows,i);ap=a/last*100.0
-    av=sum(vol[-21:-1])/20.0
+    a=atr(rows,i);ap=a/last*100.0;av=sum(vol[-21:-1])/20.0
     if av<=1e-10:return None
     vr=vol[-1]/av
     if vr<1.50 or ap<1.00 or ap>5.00:return None
-    t=int(rows[i,0])
-    hi=close_indices(i,t,3600000,4,70)
-    h4i=close_indices(i,t,14400000,16,70)
+    t=int(rows[i,0]);hi=close_indices(i,t,3600000,4,70);h4i=close_indices(i,t,14400000,16,70)
     if hi[0]<0 or h4i[0]<0:return None
     c1=c[hi].tolist();c4=c[h4i].tolist()
-    fast=ema(c15[-60:],9);slow=ema(c15[-60:],21)
-    hf=ema(c1[-50:],9);hs=ema(c1[-50:],21)
-    ff=ema(c4[-50:],9);fs=ema(c4[-50:],21)
+    fast=ema(c15[-60:],9);slow=ema(c15[-60:],21);hf=ema(c1[-50:],9);hs=ema(c1[-50:],21);ff=ema(c4[-50:],9);fs=ema(c4[-50:],21)
     rsi=rsi_series(c15);r=rsi[-1] if rsi else 50.0
     ml=ema(c15,12)-ema(c15,26)
-    mh=[ema(c15[:e],12)-ema(c15[:e],26) for e in range(26,len(c15)+1)]
-    ms=ema(mh,9)
+    mh=[ema(c15[:e],12)-ema(c15[:e],26) for e in range(26,len(c15)+1)];ms=ema(mh,9);macd_hist=ml-ms
+    prev=c15[:-1];pml=ema(prev,12)-ema(prev,26);pmh=[ema(prev[:e],12)-ema(prev[:e],26) for e in range(26,len(prev)+1)];pms=ema(pmh,9)
+    macd_hist_delta=macd_hist-(pml-pms)
     before=rsi_series(c15[:-20])
     bull_div=min(c15[-20:])<min(c15[-40:-20]) and sum(rsi[-20:])/20>sum(before[-20:])/20
     bear_div=max(c15[-20:])>max(c15[-40:-20]) and sum(rsi[-20:])/20<sum(before[-20:])/20
+    adx,pdi,mdi=dmi_adx(rows,i);prior=rows[i-20:i]
+    if len(prior)<20:return None
+    swing_high=float(np.max(prior[:,2]));swing_low=float(np.min(prior[:,3]))
     lv=sum([fast>slow,hf>hs,ff>fs,ml>ms,(48<=r<=72) or bull_div,change>-4.0])
     sv=sum([fast<slow,hf<hs,ff<fs,ml<ms,(28<=r<=52) or bear_div,change<4.0])
-    if lv>=4 and lv>=sv+2: side="LONG";votes=lv
-    elif sv>=4 and sv>=lv+2: side="SHORT";votes=sv
+    if lv>=4 and lv>=sv+2:side="LONG";votes=lv
+    elif sv>=4 and sv>=lv+2:side="SHORT";votes=sv
     else:return None
-    score=48.0+votes*6.0+min(8.0,max(0.0,(vr-0.8)*8.0))+min(5.0,max(0.0,ap-0.25)*2.0)
+    level=swing_high if side=="LONG" else swing_low
+    breakout_atr=((last-level)/a if side=="LONG" else (level-last)/a) if a>0 else -999.0
+    ema_extension_atr=((last-fast)/a if side=="LONG" else (fast-last)/a) if a>0 else 999.0
+    score=48.0+votes*6.0+min(8.0,max(0.0,(vr-0.8)*8.0))+min(5.0,max(0.0,ap-0.25)*2.0)+min(4.0,max(0.0,adx-18.0)*0.15)
     score=max(0.0,min(99.0,score))
     if score<55:return None
     if (btc_trend=="BULL" and side=="SHORT") or (btc_trend=="BEAR" and side=="LONG"):score=max(0.0,score-7.0)
-    sp=max(0.60,min(1.20,ap*1.35))
-    target=last*(1.007 if side=="LONG" else 0.993)
-    stop=last*(1.0-sp/100.0 if side=="LONG" else 1.0+sp/100.0)
-    return {"time":t,"symbol":symbol,"side":side,"score":score,"entry":last,"target":target,"stop":stop,"stop_pct":sp,"atr_pct":ap,"volume_ratio":vr,"rsi":r,"votes":votes}
+    return {"time":t,"symbol":symbol,"side":side,"score":score,"entry":last,"atr_abs":a,"atr_pct":ap,
+      "volume_ratio":vr,"signal_volume":float(rows[i,5]),"rsi":r,"votes":votes,"adx":adx,"di_plus":pdi,"di_minus":mdi,
+      "ema15_fast":fast,"ema15_slow":slow,"ema1h_fast":hf,"ema1h_slow":hs,"ema4h_fast":ff,"ema4h_slow":fs,
+      "macd_hist":macd_hist,"macd_hist_delta":macd_hist_delta,"btc_trend":btc_trend,
+      "swing_high":swing_high,"swing_low":swing_low,"swing_level":level,"breakout_atr":breakout_atr,"ema_extension_atr":ema_extension_atr}
+
+
+ENTRY_SLIPPAGE=0.0005
+ENTRY_FEE=0.000375
+ENTRY_STOP_PCT=1.20
+ENTRY_TARGET_PCT=0.50
 
 ENTRY_GUARD_DRIFT_PCT = 0.20
 ENTRY_SLIPPAGE = 0.0005
@@ -765,348 +798,256 @@ def run_blind_decision_engine(signals, market, times):
 
 
 def quality_filter(s):
-    """Pre-registered momentum/confluence filter using signal-time data only."""
-    atr_pct=float(s["atr_pct"])
-    vr=float(s["volume_ratio"])
-    rsi=float(s["rsi"])
-    votes=int(s["votes"])
-    if not (1.00 <= atr_pct <= 5.00): return False
-    if vr < 1.50: return False
-    if votes < 5: return False
+    """Outcome-blind MTF, trend-strength and structure gate."""
+    if not (1.00<=float(s["atr_pct"])<=5.00):return False
+    if float(s["volume_ratio"])<1.50 or int(s["votes"])<5:return False
+    if float(s["adx"])<18.0:return False
+    if not (0.03<=float(s["breakout_atr"])<=0.45):return False
+    if not (-0.05<=float(s["ema_extension_atr"])<=0.80):return False
     if s["side"]=="LONG":
-        return 52.0 <= rsi <= 68.0
-    return 32.0 <= rsi <= 48.0
+        return (52.0<=float(s["rsi"])<=68.0 and float(s["ema1h_fast"])>float(s["ema1h_slow"])
+          and float(s["ema4h_fast"])>float(s["ema4h_slow"]) and float(s["di_plus"])>float(s["di_minus"])
+          and float(s["macd_hist"])>0 and float(s["macd_hist_delta"])>0 and s["btc_trend"]!="BEAR")
+    return (32.0<=float(s["rsi"])<=48.0 and float(s["ema1h_fast"])<float(s["ema1h_slow"])
+      and float(s["ema4h_fast"])<float(s["ema4h_slow"]) and float(s["di_minus"])>float(s["di_plus"])
+      and float(s["macd_hist"])<0 and float(s["macd_hist_delta"])<0 and s["btc_trend"]!="BULL")
 
 
-def confirmed_entry_trade(s, market_rows, i):
-    """Wait one completed 15m confirmation candle, then measure four full bars."""
-    if i+6 > len(market_rows):
-        return None, "INSUFFICIENT_FUTURE_BARS"
-    seq=market_rows
-    signal_close=float(s["entry"])
-    confirm=seq[i+1]
-    post=seq[i+2:i+6]
-    if len(post)!=4:
-        return None, "INSUFFICIENT_FUTURE_BARS"
-    expected=[int(seq[i,0])+BAR*k for k in range(1,6)]
+def confirmed_entry_trade(s,market_rows,i):
+    """Enter after a low-volume pullback retests and reclaims the 20-bar breakout level."""
+    if i+6>len(market_rows):return None,"INSUFFICIENT_FUTURE_BARS"
+    confirm=market_rows[i+1];post=market_rows[i+2:i+6]
+    if len(post)!=4:return None,"INSUFFICIENT_FUTURE_BARS"
+    expected=[int(market_rows[i,0])+BAR*k for k in range(1,6)]
     actual=[int(confirm[0])]+[int(x[0]) for x in post]
-    if actual!=expected:
-        return None, "MISSING_15M_CANDLE"
-    o,h,lo,c=map(float,(confirm[1],confirm[2],confirm[3],confirm[4]))
-    rng=h-lo
-    if rng<=0:
-        return None, "INVALID_CONFIRMATION_CANDLE"
-    body_ratio=abs(c-o)/rng
-    close_location=(c-lo)/rng
-    drift=abs(c/signal_close-1.0)*100.0 if signal_close>0 else 999.0
-    if drift>0.30:
-        return None, "ENTRY_TOO_EXTENDED"
-    is_long=s["side"]=="LONG"
-    if is_long:
-        if not (c>o and c>signal_close and body_ratio>=0.45 and close_location>=0.70):
-            return None, "NO_BULLISH_CLOSE_CONFIRMATION"
-        fill=c*(1.0+ENTRY_SLIPPAGE)
-        stop=fill*(1.0-0.012)
-        target=fill*(1.0+0.007)
+    if actual!=expected:return None,"MISSING_15M_CANDLE"
+    o,h,lo,c=map(float,(confirm[1],confirm[2],confirm[3],confirm[4]));rng=h-lo
+    if rng<=0:return None,"INVALID_CONFIRMATION_CANDLE"
+    level=float(s["swing_level"]);atr_abs=float(s["atr_abs"])
+    if level<=0 or atr_abs<=0:return None,"INVALID_STRUCTURE_LEVEL"
+    body=abs(c-o)/rng;close_loc=(c-lo)/rng
+    lower_wick=max(0.0,min(o,c)-lo)/rng;upper_wick=max(0.0,h-max(o,c))/rng
+    confirm_vr=float(confirm[5])/max(float(s["signal_volume"]),1e-12)
+    dist_atr=abs(c-level)/atr_abs;long=s["side"]=="LONG"
+    if confirm_vr>1.50:return None,"PULLBACK_VOLUME_NOT_CONTRACTING"
+    if long:
+        valid=(lo<=level+0.12*atr_abs and lo>=level-0.15*atr_abs and c>level and (c-level)<=0.20*atr_abs
+          and c>o and body>=0.30 and close_loc>=0.65 and lower_wick>=0.10)
+        if not valid:return None,"NO_LONG_RETEST_RECLAIM"
+        fill=c*(1+ENTRY_SLIPPAGE);stop=fill*(1-ENTRY_STOP_PCT/100);target=fill*(1+ENTRY_TARGET_PCT/100)
     else:
-        if not (c<o and c<signal_close and body_ratio>=0.45 and close_location<=0.30):
-            return None, "NO_BEARISH_CLOSE_CONFIRMATION"
-        fill=c*(1.0-ENTRY_SLIPPAGE)
-        stop=fill*(1.0+0.012)
-        target=fill*(1.0-0.007)
-
-    first="TIME_EXIT"
-    event_index=None
-    ambiguous=False
-    exit_reference=float(post[-1,4])
-    touch03=False
+        valid=(h>=level-0.12*atr_abs and h<=level+0.15*atr_abs and c<level and (level-c)<=0.20*atr_abs
+          and c<o and body>=0.30 and close_loc<=0.35 and upper_wick>=0.10)
+        if not valid:return None,"NO_SHORT_RETEST_RECLAIM"
+        fill=c*(1-ENTRY_SLIPPAGE);stop=fill*(1+ENTRY_STOP_PCT/100);target=fill*(1-ENTRY_TARGET_PCT/100)
+    first="TIME_EXIT";event_index=None;ambiguous=False;exit_reference=float(post[-1,4])
     for j,bar in enumerate(post):
-        high,low=float(bar[2]),float(bar[3])
-        target_hit=(high>=target) if is_long else (low<=target)
-        stop_hit=(low<=stop) if is_long else (high>=stop)
-        favourable03=(high>=fill*1.003) if is_long else (low<=fill*0.997)
-        if target_hit and stop_hit:
-            first="SL_FIRST_SAME_BAR"
-            ambiguous=True
-            event_index=j
-            exit_reference=stop
-            break
-        if stop_hit:
-            first="SL_FIRST"
-            event_index=j
-            exit_reference=stop
-            break
-        if target_hit:
-            first="TARGET_FIRST"
-            event_index=j
-            exit_reference=target
-            touch03=True
-            break
-        if favourable03:
-            touch03=True
-    if first in ("SL_FIRST","SL_FIRST_SAME_BAR"):
-        prior=post[:event_index] if event_index is not None else []
-        touch03=any((float(b[2])>=fill*1.003 if is_long else float(b[3])<=fill*0.997) for b in prior)
+        high,low=float(bar[2]),float(bar[3]);th=high>=target if long else low<=target;sh=low<=stop if long else high>=stop
+        if th and sh:first="SL_FIRST_SAME_BAR";event_index=j;ambiguous=True;exit_reference=stop;break
+        if sh:first="SL_FIRST";event_index=j;exit_reference=stop;break
+        if th:first="TARGET_FIRST";event_index=j;exit_reference=target;break
+    def fav(bar,pct):return float(bar[2])>=fill*(1+pct/100) if long else float(bar[3])<=fill*(1-pct/100)
+    def adv(bar,pct):return float(bar[3])<=fill*(1-pct/100) if long else float(bar[2])>=fill*(1+pct/100)
+    if first in ("SL_FIRST","SL_FIRST_SAME_BAR"):touch03=any(fav(b,0.30) for b in post[:event_index])
+    elif first=="TARGET_FIRST":touch03=True
+    else:touch03=any(fav(b,0.30) for b in post)
+    if long:
+        mae=max(0.0,(fill-min(float(b[3]) for b in post))/fill*100);mfe=max(0.0,(max(float(b[2]) for b in post)-fill)/fill*100)
+    else:
+        mae=max(0.0,(max(float(b[2]) for b in post)-fill)/fill*100);mfe=max(0.0,(fill-min(float(b[3]) for b in post))/fill*100)
+    first_dir="NO_0.20_TOUCH"
+    for bar in post:
+        f=a=False
+        f=fav(bar,0.20);a=adv(bar,0.20)
+        if f and a:first_dir="SAME_BAR_AMBIGUOUS";break
+        if a:first_dir="ADVERSE_FIRST";break
+        if f:first_dir="FAVOURABLE_FIRST";break
+    exit_fill=exit_reference*(1-ENTRY_SLIPPAGE if long else 1+ENTRY_SLIPPAGE)
+    gross=(exit_fill/fill-1)*100 if long else (fill/exit_fill-1)*100
+    fees=ENTRY_FEE*100+(exit_fill/fill)*ENTRY_FEE*100
+    return {"signal_time":int(s["time"]),"entry_time":int(confirm[0])+BAR,"symbol":s["symbol"],"side":s["side"],
+      "score":round(float(s["score"]),3),"votes":int(s["votes"]),"atr_pct":round(float(s["atr_pct"]),4),
+      "volume_ratio":round(float(s["volume_ratio"]),4),"rsi":round(float(s["rsi"]),3),"adx":round(float(s["adx"]),3),
+      "di_plus":round(float(s["di_plus"]),3),"di_minus":round(float(s["di_minus"]),3),"btc_trend":s["btc_trend"],
+      "breakout_atr":round(float(s["breakout_atr"]),4),"ema_extension_atr":round(float(s["ema_extension_atr"]),4),
+      "signal_close":float(s["entry"]),"retest_level":level,"confirmation_open":o,"confirmation_high":h,"confirmation_low":lo,
+      "confirmation_close":c,"confirmation_body_ratio":round(body,4),"confirmation_close_location":round(close_loc,4),
+      "confirmation_lower_wick_ratio":round(lower_wick,4),"confirmation_upper_wick_ratio":round(upper_wick,4),
+      "confirmation_volume_ratio":round(confirm_vr,4),"retest_close_distance_atr":round(dist_atr,4),
+      "entry_drift_pct":round((c/float(s["entry"])-1)*100,5),"entry_fill":fill,"stop_pct":ENTRY_STOP_PCT,
+      "target_pct":ENTRY_TARGET_PCT,"outcome":first,"target_first":int(first=="TARGET_FIRST"),
+      "sl_first":int(first in ("SL_FIRST","SL_FIRST_SAME_BAR")),"same_bar_ambiguous":int(ambiguous),
+      "touch03_before_sl":int(touch03),"time_exit":int(first=="TIME_EXIT"),"first_direction_0.20":first_dir,
+      "mae_60m_pct":round(mae,5),"mfe_60m_pct":round(mfe,5),"net_pct":round(gross-fees,6)},"ACCEPTED"
 
-    exit_fill=exit_reference*(1.0-ENTRY_SLIPPAGE if is_long else 1.0+ENTRY_SLIPPAGE)
-    gross=((exit_fill/fill-1.0)*100.0 if is_long else (fill/exit_fill-1.0)*100.0)
-    fees=ENTRY_FEE*100.0+(exit_fill/fill)*ENTRY_FEE*100.0
-    net=gross-fees
-    return {
-        "signal_time":int(s["time"]),
-        "entry_time":int(confirm[0])+BAR,
-        "symbol":s["symbol"],
-        "side":s["side"],
-        "score":round(float(s["score"]),3),
-        "votes":int(s["votes"]),
-        "atr_pct":round(float(s["atr_pct"]),4),
-        "volume_ratio":round(float(s["volume_ratio"]),4),
-        "rsi":round(float(s["rsi"]),3),
-        "signal_close":signal_close,
-        "confirmation_open":o,
-        "confirmation_close":c,
-        "confirmation_body_ratio":round(body_ratio,4),
-        "confirmation_close_location":round(close_location,4),
-        "entry_drift_pct":round((c/signal_close-1.0)*100.0,5),
-        "entry_fill":fill,
-        "stop_pct":1.20,
-        "target_pct":0.70,
-        "outcome":first,
-        "target_first":int(first=="TARGET_FIRST"),
-        "sl_first":int(first in ("SL_FIRST","SL_FIRST_SAME_BAR")),
-        "same_bar_ambiguous":int(ambiguous),
-        "touch03_before_sl":int(touch03),
-        "time_exit":int(first=="TIME_EXIT"),
-        "net_pct":round(net,6),
-    }, "ACCEPTED"
+
 
 
 def summarize_trades(rows):
     n=len(rows)
-    if not n: return {"trades":0}
-    target=sum(x["target_first"] for x in rows)
-    sl=sum(x["sl_first"] for x in rows)
-    touch=sum(x["touch03_before_sl"] for x in rows)
-    amb=sum(x["same_bar_ambiguous"] for x in rows)
-    time=sum(x["time_exit"] for x in rows)
-    nets=[float(x["net_pct"]) for x in rows]
-    gains=sum(x for x in nets if x>0)
-    losses=-sum(x for x in nets if x<0)
-    return {
-        "trades":n,
-        "target_first":target,
-        "target_first_pct":round(target*100.0/n,2),
-        "sl_first":sl,
-        "sl_first_pct":round(sl*100.0/n,2),
-        "touch_0.30_before_sl":touch,
-        "touch_0.30_before_sl_pct":round(touch*100.0/n,2),
-        "same_bar_ambiguous":amb,
-        "time_exit_no_target_or_sl":time,
-        "time_exit_pct":round(time*100.0/n,2),
-        "mean_net_per_trade_pct":round(sum(nets)/n,4),
-        "profit_factor":round(gains/losses,3) if losses>0 else None,
-    }
-
+    if not n:return {"trades":0}
+    target=sum(int(x["target_first"]) for x in rows);sl=sum(int(x["sl_first"]) for x in rows)
+    touch=sum(int(x["touch03_before_sl"]) for x in rows);amb=sum(int(x["same_bar_ambiguous"]) for x in rows)
+    time=sum(int(x["time_exit"]) for x in rows);nets=[float(x["net_pct"]) for x in rows]
+    gains=sum(x for x in nets if x>0);losses=-sum(x for x in nets if x<0)
+    dirs={k:sum(x["first_direction_0.20"]==k for x in rows) for k in ("FAVOURABLE_FIRST","ADVERSE_FIRST","SAME_BAR_AMBIGUOUS","NO_0.20_TOUCH")}
+    maes=[float(x["mae_60m_pct"]) for x in rows];mfes=[float(x["mfe_60m_pct"]) for x in rows]
+    return {"trades":n,"target_first":target,"target_first_pct":round(target*100/n,2),
+      "sl_first":sl,"sl_first_pct":round(sl*100/n,2),"touch_0.30_before_sl":touch,
+      "touch_0.30_before_sl_pct":round(touch*100/n,2),"same_bar_ambiguous":amb,
+      "time_exit_no_target_or_sl":time,"time_exit_pct":round(time*100/n,2),
+      "mean_net_per_trade_pct":round(sum(nets)/n,4),"median_net_per_trade_pct":round(float(np.median(nets)),4),
+      "profit_factor":round(gains/losses,3) if losses>0 else None,"net_positive_trades":sum(x>0 for x in nets),
+      "first_direction_0.20_counts":dirs,"adverse_first_0.20_pct":round(100*dirs["ADVERSE_FIRST"]/n,2),
+      "mae_60m_median_pct":round(float(np.median(maes)),4),"mfe_60m_median_pct":round(float(np.median(mfes)),4),
+      "mfe_60m_ge_0.30_pct":round(100*sum(x>=0.30 for x in mfes)/n,2),
+      "mae_60m_ge_0.30_pct":round(100*sum(x>=0.30 for x in maes)/n,2)}
 
 def main():
-    ml_note="No ML or external 3.6.x intelligence is used. V2.9 deterministic technical scanner only."
-    print("ATR>=1.0%, volume>=1.5, RSI momentum bands, >=5/6 votes; fixed 1.2% SL; 0.7% target; 60m max hold.",flush=True)
-    symbols=symbols_from_bucket()
-    print("USDT-M monthly archive folders:",len(symbols),flush=True)
-    nov={}
-    failures=[]
+    ml_note="No ML/external AI. Deterministic V2.9 scanner plus closed-candle MTF, ADX/DMI, breakout-retest and reclaim intelligence."
+    print("Entry intelligence V2: closed 1h/4h candles, ADX/DMI, 20-bar breakout retest; fixed SL 1.20%, TP 0.50%, 60m hold.",flush=True)
+    symbols=symbols_from_bucket();print("USDT-M monthly archive folders:",len(symbols),flush=True)
+    nov={};failures=[]
     with cf.ThreadPoolExecutor(max_workers=16) as ex:
         fut={ex.submit(fetch_month,s,"2026-11"):s for s in symbols}
         for f in cf.as_completed(fut):
             sym=fut[f]
             try:
                 a,ok=f.result()
-                if len(a): nov[sym]=a
-            except Exception as e:
-                failures.append((sym,str(e)))
+                if len(a):nov[sym]=a
+            except Exception as e:failures.append((sym,str(e)))
     eligible=[]
     for sym,a in nov.items():
         qv=float(np.sum(a[-96:,6])) if len(a)>=96 else 0.0
-        if qv>=MIN_QV: eligible.append((qv,sym))
-    eligible.sort(reverse=True)
-    selected=[sym for _,sym in eligible[:MAX_PAIRS]]
-    if len(selected)<30:
-        raise RuntimeError("Too few complete USDT-M symbols: "+str(len(selected)))
-    print("Selected liquid symbols:",len(selected),flush=True)
-
-    market={}
-    checksum_count=0
-    missing={}
+        if qv>=MIN_QV:eligible.append((qv,sym))
+    eligible.sort(reverse=True);selected=[sym for _,sym in eligible[:MAX_PAIRS]]
+    if len(selected)<30:raise RuntimeError("Too few complete USDT-M symbols: "+str(len(selected)))
+    market={};checksum_count=0;missing={}
     with cf.ThreadPoolExecutor(max_workers=12) as ex:
         fut={ex.submit(fetch_month,sym,m):(sym,m) for sym in selected for m in ("2026-07","2026-08","2026-09","2026-10")}
         fetched={}
         for f in cf.as_completed(fut):
             sym,month=fut[f]
             try:
-                a,ok=f.result()
-                fetched.setdefault(sym,[]).append(a)
-                checksum_count+=int(ok)
-            except Exception as e:
-                missing.setdefault(sym,[]).append(month+":"+str(e)[:100])
+                a,ok=f.result();fetched.setdefault(sym,[]).append(a);checksum_count+=int(ok)
+            except Exception as e:missing.setdefault(sym,[]).append(month+":"+str(e)[:100])
     for sym in selected:
-        chunks=[nov[sym]]+fetched.get(sym,[])
-        a=np.vstack([x for x in chunks if len(x)])
-        a=a[np.argsort(a[:,0])]
-        a=a[np.concatenate(([True],np.diff(a[:,0])>0))]
-        market[sym]=a
+        chunks=[nov[sym]]+fetched.get(sym,[]);a=np.vstack([x for x in chunks if len(x)])
+        a=a[np.argsort(a[:,0])];a=a[np.concatenate(([True],np.diff(a[:,0])>0))];market[sym]=a
     del nov
-
     btc=market.get("BTCUSDT")
-    if btc is None: raise RuntimeError("BTCUSDT archive missing.")
+    if btc is None:raise RuntimeError("BTCUSDT archive missing.")
     bt=btc[:,0].astype(np.int64)
     all_times=sorted(set(int(t) for a in market.values() for t in a[(a[:,0]>=START)&(a[:,0]<END),0]))
     pref={sym:np.concatenate(([0.0],np.cumsum(a[:,6]))) for sym,a in market.items()}
     times={sym:a[:,0].astype(np.int64) for sym,a in market.items()}
-
-    trades=[]
-    filter_qualified=0
-    scanner_signals=0
-    confirmation_rejects={}
-    last_entry_by_symbol={}
+    trades=[];filter_qualified=0;scanner_signals=0;entry_rejects={};last_entry_by_symbol={}
     for ti,t in enumerate(all_times):
         ranked=[]
         for sym,a in market.items():
-            ts=times[sym]
-            i=int(np.searchsorted(ts,t))
-            if i>=len(ts) or int(ts[i])!=t or i<1120: continue
-            if int(ts[i]-ts[i-96])!=96*BAR: continue
+            ts=times[sym];i=int(np.searchsorted(ts,t))
+            if i>=len(ts) or int(ts[i])!=t or i<1120:continue
+            if int(ts[i]-ts[i-96])!=96*BAR:continue
             qv=float(pref[sym][i+1]-pref[sym][i-95])
-            if qv<MIN_QV: continue
-            prev=float(a[i-96,4]); last=float(a[i,4])
-            if prev<=0: continue
-            ch=(last/prev-1.0)*100.0
-            rank=abs(ch)*0.70+math.log1p(qv)*0.30
-            ranked.append((rank,sym,i,ch))
-        ranked.sort(reverse=True)
-        deep=ranked[:TOP_ANALYSE]
-        bi=int(np.searchsorted(bt,t)); trend="UNKNOWN"
+            if qv<MIN_QV:continue
+            prev=float(a[i-96,4]);last=float(a[i,4])
+            if prev<=0:continue
+            ch=(last/prev-1)*100;rank=abs(ch)*0.70+math.log1p(qv)*0.30;ranked.append((rank,sym,i,ch))
+        ranked.sort(reverse=True);deep=ranked[:TOP_ANALYSE]
+        bi=int(np.searchsorted(bt,t));trend="UNKNOWN"
         if bi<len(bt) and int(bt[bi])==t and bi>=1120:
             hidx=close_indices(bi,t,3600000,4,80)
             if hidx[0]>=0:
-                h=btc[hidx,4].tolist()
-                ef=ema(h,9); es=ema(h,21)
-                if ef>es*1.001: trend="BULL"
-                elif ef<es*.999: trend="BEAR"
-                else: trend="SIDEWAYS"
-
+                h=btc[hidx,4].tolist();ef=ema(h,9);es=ema(h,21)
+                if ef>es*1.001:trend="BULL"
+                elif ef<es*.999:trend="BEAR"
+                else:trend="SIDEWAYS"
         viable=[]
         for _,sym,i,ch in deep:
             sig=signal(market[sym],i,sym,ch,trend)
             if sig is not None:
                 scanner_signals+=1
-                if quality_filter(sig):
-                    viable.append(sig)
-        viable.sort(key=lambda x:x["score"],reverse=True)
-        chosen=viable[:TOP_DISPLAY]
-        filter_qualified+=len(chosen)
-
+                if quality_filter(sig):viable.append(sig)
+        viable.sort(key=lambda x:x["score"],reverse=True);chosen=viable[:TOP_DISPLAY];filter_qualified+=len(chosen)
         for sig in chosen:
-            sym=sig["symbol"]
-            idx=int(np.searchsorted(times[sym],t))
+            sym=sig["symbol"];idx=int(np.searchsorted(times[sym],t))
             result,reason=confirmed_entry_trade(sig,market[sym],idx)
-            if result is None:
-                confirmation_rejects[reason]=confirmation_rejects.get(reason,0)+1
-                continue
+            if result is None:entry_rejects[reason]=entry_rejects.get(reason,0)+1;continue
             prev=last_entry_by_symbol.get(sym)
-            if prev is not None and result["entry_time"]-prev < 60*60*1000:
-                confirmation_rejects["60M_SYMBOL_COOLDOWN"]=confirmation_rejects.get("60M_SYMBOL_COOLDOWN",0)+1
-                continue
-            last_entry_by_symbol[sym]=result["entry_time"]
-            trades.append(result)
-        if ti and ti%500==0:
-            print(f"Replay snapshots {ti}/{len(all_times)}; accepted trades={len(trades)}",flush=True)
-
-    if not trades:
-        raise RuntimeError("No confirmed trades passed the entry rule; no result will be fabricated.")
-    def month_of(x):
-        return __import__("datetime").datetime.fromtimestamp(x["entry_time"]/1000,__import__("datetime").timezone.utc).strftime("%Y-%m")
+            if prev is not None and result["entry_time"]-prev<60*60*1000:
+                entry_rejects["60M_SYMBOL_COOLDOWN"]=entry_rejects.get("60M_SYMBOL_COOLDOWN",0)+1;continue
+            last_entry_by_symbol[sym]=result["entry_time"];trades.append(result)
+        if ti and ti%500==0:print(f"Replay snapshots {ti}/{len(all_times)}; accepted trades={len(trades)}",flush=True)
+    def month_of(x):return __import__("datetime").datetime.fromtimestamp(x["entry_time"]/1000,__import__("datetime").timezone.utc).strftime("%Y-%m")
     months=sorted(set(month_of(x) for x in trades))
     monthly={m:summarize_trades([x for x in trades if month_of(x)==m]) for m in months}
     sides={side:summarize_trades([x for x in trades if x["side"]==side]) for side in ("LONG","SHORT")}
     train=[x for x in trades if month_of(x) in ("2026-08","2026-09","2026-10")]
     holdout=[x for x in trades if month_of(x)=="2026-11"]
-
-    report={
-      "experiment":"V29-ATR1-ENTRY-CONFIRMATION",
-      "source":"V2.9 deterministic technical scanner, copied to isolated experiment branch",
-      "period_utc":"2026-08-01 to 2026-11-30 inclusive; July warm-up",
-      "market":"Binance USD-M Futures USDT perpetuals",
+    overall=summarize_trades(trades)
+    report={"experiment":"V29-ENTRY-INTELLIGENCE-V2-PULLBACK-RECLAIM",
+      "source":"Isolated replay derived from V2.9 deterministic scanner; original main branch untouched.",
+      "period_utc":"2026-08-01 to 2026-11-30 inclusive; July warm-up","market":"Binance USD-M Futures USDT perpetuals",
       "universe":{"symbols_loaded":len(market),"max_pairs":MAX_PAIRS,"deep_analysis":TOP_ANALYSE,"display_top":TOP_DISPLAY,
-        "selection_note":"500 highest November-end 24h quote-volume symbols with November archive; survivorship/selection bias remains."},
-      "intelligence":{"ema":"9/21 on 15m, 1h, 4h","macd":"12/26/9 on 15m","rsi":"RSI14 and divergence vote","volume":"current volume versus previous 20 15m candles",
-        "directional_votes":"6 V2.9 votes; require >=5","btc_regime":"BTC 1h EMA9/21 market-context adjustment","ml":ml_note},
-      "filters":{"atr_pct":"1.00% to 5.00% inclusive","volume_ratio":">=1.50","long_rsi":"52 to 68 inclusive","short_rsi":"32 to 48 inclusive","directional_votes":">=5/6"},
-      "entry":{"method":"Wait for one completed 15m confirmation candle after the scanner signal. LONG requires bullish candle, close above signal close, body/range >=0.45 and close in top 30% of range. SHORT uses bearish mirror. Reject if confirmation close drifts >0.30%. Enter at confirmation close with adverse 0.05% slippage.",
-        "cooldown":"60 minutes per symbol after accepted entry."},
-      "exits":{"stop":"Fixed 1.20% from actual entry fill","target":"Fixed 0.70% from actual entry fill","max_hold":"60 minutes after confirmed entry; next four completed 15m candles only; no 15m/30m exit checkpoint.",
-        "same_bar":"If a 15m candle touches both target and SL, count SL-first. A +0.30% touch on that same ambiguous candle does not count as before SL unless touched on an earlier candle.",
-        "fees":"0.075% total round-trip fee (0.0375% per side); adverse 0.05% slippage per side."},
-      "counts":{"scanner_signals_before_quality_filter":scanner_signals,"quality_filter_top7_candidates":filter_qualified,"accepted_confirmed_entries":len(trades),
-        "entry_confirmation_or_cooldown_rejections":sum(confirmation_rejects.values()),"rejection_reasons":confirmation_rejects},
-      "overall":summarize_trades(trades),
-      "train_aug_oct":summarize_trades(train),
-      "holdout_nov":summarize_trades(holdout),
+        "selection_note":"500 highest November-end quote-volume symbols; survivorship/selection bias remains."},
+      "intelligence":{"mtf":"Only fully completed 1h and 4h bars used for EMA9/21.","trend_strength":"Wilder ADX14 and DI+/DI- on 15m.",
+        "momentum":"V2.9 MACD 12/26/9 histogram slope and RSI14/divergence.","structure":"Prior 20-bar swing breakout, 0.03-0.45 ATR extension.",
+        "entry":"Next 15m candle retests the broken level, holds within -0.15 ATR, reclaims it with rejection candle; pullback volume <=1.50x signal candle.",
+        "btc_regime":"Reject LONG against BTC BEAR; reject SHORT against BTC BULL.","ml":ml_note},
+      "filters":{"atr_pct":"1.00-5.00%","volume_ratio":">=1.50","rsi_long":"52-68","rsi_short":"32-48","votes":">=5/6",
+        "adx":"ADX14 >=18","higher_timeframe":"1h and 4h EMA direction must align with side; only completed bars",
+        "breakout":"Prior 20-bar swing break; 0.03-0.45 ATR beyond level","entry_extension":"Within 0.80 ATR of 15m EMA9"},
+      "exits":{"stop":"Fixed 1.20%","target":"Fixed 0.50%","max_hold":"60 minutes after entry; next four complete 15m candles only",
+        "same_bar":"Same 15m candle target/SL counted SL-first; same-bar +0.30% excluded unless prior candle touched it",
+        "costs":"0.075% total round-trip fee (0.0375%/side) and 0.05% adverse slippage each side"},
+      "counts":{"scanner_signals_before_quality_filter":scanner_signals,"quality_filter_top7_candidates":filter_qualified,
+        "accepted_entries":trades.length,"entry_rejections":Object.values(entry_rejects).reduce((a,b)=>a+b,0),"rejection_reasons":entry_rejects},
+      "overall":overall,"train_aug_oct":summarize_trades(train),"holdout_nov":summarize_trades(holdout),
       "by_side":sides,"by_month":monthly,
-      "data":{"checksum_verified_monthly_archives":checksum_count,"november_symbol_failures":len(failures),"missing_prior_month_downloads":len(missing)},
-      "caveats":["15m OHLC cannot establish intrabar sequencing; same-candle target/SL is treated as SL-first.",
-        "Confirmation entry is a bar-close proxy, not an order-book fill.",
-        "Universe selection by November-end volume creates survivorship/selection bias.",
-        "Per-symbol cooldown is simulated, but this is not a five-slot portfolio replay; funding, liquidation, market impact and portfolio correlation are excluded.",
-        "Gross touch rates are not equivalent to net profitability; fee/slippage-adjusted returns are separately reported."]
-    }
+      "data":{"checksum_verified_monthly_archives":checksum_count,"november_symbol_failures":failures.length,"missing_prior_months":missing},
+      "deployment_gate":"NO DEPLOY unless November holdout mean net/trade > 0 and PF > 1.0; minimum 100 holdout trades recommended before promotion.",
+      "caveats":["15m OHLC cannot establish exact intrabar sequence; ambiguous target/SL candles counted SL-first.",
+        "Entry candle close is a bar-close proxy, not order-book execution.","November-end universe has survivorship/selection bias.",
+        "No five-slot portfolio, funding, liquidation, market impact or cross-coin correlation simulation."]}
     OUT.mkdir(exist_ok=True)
-    (OUT/"v29-atr1-entry-quality-summary.json").write_text(json.dumps(report,indent=2),encoding="utf-8")
-    with (OUT/"v29-atr1-entry-quality-trades.csv").open("w",newline="",encoding="utf-8") as f:
-        w=csv.DictWriter(f,fieldnames=list(trades[0]))
-        w.writeheader();w.writerows(trades)
-    md=[
-      "# SPLED V2.9 ATR>=1.0 confirmed-entry replay","",
-      "- Period: August-November 2026 UTC; July warm-up.",
-      "- Filters: ATR 1.00-5.00%; volume ratio >=1.50; LONG RSI 52-68; SHORT RSI 32-48; votes >=5/6.",
-      "- Entry: one completed 15m directional confirmation candle; body/range >=0.45; close in outer 30% of range; max 0.30% drift; enter at confirmation close.",
-      "- Exit: fixed 1.20% SL, fixed 0.70% target; 60-minute max hold after entry; no 15m/30m exit checkpoint.",
-      "- Costs: 0.075% round-trip fee and 0.05% adverse slippage per side.","",
-      "## Counts","",
-      f"- Scanner signals before final quality filter: {scanner_signals}",
-      f"- Top-7 quality-filter candidates: {filter_qualified}",
-      f"- Accepted confirmed entries after confirmation and cooldown: {len(trades)}",
-      f"- Confirmation/cooldown rejections: {sum(confirmation_rejects.values())}",
-      "","## Overall result","","| Metric | Trades | Rate |","|---|---:|---:|",
-      f"| Target hit first (0.70%) | {report['overall']['target_first']} | {report['overall']['target_first_pct']}% |",
-      f"| SL hit first (incl. same-bar ambiguous) | {report['overall']['sl_first']} | {report['overall']['sl_first_pct']}% |",
-      f"| +0.30% touched before SL | {report['overall']['touch_0.30_before_sl']} | {report['overall']['touch_0.30_before_sl_pct']}% |",
-      f"| Neither target nor SL within 60m | {report['overall']['time_exit_no_target_or_sl']} | {report['overall']['time_exit_pct']}% |",
-      f"| Mean net/trade | — | {report['overall']['mean_net_per_trade_pct']}% |",
-      f"| Profit factor | — | {report['overall']['profit_factor']} |",
-      "","## Train vs November holdout","","| Cohort | Trades | Target first | SL first | +0.30% before SL | Mean net | PF |","|---|---:|---:|---:|---:|---:|---:|"
-    ]
+    (OUT/"v29-entry-intelligence-v2-summary.json").write_text(json.dumps(report,indent=2),encoding="utf-8")
+    fields=list(trades[0]) if trades else ["signal_time","entry_time","symbol","side","outcome","target_first","sl_first","touch03_before_sl","time_exit","net_pct"]
+    with (OUT/"v29-entry-intelligence-v2-trades.csv").open("w",newline="",encoding="utf-8") as f:
+        w=csv.DictWriter(f,fieldnames=fields);w.writeheader();w.writerows(trades)
+    md=["# SPLED V2.9 Entry Intelligence V2 — Pullback/Reclaim","",
+      "- Binance USD-M Futures USDT perpetuals; August-November 2026 UTC; July warm-up.",
+      "- Entry: completed 1h/4h trend + ADX/DMI + prior 20-bar breakout + low-volume retest/reclaim.",
+      "- Fixed exits: SL 1.20%, target 0.50%, max hold 60 minutes. Costs: 0.075% round-trip fee + 0.05% adverse slippage each side.","",
+      "## Overall result","","| Metric | Trades | Rate |","|---|---:|---:|",
+      f"| Total accepted entries | {overall.get('trades',0)} | — |",
+      f"| Target hit first (0.50%) | {overall.get('target_first',0)} | {overall.get('target_first_pct',0)}% |",
+      f"| SL hit first (1.20%) | {overall.get('sl_first',0)} | {overall.get('sl_first_pct',0)}% |",
+      f"| +0.30% before SL | {overall.get('touch_0.30_before_sl',0)} | {overall.get('touch_0.30_before_sl_pct',0)}% |",
+      f"| Time exit at 60m | {overall.get('time_exit_no_target_or_sl',0)} | {overall.get('time_exit_pct',0)}% |",
+      f"| Mean net/trade | — | {overall.get('mean_net_per_trade_pct',0)}% |",
+      f"| Profit factor | — | {overall.get('profit_factor')} |",
+      f"| Adverse-first at ±0.20% | — | {overall.get('adverse_first_0.20_pct',0)}% |",
+      "","## Train vs November holdout","","| Cohort | Trades | Target first | SL first | +0.30 before SL | Time exit | Mean net | PF |","|---|---:|---:|---:|---:|---:|---:|---:|"]
     for label,key in (("Aug-Oct train","train_aug_oct"),("November holdout","holdout_nov")):
-        m=report[key]
-        md.append(f"| {label} | {m.get('trades',0)} | {m.get('target_first_pct',0)}% | {m.get('sl_first_pct',0)}% | {m.get('touch_0.30_before_sl_pct',0)}% | {m.get('mean_net_per_trade_pct',0)}% | {m.get('profit_factor')} |")
-    md += ["","## LONG / SHORT","","| Side | Trades | Target first | SL first | +0.30% before SL |","|---|---:|---:|---:|---:|"]
-    for side,m in sides.items():
-        md.append(f"| {side} | {m.get('trades',0)} | {m.get('target_first_pct',0)}% | {m.get('sl_first_pct',0)}% | {m.get('touch_0.30_before_sl_pct',0)}% |")
-    md += ["","## Monthly","","| Month | Trades | Target first | SL first | +0.30% before SL |","|---|---:|---:|---:|---:|"]
-    for month,m in monthly.items():
-        md.append(f"| {month} | {m['trades']} | {m['target_first_pct']}% | {m['sl_first_pct']}% | {m['touch_0.30_before_sl_pct']}% |")
+        m=report[key];md.append(f"| {label} | {m.get('trades',0)} | {m.get('target_first_pct',0)}% | {m.get('sl_first_pct',0)}% | {m.get('touch_0.30_before_sl_pct',0)}% | {m.get('time_exit_pct',0)}% | {m.get('mean_net_per_trade_pct',0)}% | {m.get('profit_factor')} |")
+    md += ["","## LONG / SHORT","","| Side | Trades | Target first | SL first | +0.30 before SL | Mean net | PF |","|---|---:|---:|---:|---:|---:|---:|"]
+    for side,m in sides.items():md.append(f"| {side} | {m.get('trades',0)} | {m.get('target_first_pct',0)}% | {m.get('sl_first_pct',0)}% | {m.get('touch_0.30_before_sl_pct',0)}% | {m.get('mean_net_per_trade_pct',0)}% | {m.get('profit_factor')} |")
+    md += ["","## Monthly","","| Month | Trades | Target first | SL first | +0.30 before SL | Mean net | PF |","|---|---:|---:|---:|---:|---:|---:|"]
+    for month,m in monthly.items():md.append(f"| {month} | {m['trades']} | {m['target_first_pct']}% | {m['sl_first_pct']}% | {m['touch_0.30_before_sl_pct']}% | {m['mean_net_per_trade_pct']}% | {m['profit_factor']} |")
     md += ["","## Entry rejection reasons",""]
-    for reason,count in sorted(confirmation_rejects.items()):
-        md.append(f"- {reason}: {count}")
-    md += ["","## Limitations","",
-      "- Entry is at the confirmation candle close; the next four complete 15m candles are the 60-minute outcome window.",
-      "- No exit or interim scoring checkpoint at 15 or 30 minutes.",
-      "- Same-bar target/SL ambiguity is counted as SL-first; a same-bar +0.30% touch is not counted as preceding SL.",
-      "- OHLC replay cannot prove intrabar order or actual order-book fills.",
-      "- No five-position portfolio, funding, liquidation, market impact or correlation simulation.",
-      "- November-end universe selection introduces survivorship/selection bias.",
-      "- Net metrics include the stated fee and slippage assumptions; they do not guarantee live profitability.",""]
-    (OUT/"v29-atr1-entry-quality-summary.md").write_text("\n".join(md),encoding="utf-8")
+    for reason,count in sorted(entry_rejects.items()):md.append(f"- {reason}: {count}")
+    md += ["","## Decision","",
+      ("**NO TRADE / NOT READY** — November holdout does not clear positive mean net and PF > 1.0."
+       if holdout.get("mean_net_per_trade_pct",0)<=0 or (holdout.get("profit_factor") or 0)<=1.0
+       else "**HOLDOUT METRICS PASSED** — further sample size and execution validation required."),
+      "","## Limitations","","- Historical OHLC replay cannot guarantee a live entry will not move against the trade.",
+      "- Same-candle ordering is unknowable from 15m OHLC; conservative SL-first is used.",
+      "- November-end symbol selection introduces survivorship/selection bias.",
+      "- Funding, liquidation, market impact, five-slot allocation and correlation are not simulated.",""]
+    (OUT/"v29-entry-intelligence-v2-summary.md").write_text("\n".join(md),encoding="utf-8")
     print("\n".join(md),flush=True)
+    return report
+
 
 
 if __name__=="__main__":
