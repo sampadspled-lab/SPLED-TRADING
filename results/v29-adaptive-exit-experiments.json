@@ -1,0 +1,3047 @@
+{
+  "methodology": "Signals are saved at their own 15m close before any post-signal 5m confirmation is examined. Immediate entry is the first 1m open after that close. Alternative entry is a completed 1m retest/reclaim or continuation within five minutes, filled at the next 1m open. Adaptive exits use only prior/closed 1m structure, volatility and momentum. No adaptive candidate has a fixed percentage stop or profit target; the existing 60m maximum research horizon is retained.",
+  "raw_causal_scanner_candidates": 116050,
+  "entry_methods": {
+    "NEXT_1M_OPEN": {
+      "candidates_seen": 116042,
+      "executed_entries_after_60m_symbol_cooldown": 4164,
+      "entry_rejections": {
+        "NO_VALID_MARKET_STRUCTURE_STOP": 109732,
+        "60M_SYMBOL_COOLDOWN": 2146,
+        "MISSING_FIRST_1M_OPEN": 8
+      },
+      "strategy_rejections": {
+        "STRUCTURE_10_STATIC": {
+          "NO_PRE_ENTRY_ATR": 109731,
+          "STRUCTURE_ALREADY_INVALID": 3
+        },
+        "STRUCTURE_20_STATIC": {
+          "NO_PRE_ENTRY_ATR": 109731,
+          "STRUCTURE_ALREADY_INVALID": 1
+        },
+        "STRUCTURE_30_STATIC": {
+          "NO_PRE_ENTRY_ATR": 109731,
+          "STRUCTURE_ALREADY_INVALID": 1
+        },
+        "STRUCTURE_20_BUFFER_0.10_ATR": {
+          "NO_PRE_ENTRY_ATR": 109731,
+          "STRUCTURE_ALREADY_INVALID": 1
+        },
+        "STRUCTURE_20_BUFFER_0.40_ATR": {
+          "NO_PRE_ENTRY_ATR": 109731,
+          "STRUCTURE_ALREADY_INVALID": 1
+        },
+        "CHAND_20_ATR_2.0": {
+          "NO_PRE_ENTRY_ATR": 109731,
+          "STRUCTURE_ALREADY_INVALID": 1
+        },
+        "CHAND_20_ATR_2.5": {
+          "NO_PRE_ENTRY_ATR": 109731,
+          "STRUCTURE_ALREADY_INVALID": 1
+        },
+        "CHAND_20_ATR_3.0": {
+          "NO_PRE_ENTRY_ATR": 109731,
+          "STRUCTURE_ALREADY_INVALID": 1
+        },
+        "PIVOT_TRAIL_20": {
+          "NO_PRE_ENTRY_ATR": 109731,
+          "STRUCTURE_ALREADY_INVALID": 1
+        },
+        "EMA_REVERSAL_20": {
+          "NO_PRE_ENTRY_ATR": 109731,
+          "STRUCTURE_ALREADY_INVALID": 1
+        },
+        "PIVOT_PLUS_EMA_20": {
+          "NO_PRE_ENTRY_ATR": 109731,
+          "STRUCTURE_ALREADY_INVALID": 1
+        }
+      },
+      "fixed_tp0.30_sl1.20_control": {
+        "trades": 4164,
+        "net_positive_pct": 73.54,
+        "mean_net_pct": -0.1498,
+        "median_net_pct": 0.1748,
+        "profit_factor": 0.461,
+        "diagnostic_gross_0.30_touch_before_exit_pct": 73.03,
+        "median_initial_structure_risk_pct": null,
+        "p90_initial_structure_risk_pct": null,
+        "median_MAE_pct": null,
+        "median_MFE_pct": null,
+        "median_holding_minutes": null,
+        "same_bar_stop_and_0.30_touch_pct": 0.0,
+        "exit_reason_counts": {
+          "TARGET": 3041,
+          "STOP": 700,
+          "TIME_EXIT": 404,
+          "SAME_1M_BAR_STOP": 19
+        }
+      }
+    },
+    "ONE_MINUTE_CONFIRM": {
+      "candidates_seen": 116042,
+      "executed_entries_after_60m_symbol_cooldown": 1410,
+      "entry_rejections": {
+        "NO_VALID_MARKET_STRUCTURE_STOP": 29128,
+        "NO_1M_PRICE_CONFIRMATION": 85181,
+        "60M_SYMBOL_COOLDOWN": 323,
+        "MISSING_FIRST_1M_OPEN": 8
+      },
+      "strategy_rejections": {
+        "STRUCTURE_10_STATIC": {
+          "NO_PRE_ENTRY_ATR": 29128
+        },
+        "STRUCTURE_20_STATIC": {
+          "NO_PRE_ENTRY_ATR": 29128
+        },
+        "STRUCTURE_30_STATIC": {
+          "NO_PRE_ENTRY_ATR": 29128
+        },
+        "STRUCTURE_20_BUFFER_0.10_ATR": {
+          "NO_PRE_ENTRY_ATR": 29128
+        },
+        "STRUCTURE_20_BUFFER_0.40_ATR": {
+          "NO_PRE_ENTRY_ATR": 29128
+        },
+        "CHAND_20_ATR_2.0": {
+          "NO_PRE_ENTRY_ATR": 29128
+        },
+        "CHAND_20_ATR_2.5": {
+          "NO_PRE_ENTRY_ATR": 29128
+        },
+        "CHAND_20_ATR_3.0": {
+          "NO_PRE_ENTRY_ATR": 29128
+        },
+        "PIVOT_TRAIL_20": {
+          "NO_PRE_ENTRY_ATR": 29128
+        },
+        "EMA_REVERSAL_20": {
+          "NO_PRE_ENTRY_ATR": 29128
+        },
+        "PIVOT_PLUS_EMA_20": {
+          "NO_PRE_ENTRY_ATR": 29128
+        }
+      },
+      "fixed_tp0.30_sl1.20_control": {
+        "trades": 1410,
+        "net_positive_pct": 71.35,
+        "mean_net_pct": -0.1649,
+        "median_net_pct": 0.1748,
+        "profit_factor": 0.431,
+        "diagnostic_gross_0.30_touch_before_exit_pct": 70.99,
+        "median_initial_structure_risk_pct": null,
+        "p90_initial_structure_risk_pct": null,
+        "median_MAE_pct": null,
+        "median_MFE_pct": null,
+        "median_holding_minutes": null,
+        "same_bar_stop_and_0.30_touch_pct": 0.0,
+        "exit_reason_counts": {
+          "TARGET": 1001,
+          "STOP": 245,
+          "TIME_EXIT": 161,
+          "SAME_1M_BAR_STOP": 3
+        }
+      }
+    }
+  },
+  "monthly_coverage": [
+    "2026-08",
+    "2026-09",
+    "2026-10",
+    "2026-11"
+  ],
+  "costs": {
+    "fee_per_side_pct": 0.0375,
+    "slippage_per_side_pct": 0.05
+  },
+  "data": {
+    "requested_symbol_days": 31517,
+    "checksum_verified_archives": 31515,
+    "missing_or_failed_archives": 2,
+    "symbols": 491
+  },
+  "fixed_control": {
+    "NEXT_1M_OPEN": {
+      "trades": 4164,
+      "net_positive_pct": 73.54,
+      "mean_net_pct": -0.1498,
+      "median_net_pct": 0.1748,
+      "profit_factor": 0.461,
+      "diagnostic_gross_0.30_touch_before_exit_pct": 73.03,
+      "median_initial_structure_risk_pct": null,
+      "p90_initial_structure_risk_pct": null,
+      "median_MAE_pct": null,
+      "median_MFE_pct": null,
+      "median_holding_minutes": null,
+      "same_bar_stop_and_0.30_touch_pct": 0.0,
+      "exit_reason_counts": {
+        "TARGET": 3041,
+        "STOP": 700,
+        "TIME_EXIT": 404,
+        "SAME_1M_BAR_STOP": 19
+      }
+    },
+    "ONE_MINUTE_CONFIRM": {
+      "trades": 1410,
+      "net_positive_pct": 71.35,
+      "mean_net_pct": -0.1649,
+      "median_net_pct": 0.1748,
+      "profit_factor": 0.431,
+      "diagnostic_gross_0.30_touch_before_exit_pct": 70.99,
+      "median_initial_structure_risk_pct": null,
+      "p90_initial_structure_risk_pct": null,
+      "median_MAE_pct": null,
+      "median_MFE_pct": null,
+      "median_holding_minutes": null,
+      "same_bar_stop_and_0.30_touch_pct": 0.0,
+      "exit_reason_counts": {
+        "TARGET": 1001,
+        "STOP": 245,
+        "TIME_EXIT": 161,
+        "SAME_1M_BAR_STOP": 3
+      }
+    }
+  },
+  "adaptive_strategies": {
+    "NEXT_1M_OPEN__STRUCTURE_10_STATIC": {
+      "entry_method": "NEXT_1M_OPEN",
+      "parameters": {
+        "lookback": 10,
+        "buffer_atr": 0.25
+      },
+      "overall": {
+        "trades": 4162,
+        "net_positive_pct": 26.05,
+        "mean_net_pct": -0.1803,
+        "median_net_pct": -0.4134,
+        "profit_factor": 0.682,
+        "diagnostic_gross_0.30_touch_before_exit_pct": 57.23,
+        "median_initial_structure_risk_pct": 0.5532,
+        "p90_initial_structure_risk_pct": 1.7076,
+        "median_MAE_pct": 0.515,
+        "median_MFE_pct": 0.4453,
+        "median_holding_minutes": 24.0,
+        "same_bar_stop_and_0.30_touch_pct": 3.39,
+        "exit_reason_counts": {
+          "TIME_CAP_60M": 1439,
+          "STRUCTURE_INVALIDATION": 2723
+        }
+      },
+      "by_month": {
+        "2026-08": {
+          "trades": 1,
+          "net_positive_pct": 100.0,
+          "mean_net_pct": 1.335,
+          "median_net_pct": 1.335,
+          "profit_factor": null,
+          "diagnostic_gross_0.30_touch_before_exit_pct": 100.0,
+          "median_initial_structure_risk_pct": 0.5782,
+          "p90_initial_structure_risk_pct": 0.5782,
+          "median_MAE_pct": 0.195,
+          "median_MFE_pct": 1.5691,
+          "median_holding_minutes": 60.0,
+          "same_bar_stop_and_0.30_touch_pct": 0.0,
+          "exit_reason_counts": {
+            "TIME_CAP_60M": 1
+          }
+        },
+        "2026-09": {
+          "trades": 1,
+          "net_positive_pct": 100.0,
+          "mean_net_pct": 0.0993,
+          "median_net_pct": 0.0993,
+          "profit_factor": null,
+          "diagnostic_gross_0.30_touch_before_exit_pct": 100.0,
+          "median_initial_structure_risk_pct": 0.216,
+          "p90_initial_structure_risk_pct": 0.216,
+          "median_MAE_pct": 0.2065,
+          "median_MFE_pct": 0.3281,
+          "median_holding_minutes": 60.0,
+          "same_bar_stop_and_0.30_touch_pct": 0.0,
+          "exit_reason_counts": {
+            "TIME_CAP_60M": 1
+          }
+        },
+        "2026-10": {
+          "trades": 48,
+          "net_positive_pct": 22.92,
+          "mean_net_pct": -0.5573,
+          "median_net_pct": -0.5757,
+          "profit_factor": 0.282,
+          "diagnostic_gross_0.30_touch_before_exit_pct": 70.83,
+          "median_initial_structure_risk_pct": 0.7196,
+          "p90_initial_structure_risk_pct": 2.6645,
+          "median_MAE_pct": 0.802,
+          "median_MFE_pct": 0.6036,
+          "median_holding_minutes": 18.0,
+          "same_bar_stop_and_0.30_touch_pct": 8.33,
+          "exit_reason_counts": {
+            "STRUCTURE_INVALIDATION": 33,
+            "TIME_CAP_60M": 15
+          }
+        },
+        "2026-11": {
+          "trades": 4112,
+          "net_positive_pct": 26.05,
+          "mean_net_pct": -0.1763,
+          "median_net_pct": -0.413,
+          "profit_factor": 0.688,
+          "diagnostic_gross_0.30_touch_before_exit_pct": 57.05,
+          "median_initial_structure_risk_pct": 0.551,
+          "p90_initial_structure_risk_pct": 1.7007,
+          "median_MAE_pct": 0.5149,
+          "median_MFE_pct": 0.442,
+          "median_holding_minutes": 24.0,
+          "same_bar_stop_and_0.30_touch_pct": 3.33,
+          "exit_reason_counts": {
+            "STRUCTURE_INVALIDATION": 2690,
+            "TIME_CAP_60M": 1422
+          }
+        }
+      },
+      "train_aug_oct": {
+        "trades": 50,
+        "net_positive_pct": 26.0,
+        "mean_net_pct": -0.5063,
+        "median_net_pct": -0.5559,
+        "profit_factor": 0.321,
+        "diagnostic_gross_0.30_touch_before_exit_pct": 72.0,
+        "median_initial_structure_risk_pct": 0.6851,
+        "p90_initial_structure_risk_pct": 2.5605,
+        "median_MAE_pct": 0.7246,
+        "median_MFE_pct": 0.6036,
+        "median_holding_minutes": 20.0,
+        "same_bar_stop_and_0.30_touch_pct": 8.0,
+        "exit_reason_counts": {
+          "TIME_CAP_60M": 17,
+          "STRUCTURE_INVALIDATION": 33
+        }
+      },
+      "holdout_nov": {
+        "trades": 4112,
+        "net_positive_pct": 26.05,
+        "mean_net_pct": -0.1763,
+        "median_net_pct": -0.413,
+        "profit_factor": 0.688,
+        "diagnostic_gross_0.30_touch_before_exit_pct": 57.05,
+        "median_initial_structure_risk_pct": 0.551,
+        "p90_initial_structure_risk_pct": 1.7007,
+        "median_MAE_pct": 0.5149,
+        "median_MFE_pct": 0.442,
+        "median_holding_minutes": 24.0,
+        "same_bar_stop_and_0.30_touch_pct": 3.33,
+        "exit_reason_counts": {
+          "STRUCTURE_INVALIDATION": 2690,
+          "TIME_CAP_60M": 1422
+        }
+      }
+    },
+    "NEXT_1M_OPEN__STRUCTURE_20_STATIC": {
+      "entry_method": "NEXT_1M_OPEN",
+      "parameters": {
+        "lookback": 20,
+        "buffer_atr": 0.25
+      },
+      "overall": {
+        "trades": 4164,
+        "net_positive_pct": 32.25,
+        "mean_net_pct": -0.1613,
+        "median_net_pct": -0.4102,
+        "profit_factor": 0.74,
+        "diagnostic_gross_0.30_touch_before_exit_pct": 64.58,
+        "median_initial_structure_risk_pct": 0.8232,
+        "p90_initial_structure_risk_pct": 2.4215,
+        "median_MAE_pct": 0.619,
+        "median_MFE_pct": 0.5909,
+        "median_holding_minutes": 54.0,
+        "same_bar_stop_and_0.30_touch_pct": 2.28,
+        "exit_reason_counts": {
+          "TIME_CAP_60M": 2003,
+          "STRUCTURE_INVALIDATION": 2161
+        }
+      },
+      "by_month": {
+        "2026-08": {
+          "trades": 1,
+          "net_positive_pct": 100.0,
+          "mean_net_pct": 1.335,
+          "median_net_pct": 1.335,
+          "profit_factor": null,
+          "diagnostic_gross_0.30_touch_before_exit_pct": 100.0,
+          "median_initial_structure_risk_pct": 0.7236,
+          "p90_initial_structure_risk_pct": 0.7236,
+          "median_MAE_pct": 0.195,
+          "median_MFE_pct": 1.5691,
+          "median_holding_minutes": 60.0,
+          "same_bar_stop_and_0.30_touch_pct": 0.0,
+          "exit_reason_counts": {
+            "TIME_CAP_60M": 1
+          }
+        },
+        "2026-09": {
+          "trades": 1,
+          "net_positive_pct": 100.0,
+          "mean_net_pct": 0.0993,
+          "median_net_pct": 0.0993,
+          "profit_factor": null,
+          "diagnostic_gross_0.30_touch_before_exit_pct": 100.0,
+          "median_initial_structure_risk_pct": 0.216,
+          "p90_initial_structure_risk_pct": 0.216,
+          "median_MAE_pct": 0.2065,
+          "median_MFE_pct": 0.3281,
+          "median_holding_minutes": 60.0,
+          "same_bar_stop_and_0.30_touch_pct": 0.0,
+          "exit_reason_counts": {
+            "TIME_CAP_60M": 1
+          }
+        },
+        "2026-10": {
+          "trades": 48,
+          "net_positive_pct": 31.25,
+          "mean_net_pct": -0.165,
+          "median_net_pct": -0.5289,
+          "profit_factor": 0.778,
+          "diagnostic_gross_0.30_touch_before_exit_pct": 83.33,
+          "median_initial_structure_risk_pct": 1.238,
+          "p90_initial_structure_risk_pct": 4.3461,
+          "median_MAE_pct": 1.0919,
+          "median_MFE_pct": 0.7911,
+          "median_holding_minutes": 60.0,
+          "same_bar_stop_and_0.30_touch_pct": 4.17,
+          "exit_reason_counts": {
+            "STRUCTURE_INVALIDATION": 22,
+            "TIME_CAP_60M": 26
+          }
+        },
+        "2026-11": {
+          "trades": 4114,
+          "net_positive_pct": 32.23,
+          "mean_net_pct": -0.1616,
+          "median_net_pct": -0.4102,
+          "profit_factor": 0.739,
+          "diagnostic_gross_0.30_touch_before_exit_pct": 64.34,
+          "median_initial_structure_risk_pct": 0.8192,
+          "p90_initial_structure_risk_pct": 2.397,
+          "median_MAE_pct": 0.6173,
+          "median_MFE_pct": 0.5874,
+          "median_holding_minutes": 54.0,
+          "same_bar_stop_and_0.30_touch_pct": 2.26,
+          "exit_reason_counts": {
+            "STRUCTURE_INVALIDATION": 2139,
+            "TIME_CAP_60M": 1975
+          }
+        }
+      },
+      "train_aug_oct": {
+        "trades": 50,
+        "net_positive_pct": 34.0,
+        "mean_net_pct": -0.1297,
+        "median_net_pct": -0.4137,
+        "profit_factor": 0.818,
+        "diagnostic_gross_0.30_touch_before_exit_pct": 84.0,
+        "median_initial_structure_risk_pct": 1.1203,
+        "p90_initial_structure_risk_pct": 4.341,
+        "median_MAE_pct": 1.0223,
+        "median_MFE_pct": 0.7911,
+        "median_holding_minutes": 60.0,
+        "same_bar_stop_and_0.30_touch_pct": 4.0,
+        "exit_reason_counts": {
+          "TIME_CAP_60M": 28,
+          "STRUCTURE_INVALIDATION": 22
+        }
+      },
+      "holdout_nov": {
+        "trades": 4114,
+        "net_positive_pct": 32.23,
+        "mean_net_pct": -0.1616,
+        "median_net_pct": -0.4102,
+        "profit_factor": 0.739,
+        "diagnostic_gross_0.30_touch_before_exit_pct": 64.34,
+        "median_initial_structure_risk_pct": 0.8192,
+        "p90_initial_structure_risk_pct": 2.397,
+        "median_MAE_pct": 0.6173,
+        "median_MFE_pct": 0.5874,
+        "median_holding_minutes": 54.0,
+        "same_bar_stop_and_0.30_touch_pct": 2.26,
+        "exit_reason_counts": {
+          "STRUCTURE_INVALIDATION": 2139,
+          "TIME_CAP_60M": 1975
+        }
+      }
+    },
+    "NEXT_1M_OPEN__STRUCTURE_30_STATIC": {
+      "entry_method": "NEXT_1M_OPEN",
+      "parameters": {
+        "lookback": 30,
+        "buffer_atr": 0.25
+      },
+      "overall": {
+        "trades": 4164,
+        "net_positive_pct": 35.37,
+        "mean_net_pct": -0.1421,
+        "median_net_pct": -0.3812,
+        "profit_factor": 0.778,
+        "diagnostic_gross_0.30_touch_before_exit_pct": 68.23,
+        "median_initial_structure_risk_pct": 1.0142,
+        "p90_initial_structure_risk_pct": 2.9221,
+        "median_MAE_pct": 0.6828,
+        "median_MFE_pct": 0.6585,
+        "median_holding_minutes": 60.0,
+        "same_bar_stop_and_0.30_touch_pct": 1.73,
+        "exit_reason_counts": {
+          "TIME_CAP_60M": 2351,
+          "STRUCTURE_INVALIDATION": 1813
+        }
+      },
+      "by_month": {
+        "2026-08": {
+          "trades": 1,
+          "net_positive_pct": 100.0,
+          "mean_net_pct": 1.335,
+          "median_net_pct": 1.335,
+          "profit_factor": null,
+          "diagnostic_gross_0.30_touch_before_exit_pct": 100.0,
+          "median_initial_structure_risk_pct": 0.7236,
+          "p90_initial_structure_risk_pct": 0.7236,
+          "median_MAE_pct": 0.195,
+          "median_MFE_pct": 1.5691,
+          "median_holding_minutes": 60.0,
+          "same_bar_stop_and_0.30_touch_pct": 0.0,
+          "exit_reason_counts": {
+            "TIME_CAP_60M": 1
+          }
+        },
+        "2026-09": {
+          "trades": 1,
+          "net_positive_pct": 100.0,
+          "mean_net_pct": 0.0993,
+          "median_net_pct": 0.0993,
+          "profit_factor": null,
+          "diagnostic_gross_0.30_touch_before_exit_pct": 100.0,
+          "median_initial_structure_risk_pct": 0.3073,
+          "p90_initial_structure_risk_pct": 0.3073,
+          "median_MAE_pct": 0.2065,
+          "median_MFE_pct": 0.3281,
+          "median_holding_minutes": 60.0,
+          "same_bar_stop_and_0.30_touch_pct": 0.0,
+          "exit_reason_counts": {
+            "TIME_CAP_60M": 1
+          }
+        },
+        "2026-10": {
+          "trades": 48,
+          "net_positive_pct": 31.25,
+          "mean_net_pct": -0.2872,
+          "median_net_pct": -0.5562,
+          "profit_factor": 0.668,
+          "diagnostic_gross_0.30_touch_before_exit_pct": 85.42,
+          "median_initial_structure_risk_pct": 1.4983,
+          "p90_initial_structure_risk_pct": 5.097,
+          "median_MAE_pct": 1.1613,
+          "median_MFE_pct": 0.8695,
+          "median_holding_minutes": 60.0,
+          "same_bar_stop_and_0.30_touch_pct": 4.17,
+          "exit_reason_counts": {
+            "STRUCTURE_INVALIDATION": 20,
+            "TIME_CAP_60M": 28
+          }
+        },
+        "2026-11": {
+          "trades": 4114,
+          "net_positive_pct": 35.39,
+          "mean_net_pct": -0.1408,
+          "median_net_pct": -0.3792,
+          "profit_factor": 0.78,
+          "diagnostic_gross_0.30_touch_before_exit_pct": 68.01,
+          "median_initial_structure_risk_pct": 1.012,
+          "p90_initial_structure_risk_pct": 2.886,
+          "median_MAE_pct": 0.681,
+          "median_MFE_pct": 0.656,
+          "median_holding_minutes": 60.0,
+          "same_bar_stop_and_0.30_touch_pct": 1.7,
+          "exit_reason_counts": {
+            "STRUCTURE_INVALIDATION": 1793,
+            "TIME_CAP_60M": 2321
+          }
+        }
+      },
+      "train_aug_oct": {
+        "trades": 50,
+        "net_positive_pct": 34.0,
+        "mean_net_pct": -0.247,
+        "median_net_pct": -0.5121,
+        "profit_factor": 0.702,
+        "diagnostic_gross_0.30_touch_before_exit_pct": 86.0,
+        "median_initial_structure_risk_pct": 1.4724,
+        "p90_initial_structure_risk_pct": 4.9583,
+        "median_MAE_pct": 1.0919,
+        "median_MFE_pct": 0.8695,
+        "median_holding_minutes": 60.0,
+        "same_bar_stop_and_0.30_touch_pct": 4.0,
+        "exit_reason_counts": {
+          "TIME_CAP_60M": 30,
+          "STRUCTURE_INVALIDATION": 20
+        }
+      },
+      "holdout_nov": {
+        "trades": 4114,
+        "net_positive_pct": 35.39,
+        "mean_net_pct": -0.1408,
+        "median_net_pct": -0.3792,
+        "profit_factor": 0.78,
+        "diagnostic_gross_0.30_touch_before_exit_pct": 68.01,
+        "median_initial_structure_risk_pct": 1.012,
+        "p90_initial_structure_risk_pct": 2.886,
+        "median_MAE_pct": 0.681,
+        "median_MFE_pct": 0.656,
+        "median_holding_minutes": 60.0,
+        "same_bar_stop_and_0.30_touch_pct": 1.7,
+        "exit_reason_counts": {
+          "STRUCTURE_INVALIDATION": 1793,
+          "TIME_CAP_60M": 2321
+        }
+      }
+    },
+    "NEXT_1M_OPEN__STRUCTURE_20_BUFFER_0.10_ATR": {
+      "entry_method": "NEXT_1M_OPEN",
+      "parameters": {
+        "lookback": 20,
+        "buffer_atr": 0.1
+      },
+      "overall": {
+        "trades": 4164,
+        "net_positive_pct": 31.56,
+        "mean_net_pct": -0.1467,
+        "median_net_pct": -0.3928,
+        "profit_factor": 0.756,
+        "diagnostic_gross_0.30_touch_before_exit_pct": 63.28,
+        "median_initial_structure_risk_pct": 0.7799,
+        "p90_initial_structure_risk_pct": 2.3079,
+        "median_MAE_pct": 0.603,
+        "median_MFE_pct": 0.5675,
+        "median_holding_minutes": 49.0,
+        "same_bar_stop_and_0.30_touch_pct": 2.5,
+        "exit_reason_counts": {
+          "TIME_CAP_60M": 1942,
+          "STRUCTURE_INVALIDATION": 2222
+        }
+      },
+      "by_month": {
+        "2026-08": {
+          "trades": 1,
+          "net_positive_pct": 100.0,
+          "mean_net_pct": 1.335,
+          "median_net_pct": 1.335,
+          "profit_factor": null,
+          "diagnostic_gross_0.30_touch_before_exit_pct": 100.0,
+          "median_initial_structure_risk_pct": 0.7067,
+          "p90_initial_structure_risk_pct": 0.7067,
+          "median_MAE_pct": 0.195,
+          "median_MFE_pct": 1.5691,
+          "median_holding_minutes": 60.0,
+          "same_bar_stop_and_0.30_touch_pct": 0.0,
+          "exit_reason_counts": {
+            "TIME_CAP_60M": 1
+          }
+        },
+        "2026-09": {
+          "trades": 1,
+          "net_positive_pct": 0.0,
+          "mean_net_pct": -0.331,
+          "median_net_pct": -0.331,
+          "profit_factor": 0.0,
+          "diagnostic_gross_0.30_touch_before_exit_pct": 0.0,
+          "median_initial_structure_risk_pct": 0.2025,
+          "p90_initial_structure_risk_pct": 0.2025,
+          "median_MAE_pct": 0.2065,
+          "median_MFE_pct": 0.1325,
+          "median_holding_minutes": 26.0,
+          "same_bar_stop_and_0.30_touch_pct": 0.0,
+          "exit_reason_counts": {
+            "STRUCTURE_INVALIDATION": 1
+          }
+        },
+        "2026-10": {
+          "trades": 48,
+          "net_positive_pct": 31.25,
+          "mean_net_pct": -0.1332,
+          "median_net_pct": -0.4761,
+          "profit_factor": 0.812,
+          "diagnostic_gross_0.30_touch_before_exit_pct": 81.25,
+          "median_initial_structure_risk_pct": 1.1553,
+          "p90_initial_structure_risk_pct": 4.2513,
+          "median_MAE_pct": 1.0223,
+          "median_MFE_pct": 0.7911,
+          "median_holding_minutes": 60.0,
+          "same_bar_stop_and_0.30_touch_pct": 6.25,
+          "exit_reason_counts": {
+            "STRUCTURE_INVALIDATION": 22,
+            "TIME_CAP_60M": 26
+          }
+        },
+        "2026-11": {
+          "trades": 4114,
+          "net_positive_pct": 31.55,
+          "mean_net_pct": -0.1472,
+          "median_net_pct": -0.3928,
+          "profit_factor": 0.754,
+          "diagnostic_gross_0.30_touch_before_exit_pct": 63.08,
+          "median_initial_structure_risk_pct": 0.7778,
+          "p90_initial_structure_risk_pct": 2.2921,
+          "median_MAE_pct": 0.6013,
+          "median_MFE_pct": 0.5604,
+          "median_holding_minutes": 49.0,
+          "same_bar_stop_and_0.30_touch_pct": 2.46,
+          "exit_reason_counts": {
+            "STRUCTURE_INVALIDATION": 2199,
+            "TIME_CAP_60M": 1915
+          }
+        }
+      },
+      "train_aug_oct": {
+        "trades": 50,
+        "net_positive_pct": 32.0,
+        "mean_net_pct": -0.1078,
+        "median_net_pct": -0.3883,
+        "profit_factor": 0.843,
+        "diagnostic_gross_0.30_touch_before_exit_pct": 80.0,
+        "median_initial_structure_risk_pct": 1.0628,
+        "p90_initial_structure_risk_pct": 4.2455,
+        "median_MAE_pct": 0.9348,
+        "median_MFE_pct": 0.7911,
+        "median_holding_minutes": 60.0,
+        "same_bar_stop_and_0.30_touch_pct": 6.0,
+        "exit_reason_counts": {
+          "TIME_CAP_60M": 27,
+          "STRUCTURE_INVALIDATION": 23
+        }
+      },
+      "holdout_nov": {
+        "trades": 4114,
+        "net_positive_pct": 31.55,
+        "mean_net_pct": -0.1472,
+        "median_net_pct": -0.3928,
+        "profit_factor": 0.754,
+        "diagnostic_gross_0.30_touch_before_exit_pct": 63.08,
+        "median_initial_structure_risk_pct": 0.7778,
+        "p90_initial_structure_risk_pct": 2.2921,
+        "median_MAE_pct": 0.6013,
+        "median_MFE_pct": 0.5604,
+        "median_holding_minutes": 49.0,
+        "same_bar_stop_and_0.30_touch_pct": 2.46,
+        "exit_reason_counts": {
+          "STRUCTURE_INVALIDATION": 2199,
+          "TIME_CAP_60M": 1915
+        }
+      }
+    },
+    "NEXT_1M_OPEN__STRUCTURE_20_BUFFER_0.40_ATR": {
+      "entry_method": "NEXT_1M_OPEN",
+      "parameters": {
+        "lookback": 20,
+        "buffer_atr": 0.4
+      },
+      "overall": {
+        "trades": 4164,
+        "net_positive_pct": 33.41,
+        "mean_net_pct": -0.1618,
+        "median_net_pct": -0.417,
+        "profit_factor": 0.745,
+        "diagnostic_gross_0.30_touch_before_exit_pct": 66.02,
+        "median_initial_structure_risk_pct": 0.864,
+        "p90_initial_structure_risk_pct": 2.5115,
+        "median_MAE_pct": 0.6417,
+        "median_MFE_pct": 0.6177,
+        "median_holding_minutes": 60.0,
+        "same_bar_stop_and_0.30_touch_pct": 1.99,
+        "exit_reason_counts": {
+          "TIME_CAP_60M": 2090,
+          "STRUCTURE_INVALIDATION": 2074
+        }
+      },
+      "by_month": {
+        "2026-08": {
+          "trades": 1,
+          "net_positive_pct": 100.0,
+          "mean_net_pct": 1.335,
+          "median_net_pct": 1.335,
+          "profit_factor": null,
+          "diagnostic_gross_0.30_touch_before_exit_pct": 100.0,
+          "median_initial_structure_risk_pct": 0.7405,
+          "p90_initial_structure_risk_pct": 0.7405,
+          "median_MAE_pct": 0.195,
+          "median_MFE_pct": 1.5691,
+          "median_holding_minutes": 60.0,
+          "same_bar_stop_and_0.30_touch_pct": 0.0,
+          "exit_reason_counts": {
+            "TIME_CAP_60M": 1
+          }
+        },
+        "2026-09": {
+          "trades": 1,
+          "net_positive_pct": 100.0,
+          "mean_net_pct": 0.0993,
+          "median_net_pct": 0.0993,
+          "profit_factor": null,
+          "diagnostic_gross_0.30_touch_before_exit_pct": 100.0,
+          "median_initial_structure_risk_pct": 0.2296,
+          "p90_initial_structure_risk_pct": 0.2296,
+          "median_MAE_pct": 0.2065,
+          "median_MFE_pct": 0.3281,
+          "median_holding_minutes": 60.0,
+          "same_bar_stop_and_0.30_touch_pct": 0.0,
+          "exit_reason_counts": {
+            "TIME_CAP_60M": 1
+          }
+        },
+        "2026-10": {
+          "trades": 48,
+          "net_positive_pct": 31.25,
+          "mean_net_pct": -0.1968,
+          "median_net_pct": -0.5569,
+          "profit_factor": 0.746,
+          "diagnostic_gross_0.30_touch_before_exit_pct": 83.33,
+          "median_initial_structure_risk_pct": 1.3207,
+          "p90_initial_structure_risk_pct": 4.4409,
+          "median_MAE_pct": 1.0919,
+          "median_MFE_pct": 0.7911,
+          "median_holding_minutes": 60.0,
+          "same_bar_stop_and_0.30_touch_pct": 4.17,
+          "exit_reason_counts": {
+            "STRUCTURE_INVALIDATION": 22,
+            "TIME_CAP_60M": 26
+          }
+        },
+        "2026-11": {
+          "trades": 4114,
+          "net_positive_pct": 33.4,
+          "mean_net_pct": -0.1618,
+          "median_net_pct": -0.4167,
+          "profit_factor": 0.744,
+          "diagnostic_gross_0.30_touch_before_exit_pct": 65.8,
+          "median_initial_structure_risk_pct": 0.8608,
+          "p90_initial_structure_risk_pct": 2.4942,
+          "median_MAE_pct": 0.6377,
+          "median_MFE_pct": 0.6152,
+          "median_holding_minutes": 60.0,
+          "same_bar_stop_and_0.30_touch_pct": 1.97,
+          "exit_reason_counts": {
+            "STRUCTURE_INVALIDATION": 2052,
+            "TIME_CAP_60M": 2062
+          }
+        }
+      },
+      "train_aug_oct": {
+        "trades": 50,
+        "net_positive_pct": 34.0,
+        "mean_net_pct": -0.1603,
+        "median_net_pct": -0.476,
+        "profit_factor": 0.784,
+        "diagnostic_gross_0.30_touch_before_exit_pct": 84.0,
+        "median_initial_structure_risk_pct": 1.1808,
+        "p90_initial_structure_risk_pct": 4.4365,
+        "median_MAE_pct": 1.0223,
+        "median_MFE_pct": 0.7911,
+        "median_holding_minutes": 60.0,
+        "same_bar_stop_and_0.30_touch_pct": 4.0,
+        "exit_reason_counts": {
+          "TIME_CAP_60M": 28,
+          "STRUCTURE_INVALIDATION": 22
+        }
+      },
+      "holdout_nov": {
+        "trades": 4114,
+        "net_positive_pct": 33.4,
+        "mean_net_pct": -0.1618,
+        "median_net_pct": -0.4167,
+        "profit_factor": 0.744,
+        "diagnostic_gross_0.30_touch_before_exit_pct": 65.8,
+        "median_initial_structure_risk_pct": 0.8608,
+        "p90_initial_structure_risk_pct": 2.4942,
+        "median_MAE_pct": 0.6377,
+        "median_MFE_pct": 0.6152,
+        "median_holding_minutes": 60.0,
+        "same_bar_stop_and_0.30_touch_pct": 1.97,
+        "exit_reason_counts": {
+          "STRUCTURE_INVALIDATION": 2052,
+          "TIME_CAP_60M": 2062
+        }
+      }
+    },
+    "NEXT_1M_OPEN__CHAND_20_ATR_2.0": {
+      "entry_method": "NEXT_1M_OPEN",
+      "parameters": {
+        "lookback": 20,
+        "buffer_atr": 0.25,
+        "chandelier": 2.0
+      },
+      "overall": {
+        "trades": 4164,
+        "net_positive_pct": 25.07,
+        "mean_net_pct": -0.1931,
+        "median_net_pct": -0.2917,
+        "profit_factor": 0.461,
+        "diagnostic_gross_0.30_touch_before_exit_pct": 46.71,
+        "median_initial_structure_risk_pct": 0.8232,
+        "p90_initial_structure_risk_pct": 2.4215,
+        "median_MAE_pct": 0.327,
+        "median_MFE_pct": 0.2726,
+        "median_holding_minutes": 7.0,
+        "same_bar_stop_and_0.30_touch_pct": 28.91,
+        "exit_reason_counts": {
+          "CHANDELIER_TRAIL": 3652,
+          "STRUCTURE_INVALIDATION": 512
+        }
+      },
+      "by_month": {
+        "2026-08": {
+          "trades": 1,
+          "net_positive_pct": 0.0,
+          "mean_net_pct": -0.2387,
+          "median_net_pct": -0.2387,
+          "profit_factor": 0.0,
+          "diagnostic_gross_0.30_touch_before_exit_pct": 0.0,
+          "median_initial_structure_risk_pct": 0.7236,
+          "p90_initial_structure_risk_pct": 0.7236,
+          "median_MAE_pct": 0.195,
+          "median_MFE_pct": 0.1039,
+          "median_holding_minutes": 8.0,
+          "same_bar_stop_and_0.30_touch_pct": 0.0,
+          "exit_reason_counts": {
+            "CHANDELIER_TRAIL": 1
+          }
+        },
+        "2026-09": {
+          "trades": 1,
+          "net_positive_pct": 0.0,
+          "mean_net_pct": -0.0875,
+          "median_net_pct": -0.0875,
+          "profit_factor": 0.0,
+          "diagnostic_gross_0.30_touch_before_exit_pct": 0.0,
+          "median_initial_structure_risk_pct": 0.216,
+          "p90_initial_structure_risk_pct": 0.216,
+          "median_MAE_pct": 0.0761,
+          "median_MFE_pct": 0.1325,
+          "median_holding_minutes": 10.0,
+          "same_bar_stop_and_0.30_touch_pct": 0.0,
+          "exit_reason_counts": {
+            "CHANDELIER_TRAIL": 1
+          }
+        },
+        "2026-10": {
+          "trades": 48,
+          "net_positive_pct": 18.75,
+          "mean_net_pct": -0.4427,
+          "median_net_pct": -0.3485,
+          "profit_factor": 0.162,
+          "diagnostic_gross_0.30_touch_before_exit_pct": 62.5,
+          "median_initial_structure_risk_pct": 1.238,
+          "p90_initial_structure_risk_pct": 4.3461,
+          "median_MAE_pct": 0.5408,
+          "median_MFE_pct": 0.4516,
+          "median_holding_minutes": 7.0,
+          "same_bar_stop_and_0.30_touch_pct": 35.42,
+          "exit_reason_counts": {
+            "CHANDELIER_TRAIL": 43,
+            "STRUCTURE_INVALIDATION": 5
+          }
+        },
+        "2026-11": {
+          "trades": 4114,
+          "net_positive_pct": 25.16,
+          "mean_net_pct": -0.1902,
+          "median_net_pct": -0.2916,
+          "profit_factor": 0.466,
+          "diagnostic_gross_0.30_touch_before_exit_pct": 46.55,
+          "median_initial_structure_risk_pct": 0.8192,
+          "p90_initial_structure_risk_pct": 2.397,
+          "median_MAE_pct": 0.326,
+          "median_MFE_pct": 0.272,
+          "median_holding_minutes": 7.0,
+          "same_bar_stop_and_0.30_touch_pct": 28.85,
+          "exit_reason_counts": {
+            "STRUCTURE_INVALIDATION": 507,
+            "CHANDELIER_TRAIL": 3607
+          }
+        }
+      },
+      "train_aug_oct": {
+        "trades": 50,
+        "net_positive_pct": 18.0,
+        "mean_net_pct": -0.4316,
+        "median_net_pct": -0.3441,
+        "profit_factor": 0.16,
+        "diagnostic_gross_0.30_touch_before_exit_pct": 60.0,
+        "median_initial_structure_risk_pct": 1.1203,
+        "p90_initial_structure_risk_pct": 4.341,
+        "median_MAE_pct": 0.472,
+        "median_MFE_pct": 0.45,
+        "median_holding_minutes": 7.0,
+        "same_bar_stop_and_0.30_touch_pct": 34.0,
+        "exit_reason_counts": {
+          "CHANDELIER_TRAIL": 45,
+          "STRUCTURE_INVALIDATION": 5
+        }
+      },
+      "holdout_nov": {
+        "trades": 4114,
+        "net_positive_pct": 25.16,
+        "mean_net_pct": -0.1902,
+        "median_net_pct": -0.2916,
+        "profit_factor": 0.466,
+        "diagnostic_gross_0.30_touch_before_exit_pct": 46.55,
+        "median_initial_structure_risk_pct": 0.8192,
+        "p90_initial_structure_risk_pct": 2.397,
+        "median_MAE_pct": 0.326,
+        "median_MFE_pct": 0.272,
+        "median_holding_minutes": 7.0,
+        "same_bar_stop_and_0.30_touch_pct": 28.85,
+        "exit_reason_counts": {
+          "STRUCTURE_INVALIDATION": 507,
+          "CHANDELIER_TRAIL": 3607
+        }
+      }
+    },
+    "NEXT_1M_OPEN__CHAND_20_ATR_2.5": {
+      "entry_method": "NEXT_1M_OPEN",
+      "parameters": {
+        "lookback": 20,
+        "buffer_atr": 0.25,
+        "chandelier": 2.5
+      },
+      "overall": {
+        "trades": 4164,
+        "net_positive_pct": 25.7,
+        "mean_net_pct": -0.1967,
+        "median_net_pct": -0.3112,
+        "profit_factor": 0.499,
+        "diagnostic_gross_0.30_touch_before_exit_pct": 51.78,
+        "median_initial_structure_risk_pct": 0.8232,
+        "p90_initial_structure_risk_pct": 2.4215,
+        "median_MAE_pct": 0.3614,
+        "median_MFE_pct": 0.3309,
+        "median_holding_minutes": 9.0,
+        "same_bar_stop_and_0.30_touch_pct": 29.73,
+        "exit_reason_counts": {
+          "CHANDELIER_TRAIL": 3503,
+          "STRUCTURE_INVALIDATION": 654,
+          "TIME_CAP_60M": 7
+        }
+      },
+      "by_month": {
+        "2026-08": {
+          "trades": 1,
+          "net_positive_pct": 0.0,
+          "mean_net_pct": -0.293,
+          "median_net_pct": -0.293,
+          "profit_factor": 0.0,
+          "diagnostic_gross_0.30_touch_before_exit_pct": 0.0,
+          "median_initial_structure_risk_pct": 0.7236,
+          "p90_initial_structure_risk_pct": 0.7236,
+          "median_MAE_pct": 0.195,
+          "median_MFE_pct": 0.1039,
+          "median_holding_minutes": 8.0,
+          "same_bar_stop_and_0.30_touch_pct": 0.0,
+          "exit_reason_counts": {
+            "CHANDELIER_TRAIL": 1
+          }
+        },
+        "2026-09": {
+          "trades": 1,
+          "net_positive_pct": 0.0,
+          "mean_net_pct": -0.1089,
+          "median_net_pct": -0.1089,
+          "profit_factor": 0.0,
+          "diagnostic_gross_0.30_touch_before_exit_pct": 0.0,
+          "median_initial_structure_risk_pct": 0.216,
+          "p90_initial_structure_risk_pct": 0.216,
+          "median_MAE_pct": 0.0761,
+          "median_MFE_pct": 0.1325,
+          "median_holding_minutes": 14.0,
+          "same_bar_stop_and_0.30_touch_pct": 0.0,
+          "exit_reason_counts": {
+            "CHANDELIER_TRAIL": 1
+          }
+        },
+        "2026-10": {
+          "trades": 48,
+          "net_positive_pct": 20.83,
+          "mean_net_pct": -0.46,
+          "median_net_pct": -0.3249,
+          "profit_factor": 0.175,
+          "diagnostic_gross_0.30_touch_before_exit_pct": 70.83,
+          "median_initial_structure_risk_pct": 1.238,
+          "p90_initial_structure_risk_pct": 4.3461,
+          "median_MAE_pct": 0.5408,
+          "median_MFE_pct": 0.5292,
+          "median_holding_minutes": 9.5,
+          "same_bar_stop_and_0.30_touch_pct": 29.17,
+          "exit_reason_counts": {
+            "CHANDELIER_TRAIL": 40,
+            "STRUCTURE_INVALIDATION": 7,
+            "TIME_CAP_60M": 1
+          }
+        },
+        "2026-11": {
+          "trades": 4114,
+          "net_positive_pct": 25.77,
+          "mean_net_pct": -0.1936,
+          "median_net_pct": -0.3111,
+          "profit_factor": 0.505,
+          "diagnostic_gross_0.30_touch_before_exit_pct": 51.58,
+          "median_initial_structure_risk_pct": 0.8192,
+          "p90_initial_structure_risk_pct": 2.397,
+          "median_MAE_pct": 0.361,
+          "median_MFE_pct": 0.3283,
+          "median_holding_minutes": 9.0,
+          "same_bar_stop_and_0.30_touch_pct": 29.75,
+          "exit_reason_counts": {
+            "STRUCTURE_INVALIDATION": 647,
+            "CHANDELIER_TRAIL": 3461,
+            "TIME_CAP_60M": 6
+          }
+        }
+      },
+      "train_aug_oct": {
+        "trades": 50,
+        "net_positive_pct": 20.0,
+        "mean_net_pct": -0.4496,
+        "median_net_pct": -0.3216,
+        "profit_factor": 0.172,
+        "diagnostic_gross_0.30_touch_before_exit_pct": 68.0,
+        "median_initial_structure_risk_pct": 1.1203,
+        "p90_initial_structure_risk_pct": 4.341,
+        "median_MAE_pct": 0.472,
+        "median_MFE_pct": 0.4762,
+        "median_holding_minutes": 9.5,
+        "same_bar_stop_and_0.30_touch_pct": 28.0,
+        "exit_reason_counts": {
+          "CHANDELIER_TRAIL": 42,
+          "STRUCTURE_INVALIDATION": 7,
+          "TIME_CAP_60M": 1
+        }
+      },
+      "holdout_nov": {
+        "trades": 4114,
+        "net_positive_pct": 25.77,
+        "mean_net_pct": -0.1936,
+        "median_net_pct": -0.3111,
+        "profit_factor": 0.505,
+        "diagnostic_gross_0.30_touch_before_exit_pct": 51.58,
+        "median_initial_structure_risk_pct": 0.8192,
+        "p90_initial_structure_risk_pct": 2.397,
+        "median_MAE_pct": 0.361,
+        "median_MFE_pct": 0.3283,
+        "median_holding_minutes": 9.0,
+        "same_bar_stop_and_0.30_touch_pct": 29.75,
+        "exit_reason_counts": {
+          "STRUCTURE_INVALIDATION": 647,
+          "CHANDELIER_TRAIL": 3461,
+          "TIME_CAP_60M": 6
+        }
+      }
+    },
+    "NEXT_1M_OPEN__CHAND_20_ATR_3.0": {
+      "entry_method": "NEXT_1M_OPEN",
+      "parameters": {
+        "lookback": 20,
+        "buffer_atr": 0.25,
+        "chandelier": 3.0
+      },
+      "overall": {
+        "trades": 4164,
+        "net_positive_pct": 25.46,
+        "mean_net_pct": -0.1933,
+        "median_net_pct": -0.3308,
+        "profit_factor": 0.549,
+        "diagnostic_gross_0.30_touch_before_exit_pct": 55.31,
+        "median_initial_structure_risk_pct": 0.8232,
+        "p90_initial_structure_risk_pct": 2.4215,
+        "median_MAE_pct": 0.3924,
+        "median_MFE_pct": 0.3783,
+        "median_holding_minutes": 12.0,
+        "same_bar_stop_and_0.30_touch_pct": 29.35,
+        "exit_reason_counts": {
+          "CHANDELIER_TRAIL": 3356,
+          "STRUCTURE_INVALIDATION": 770,
+          "TIME_CAP_60M": 38
+        }
+      },
+      "by_month": {
+        "2026-08": {
+          "trades": 1,
+          "net_positive_pct": 100.0,
+          "mean_net_pct": 0.9747,
+          "median_net_pct": 0.9747,
+          "profit_factor": null,
+          "diagnostic_gross_0.30_touch_before_exit_pct": 100.0,
+          "median_initial_structure_risk_pct": 0.7236,
+          "p90_initial_structure_risk_pct": 0.7236,
+          "median_MAE_pct": 0.195,
+          "median_MFE_pct": 1.5691,
+          "median_holding_minutes": 47.0,
+          "same_bar_stop_and_0.30_touch_pct": 100.0,
+          "exit_reason_counts": {
+            "CHANDELIER_TRAIL": 1
+          }
+        },
+        "2026-09": {
+          "trades": 1,
+          "net_positive_pct": 0.0,
+          "mean_net_pct": -0.1322,
+          "median_net_pct": -0.1322,
+          "profit_factor": 0.0,
+          "diagnostic_gross_0.30_touch_before_exit_pct": 0.0,
+          "median_initial_structure_risk_pct": 0.216,
+          "p90_initial_structure_risk_pct": 0.216,
+          "median_MAE_pct": 0.0761,
+          "median_MFE_pct": 0.1325,
+          "median_holding_minutes": 14.0,
+          "same_bar_stop_and_0.30_touch_pct": 0.0,
+          "exit_reason_counts": {
+            "CHANDELIER_TRAIL": 1
+          }
+        },
+        "2026-10": {
+          "trades": 48,
+          "net_positive_pct": 25.0,
+          "mean_net_pct": -0.411,
+          "median_net_pct": -0.3975,
+          "profit_factor": 0.303,
+          "diagnostic_gross_0.30_touch_before_exit_pct": 75.0,
+          "median_initial_structure_risk_pct": 1.238,
+          "p90_initial_structure_risk_pct": 4.3461,
+          "median_MAE_pct": 0.581,
+          "median_MFE_pct": 0.6169,
+          "median_holding_minutes": 16.0,
+          "same_bar_stop_and_0.30_touch_pct": 33.33,
+          "exit_reason_counts": {
+            "CHANDELIER_TRAIL": 39,
+            "STRUCTURE_INVALIDATION": 8,
+            "TIME_CAP_60M": 1
+          }
+        },
+        "2026-11": {
+          "trades": 4114,
+          "net_positive_pct": 25.45,
+          "mean_net_pct": -0.1911,
+          "median_net_pct": -0.3306,
+          "profit_factor": 0.552,
+          "diagnostic_gross_0.30_touch_before_exit_pct": 55.08,
+          "median_initial_structure_risk_pct": 0.8192,
+          "p90_initial_structure_risk_pct": 2.397,
+          "median_MAE_pct": 0.3916,
+          "median_MFE_pct": 0.3761,
+          "median_holding_minutes": 12.0,
+          "same_bar_stop_and_0.30_touch_pct": 29.29,
+          "exit_reason_counts": {
+            "STRUCTURE_INVALIDATION": 762,
+            "CHANDELIER_TRAIL": 3315,
+            "TIME_CAP_60M": 37
+          }
+        }
+      },
+      "train_aug_oct": {
+        "trades": 50,
+        "net_positive_pct": 26.0,
+        "mean_net_pct": -0.3777,
+        "median_net_pct": -0.3831,
+        "profit_factor": 0.336,
+        "diagnostic_gross_0.30_touch_before_exit_pct": 74.0,
+        "median_initial_structure_risk_pct": 1.1203,
+        "p90_initial_structure_risk_pct": 4.341,
+        "median_MAE_pct": 0.5447,
+        "median_MFE_pct": 0.6169,
+        "median_holding_minutes": 16.0,
+        "same_bar_stop_and_0.30_touch_pct": 34.0,
+        "exit_reason_counts": {
+          "CHANDELIER_TRAIL": 41,
+          "STRUCTURE_INVALIDATION": 8,
+          "TIME_CAP_60M": 1
+        }
+      },
+      "holdout_nov": {
+        "trades": 4114,
+        "net_positive_pct": 25.45,
+        "mean_net_pct": -0.1911,
+        "median_net_pct": -0.3306,
+        "profit_factor": 0.552,
+        "diagnostic_gross_0.30_touch_before_exit_pct": 55.08,
+        "median_initial_structure_risk_pct": 0.8192,
+        "p90_initial_structure_risk_pct": 2.397,
+        "median_MAE_pct": 0.3916,
+        "median_MFE_pct": 0.3761,
+        "median_holding_minutes": 12.0,
+        "same_bar_stop_and_0.30_touch_pct": 29.29,
+        "exit_reason_counts": {
+          "STRUCTURE_INVALIDATION": 762,
+          "CHANDELIER_TRAIL": 3315,
+          "TIME_CAP_60M": 37
+        }
+      }
+    },
+    "NEXT_1M_OPEN__PIVOT_TRAIL_20": {
+      "entry_method": "NEXT_1M_OPEN",
+      "parameters": {
+        "lookback": 20,
+        "buffer_atr": 0.25,
+        "pivot_trail": true
+      },
+      "overall": {
+        "trades": 4164,
+        "net_positive_pct": 25.53,
+        "mean_net_pct": -0.1985,
+        "median_net_pct": -0.3145,
+        "profit_factor": 0.552,
+        "diagnostic_gross_0.30_touch_before_exit_pct": 55.36,
+        "median_initial_structure_risk_pct": 0.8232,
+        "p90_initial_structure_risk_pct": 2.4215,
+        "median_MAE_pct": 0.4067,
+        "median_MFE_pct": 0.3787,
+        "median_holding_minutes": 15.0,
+        "same_bar_stop_and_0.30_touch_pct": 28.29,
+        "exit_reason_counts": {
+          "CONFIRMED_SWING_TRAIL": 3193,
+          "STRUCTURE_INVALIDATION": 915,
+          "TIME_CAP_60M": 56
+        }
+      },
+      "by_month": {
+        "2026-08": {
+          "trades": 1,
+          "net_positive_pct": 100.0,
+          "mean_net_pct": 1.0903,
+          "median_net_pct": 1.0903,
+          "profit_factor": null,
+          "diagnostic_gross_0.30_touch_before_exit_pct": 100.0,
+          "median_initial_structure_risk_pct": 0.7236,
+          "p90_initial_structure_risk_pct": 0.7236,
+          "median_MAE_pct": 0.195,
+          "median_MFE_pct": 1.5691,
+          "median_holding_minutes": 43.0,
+          "same_bar_stop_and_0.30_touch_pct": 100.0,
+          "exit_reason_counts": {
+            "CONFIRMED_SWING_TRAIL": 1
+          }
+        },
+        "2026-09": {
+          "trades": 1,
+          "net_positive_pct": 0.0,
+          "mean_net_pct": -0.1219,
+          "median_net_pct": -0.1219,
+          "profit_factor": 0.0,
+          "diagnostic_gross_0.30_touch_before_exit_pct": 0.0,
+          "median_initial_structure_risk_pct": 0.216,
+          "p90_initial_structure_risk_pct": 0.216,
+          "median_MAE_pct": 0.0761,
+          "median_MFE_pct": 0.1325,
+          "median_holding_minutes": 14.0,
+          "same_bar_stop_and_0.30_touch_pct": 0.0,
+          "exit_reason_counts": {
+            "CONFIRMED_SWING_TRAIL": 1
+          }
+        },
+        "2026-10": {
+          "trades": 48,
+          "net_positive_pct": 22.92,
+          "mean_net_pct": -0.2825,
+          "median_net_pct": -0.3288,
+          "profit_factor": 0.529,
+          "diagnostic_gross_0.30_touch_before_exit_pct": 77.08,
+          "median_initial_structure_risk_pct": 1.238,
+          "p90_initial_structure_risk_pct": 4.3461,
+          "median_MAE_pct": 0.581,
+          "median_MFE_pct": 0.6422,
+          "median_holding_minutes": 16.5,
+          "same_bar_stop_and_0.30_touch_pct": 27.08,
+          "exit_reason_counts": {
+            "CONFIRMED_SWING_TRAIL": 35,
+            "STRUCTURE_INVALIDATION": 11,
+            "TIME_CAP_60M": 2
+          }
+        },
+        "2026-11": {
+          "trades": 4114,
+          "net_positive_pct": 25.55,
+          "mean_net_pct": -0.1978,
+          "median_net_pct": -0.3149,
+          "profit_factor": 0.551,
+          "diagnostic_gross_0.30_touch_before_exit_pct": 55.1,
+          "median_initial_structure_risk_pct": 0.8192,
+          "p90_initial_structure_risk_pct": 2.397,
+          "median_MAE_pct": 0.4061,
+          "median_MFE_pct": 0.3761,
+          "median_holding_minutes": 14.0,
+          "same_bar_stop_and_0.30_touch_pct": 28.29,
+          "exit_reason_counts": {
+            "STRUCTURE_INVALIDATION": 904,
+            "CONFIRMED_SWING_TRAIL": 3156,
+            "TIME_CAP_60M": 54
+          }
+        }
+      },
+      "train_aug_oct": {
+        "trades": 50,
+        "net_positive_pct": 24.0,
+        "mean_net_pct": -0.2519,
+        "median_net_pct": -0.3007,
+        "profit_factor": 0.565,
+        "diagnostic_gross_0.30_touch_before_exit_pct": 76.0,
+        "median_initial_structure_risk_pct": 1.1203,
+        "p90_initial_structure_risk_pct": 4.341,
+        "median_MAE_pct": 0.5447,
+        "median_MFE_pct": 0.6422,
+        "median_holding_minutes": 16.5,
+        "same_bar_stop_and_0.30_touch_pct": 28.0,
+        "exit_reason_counts": {
+          "CONFIRMED_SWING_TRAIL": 37,
+          "STRUCTURE_INVALIDATION": 11,
+          "TIME_CAP_60M": 2
+        }
+      },
+      "holdout_nov": {
+        "trades": 4114,
+        "net_positive_pct": 25.55,
+        "mean_net_pct": -0.1978,
+        "median_net_pct": -0.3149,
+        "profit_factor": 0.551,
+        "diagnostic_gross_0.30_touch_before_exit_pct": 55.1,
+        "median_initial_structure_risk_pct": 0.8192,
+        "p90_initial_structure_risk_pct": 2.397,
+        "median_MAE_pct": 0.4061,
+        "median_MFE_pct": 0.3761,
+        "median_holding_minutes": 14.0,
+        "same_bar_stop_and_0.30_touch_pct": 28.29,
+        "exit_reason_counts": {
+          "STRUCTURE_INVALIDATION": 904,
+          "CONFIRMED_SWING_TRAIL": 3156,
+          "TIME_CAP_60M": 54
+        }
+      }
+    },
+    "NEXT_1M_OPEN__EMA_REVERSAL_20": {
+      "entry_method": "NEXT_1M_OPEN",
+      "parameters": {
+        "lookback": 20,
+        "buffer_atr": 0.25,
+        "ema_exit": true
+      },
+      "overall": {
+        "trades": 4164,
+        "net_positive_pct": 23.73,
+        "mean_net_pct": -0.1957,
+        "median_net_pct": -0.3566,
+        "profit_factor": 0.595,
+        "diagnostic_gross_0.30_touch_before_exit_pct": 55.04,
+        "median_initial_structure_risk_pct": 0.8232,
+        "p90_initial_structure_risk_pct": 2.4215,
+        "median_MAE_pct": 0.416,
+        "median_MFE_pct": 0.3851,
+        "median_holding_minutes": 16.0,
+        "same_bar_stop_and_0.30_touch_pct": 1.56,
+        "exit_reason_counts": {
+          "TIME_CAP_60M": 287,
+          "EMA9_21_MOMENTUM_REVERSAL": 2864,
+          "STRUCTURE_INVALIDATION": 1013
+        }
+      },
+      "by_month": {
+        "2026-08": {
+          "trades": 1,
+          "net_positive_pct": 100.0,
+          "mean_net_pct": 1.335,
+          "median_net_pct": 1.335,
+          "profit_factor": null,
+          "diagnostic_gross_0.30_touch_before_exit_pct": 100.0,
+          "median_initial_structure_risk_pct": 0.7236,
+          "p90_initial_structure_risk_pct": 0.7236,
+          "median_MAE_pct": 0.195,
+          "median_MFE_pct": 1.5691,
+          "median_holding_minutes": 60.0,
+          "same_bar_stop_and_0.30_touch_pct": 0.0,
+          "exit_reason_counts": {
+            "TIME_CAP_60M": 1
+          }
+        },
+        "2026-09": {
+          "trades": 1,
+          "net_positive_pct": 0.0,
+          "mean_net_pct": -0.1489,
+          "median_net_pct": -0.1489,
+          "profit_factor": 0.0,
+          "diagnostic_gross_0.30_touch_before_exit_pct": 0.0,
+          "median_initial_structure_risk_pct": 0.216,
+          "p90_initial_structure_risk_pct": 0.216,
+          "median_MAE_pct": 0.0761,
+          "median_MFE_pct": 0.1325,
+          "median_holding_minutes": 17.0,
+          "same_bar_stop_and_0.30_touch_pct": 0.0,
+          "exit_reason_counts": {
+            "EMA9_21_MOMENTUM_REVERSAL": 1
+          }
+        },
+        "2026-10": {
+          "trades": 48,
+          "net_positive_pct": 20.83,
+          "mean_net_pct": -0.3569,
+          "median_net_pct": -0.3905,
+          "profit_factor": 0.509,
+          "diagnostic_gross_0.30_touch_before_exit_pct": 72.92,
+          "median_initial_structure_risk_pct": 1.238,
+          "p90_initial_structure_risk_pct": 4.3461,
+          "median_MAE_pct": 0.581,
+          "median_MFE_pct": 0.583,
+          "median_holding_minutes": 17.5,
+          "same_bar_stop_and_0.30_touch_pct": 4.17,
+          "exit_reason_counts": {
+            "EMA9_21_MOMENTUM_REVERSAL": 30,
+            "STRUCTURE_INVALIDATION": 13,
+            "TIME_CAP_60M": 5
+          }
+        },
+        "2026-11": {
+          "trades": 4114,
+          "net_positive_pct": 23.75,
+          "mean_net_pct": -0.1942,
+          "median_net_pct": -0.3561,
+          "profit_factor": 0.596,
+          "diagnostic_gross_0.30_touch_before_exit_pct": 54.84,
+          "median_initial_structure_risk_pct": 0.8192,
+          "p90_initial_structure_risk_pct": 2.397,
+          "median_MAE_pct": 0.4155,
+          "median_MFE_pct": 0.3821,
+          "median_holding_minutes": 16.0,
+          "same_bar_stop_and_0.30_touch_pct": 1.53,
+          "exit_reason_counts": {
+            "STRUCTURE_INVALIDATION": 1000,
+            "TIME_CAP_60M": 281,
+            "EMA9_21_MOMENTUM_REVERSAL": 2833
+          }
+        }
+      },
+      "train_aug_oct": {
+        "trades": 50,
+        "net_positive_pct": 22.0,
+        "mean_net_pct": -0.3189,
+        "median_net_pct": -0.3791,
+        "profit_factor": 0.545,
+        "diagnostic_gross_0.30_touch_before_exit_pct": 72.0,
+        "median_initial_structure_risk_pct": 1.1203,
+        "p90_initial_structure_risk_pct": 4.341,
+        "median_MAE_pct": 0.5408,
+        "median_MFE_pct": 0.583,
+        "median_holding_minutes": 17.5,
+        "same_bar_stop_and_0.30_touch_pct": 4.0,
+        "exit_reason_counts": {
+          "TIME_CAP_60M": 6,
+          "EMA9_21_MOMENTUM_REVERSAL": 31,
+          "STRUCTURE_INVALIDATION": 13
+        }
+      },
+      "holdout_nov": {
+        "trades": 4114,
+        "net_positive_pct": 23.75,
+        "mean_net_pct": -0.1942,
+        "median_net_pct": -0.3561,
+        "profit_factor": 0.596,
+        "diagnostic_gross_0.30_touch_before_exit_pct": 54.84,
+        "median_initial_structure_risk_pct": 0.8192,
+        "p90_initial_structure_risk_pct": 2.397,
+        "median_MAE_pct": 0.4155,
+        "median_MFE_pct": 0.3821,
+        "median_holding_minutes": 16.0,
+        "same_bar_stop_and_0.30_touch_pct": 1.53,
+        "exit_reason_counts": {
+          "STRUCTURE_INVALIDATION": 1000,
+          "TIME_CAP_60M": 281,
+          "EMA9_21_MOMENTUM_REVERSAL": 2833
+        }
+      }
+    },
+    "NEXT_1M_OPEN__PIVOT_PLUS_EMA_20": {
+      "entry_method": "NEXT_1M_OPEN",
+      "parameters": {
+        "lookback": 20,
+        "buffer_atr": 0.25,
+        "pivot_trail": true,
+        "ema_exit": true
+      },
+      "overall": {
+        "trades": 4164,
+        "net_positive_pct": 23.75,
+        "mean_net_pct": -0.2103,
+        "median_net_pct": -0.3138,
+        "profit_factor": 0.504,
+        "diagnostic_gross_0.30_touch_before_exit_pct": 51.44,
+        "median_initial_structure_risk_pct": 0.8232,
+        "p90_initial_structure_risk_pct": 2.4215,
+        "median_MAE_pct": 0.3751,
+        "median_MFE_pct": 0.3296,
+        "median_holding_minutes": 11.0,
+        "same_bar_stop_and_0.30_touch_pct": 24.47,
+        "exit_reason_counts": {
+          "CONFIRMED_SWING_TRAIL": 2410,
+          "EMA9_21_MOMENTUM_REVERSAL": 947,
+          "STRUCTURE_INVALIDATION": 770,
+          "TIME_CAP_60M": 37
+        }
+      },
+      "by_month": {
+        "2026-08": {
+          "trades": 1,
+          "net_positive_pct": 100.0,
+          "mean_net_pct": 1.0903,
+          "median_net_pct": 1.0903,
+          "profit_factor": null,
+          "diagnostic_gross_0.30_touch_before_exit_pct": 100.0,
+          "median_initial_structure_risk_pct": 0.7236,
+          "p90_initial_structure_risk_pct": 0.7236,
+          "median_MAE_pct": 0.195,
+          "median_MFE_pct": 1.5691,
+          "median_holding_minutes": 43.0,
+          "same_bar_stop_and_0.30_touch_pct": 100.0,
+          "exit_reason_counts": {
+            "CONFIRMED_SWING_TRAIL": 1
+          }
+        },
+        "2026-09": {
+          "trades": 1,
+          "net_positive_pct": 0.0,
+          "mean_net_pct": -0.1219,
+          "median_net_pct": -0.1219,
+          "profit_factor": 0.0,
+          "diagnostic_gross_0.30_touch_before_exit_pct": 0.0,
+          "median_initial_structure_risk_pct": 0.216,
+          "p90_initial_structure_risk_pct": 0.216,
+          "median_MAE_pct": 0.0761,
+          "median_MFE_pct": 0.1325,
+          "median_holding_minutes": 14.0,
+          "same_bar_stop_and_0.30_touch_pct": 0.0,
+          "exit_reason_counts": {
+            "CONFIRMED_SWING_TRAIL": 1
+          }
+        },
+        "2026-10": {
+          "trades": 48,
+          "net_positive_pct": 18.75,
+          "mean_net_pct": -0.4891,
+          "median_net_pct": -0.36,
+          "profit_factor": 0.247,
+          "diagnostic_gross_0.30_touch_before_exit_pct": 72.92,
+          "median_initial_structure_risk_pct": 1.238,
+          "p90_initial_structure_risk_pct": 4.3461,
+          "median_MAE_pct": 0.581,
+          "median_MFE_pct": 0.583,
+          "median_holding_minutes": 13.0,
+          "same_bar_stop_and_0.30_touch_pct": 20.83,
+          "exit_reason_counts": {
+            "CONFIRMED_SWING_TRAIL": 25,
+            "EMA9_21_MOMENTUM_REVERSAL": 10,
+            "STRUCTURE_INVALIDATION": 11,
+            "TIME_CAP_60M": 2
+          }
+        },
+        "2026-11": {
+          "trades": 4114,
+          "net_positive_pct": 23.8,
+          "mean_net_pct": -0.2074,
+          "median_net_pct": -0.3132,
+          "profit_factor": 0.508,
+          "diagnostic_gross_0.30_touch_before_exit_pct": 51.19,
+          "median_initial_structure_risk_pct": 0.8192,
+          "p90_initial_structure_risk_pct": 2.397,
+          "median_MAE_pct": 0.374,
+          "median_MFE_pct": 0.3264,
+          "median_holding_minutes": 11.0,
+          "same_bar_stop_and_0.30_touch_pct": 24.5,
+          "exit_reason_counts": {
+            "STRUCTURE_INVALIDATION": 759,
+            "CONFIRMED_SWING_TRAIL": 2383,
+            "EMA9_21_MOMENTUM_REVERSAL": 937,
+            "TIME_CAP_60M": 35
+          }
+        }
+      },
+      "train_aug_oct": {
+        "trades": 50,
+        "net_positive_pct": 20.0,
+        "mean_net_pct": -0.4502,
+        "median_net_pct": -0.3569,
+        "profit_factor": 0.281,
+        "diagnostic_gross_0.30_touch_before_exit_pct": 72.0,
+        "median_initial_structure_risk_pct": 1.1203,
+        "p90_initial_structure_risk_pct": 4.341,
+        "median_MAE_pct": 0.5408,
+        "median_MFE_pct": 0.583,
+        "median_holding_minutes": 14.0,
+        "same_bar_stop_and_0.30_touch_pct": 22.0,
+        "exit_reason_counts": {
+          "CONFIRMED_SWING_TRAIL": 27,
+          "EMA9_21_MOMENTUM_REVERSAL": 10,
+          "STRUCTURE_INVALIDATION": 11,
+          "TIME_CAP_60M": 2
+        }
+      },
+      "holdout_nov": {
+        "trades": 4114,
+        "net_positive_pct": 23.8,
+        "mean_net_pct": -0.2074,
+        "median_net_pct": -0.3132,
+        "profit_factor": 0.508,
+        "diagnostic_gross_0.30_touch_before_exit_pct": 51.19,
+        "median_initial_structure_risk_pct": 0.8192,
+        "p90_initial_structure_risk_pct": 2.397,
+        "median_MAE_pct": 0.374,
+        "median_MFE_pct": 0.3264,
+        "median_holding_minutes": 11.0,
+        "same_bar_stop_and_0.30_touch_pct": 24.5,
+        "exit_reason_counts": {
+          "STRUCTURE_INVALIDATION": 759,
+          "CONFIRMED_SWING_TRAIL": 2383,
+          "EMA9_21_MOMENTUM_REVERSAL": 937,
+          "TIME_CAP_60M": 35
+        }
+      }
+    },
+    "ONE_MINUTE_CONFIRM__STRUCTURE_10_STATIC": {
+      "entry_method": "ONE_MINUTE_CONFIRM",
+      "parameters": {
+        "lookback": 10,
+        "buffer_atr": 0.25
+      },
+      "overall": {
+        "trades": 1410,
+        "net_positive_pct": 28.87,
+        "mean_net_pct": -0.2269,
+        "median_net_pct": -0.4919,
+        "profit_factor": 0.601,
+        "diagnostic_gross_0.30_touch_before_exit_pct": 61.77,
+        "median_initial_structure_risk_pct": 0.6566,
+        "p90_initial_structure_risk_pct": 1.4942,
+        "median_MAE_pct": 0.5877,
+        "median_MFE_pct": 0.4964,
+        "median_holding_minutes": 38.0,
+        "same_bar_stop_and_0.30_touch_pct": 2.27,
+        "exit_reason_counts": {
+          "TIME_CAP_60M": 573,
+          "STRUCTURE_INVALIDATION": 837
+        }
+      },
+      "by_month": {
+        "2026-08": {
+          "trades": 1,
+          "net_positive_pct": 100.0,
+          "mean_net_pct": 0.9826,
+          "median_net_pct": 0.9826,
+          "profit_factor": null,
+          "diagnostic_gross_0.30_touch_before_exit_pct": 100.0,
+          "median_initial_structure_risk_pct": 0.4342,
+          "p90_initial_structure_risk_pct": 0.4342,
+          "median_MAE_pct": 0.306,
+          "median_MFE_pct": 1.4539,
+          "median_holding_minutes": 60.0,
+          "same_bar_stop_and_0.30_touch_pct": 0.0,
+          "exit_reason_counts": {
+            "TIME_CAP_60M": 1
+          }
+        },
+        "2026-09": {
+          "trades": 0
+        },
+        "2026-10": {
+          "trades": 21,
+          "net_positive_pct": 33.33,
+          "mean_net_pct": -0.3304,
+          "median_net_pct": -0.5211,
+          "profit_factor": 0.569,
+          "diagnostic_gross_0.30_touch_before_exit_pct": 71.43,
+          "median_initial_structure_risk_pct": 0.7889,
+          "p90_initial_structure_risk_pct": 2.5586,
+          "median_MAE_pct": 1.0622,
+          "median_MFE_pct": 0.8121,
+          "median_holding_minutes": 45.0,
+          "same_bar_stop_and_0.30_touch_pct": 0.0,
+          "exit_reason_counts": {
+            "STRUCTURE_INVALIDATION": 12,
+            "TIME_CAP_60M": 9
+          }
+        },
+        "2026-11": {
+          "trades": 1388,
+          "net_positive_pct": 28.75,
+          "mean_net_pct": -0.2262,
+          "median_net_pct": -0.4919,
+          "profit_factor": 0.6,
+          "diagnostic_gross_0.30_touch_before_exit_pct": 61.6,
+          "median_initial_structure_risk_pct": 0.654,
+          "p90_initial_structure_risk_pct": 1.4855,
+          "median_MAE_pct": 0.5859,
+          "median_MFE_pct": 0.4936,
+          "median_holding_minutes": 38.0,
+          "same_bar_stop_and_0.30_touch_pct": 2.31,
+          "exit_reason_counts": {
+            "TIME_CAP_60M": 563,
+            "STRUCTURE_INVALIDATION": 825
+          }
+        }
+      },
+      "train_aug_oct": {
+        "trades": 22,
+        "net_positive_pct": 36.36,
+        "mean_net_pct": -0.2707,
+        "median_net_pct": -0.4849,
+        "profit_factor": 0.63,
+        "diagnostic_gross_0.30_touch_before_exit_pct": 72.73,
+        "median_initial_structure_risk_pct": 0.7722,
+        "p90_initial_structure_risk_pct": 2.5379,
+        "median_MAE_pct": 1.0171,
+        "median_MFE_pct": 0.8748,
+        "median_holding_minutes": 52.0,
+        "same_bar_stop_and_0.30_touch_pct": 0.0,
+        "exit_reason_counts": {
+          "TIME_CAP_60M": 10,
+          "STRUCTURE_INVALIDATION": 12
+        }
+      },
+      "holdout_nov": {
+        "trades": 1388,
+        "net_positive_pct": 28.75,
+        "mean_net_pct": -0.2262,
+        "median_net_pct": -0.4919,
+        "profit_factor": 0.6,
+        "diagnostic_gross_0.30_touch_before_exit_pct": 61.6,
+        "median_initial_structure_risk_pct": 0.654,
+        "p90_initial_structure_risk_pct": 1.4855,
+        "median_MAE_pct": 0.5859,
+        "median_MFE_pct": 0.4936,
+        "median_holding_minutes": 38.0,
+        "same_bar_stop_and_0.30_touch_pct": 2.31,
+        "exit_reason_counts": {
+          "TIME_CAP_60M": 563,
+          "STRUCTURE_INVALIDATION": 825
+        }
+      }
+    },
+    "ONE_MINUTE_CONFIRM__STRUCTURE_20_STATIC": {
+      "entry_method": "ONE_MINUTE_CONFIRM",
+      "parameters": {
+        "lookback": 20,
+        "buffer_atr": 0.25
+      },
+      "overall": {
+        "trades": 1410,
+        "net_positive_pct": 37.23,
+        "mean_net_pct": -0.2082,
+        "median_net_pct": -0.4063,
+        "profit_factor": 0.67,
+        "diagnostic_gross_0.30_touch_before_exit_pct": 71.06,
+        "median_initial_structure_risk_pct": 1.0445,
+        "p90_initial_structure_risk_pct": 2.3273,
+        "median_MAE_pct": 0.7392,
+        "median_MFE_pct": 0.6761,
+        "median_holding_minutes": 60.0,
+        "same_bar_stop_and_0.30_touch_pct": 1.35,
+        "exit_reason_counts": {
+          "TIME_CAP_60M": 845,
+          "STRUCTURE_INVALIDATION": 565
+        }
+      },
+      "by_month": {
+        "2026-08": {
+          "trades": 1,
+          "net_positive_pct": 100.0,
+          "mean_net_pct": 0.9826,
+          "median_net_pct": 0.9826,
+          "profit_factor": null,
+          "diagnostic_gross_0.30_touch_before_exit_pct": 100.0,
+          "median_initial_structure_risk_pct": 0.8044,
+          "p90_initial_structure_risk_pct": 0.8044,
+          "median_MAE_pct": 0.306,
+          "median_MFE_pct": 1.4539,
+          "median_holding_minutes": 60.0,
+          "same_bar_stop_and_0.30_touch_pct": 0.0,
+          "exit_reason_counts": {
+            "TIME_CAP_60M": 1
+          }
+        },
+        "2026-09": {
+          "trades": 0
+        },
+        "2026-10": {
+          "trades": 21,
+          "net_positive_pct": 42.86,
+          "mean_net_pct": -0.1951,
+          "median_net_pct": -0.1948,
+          "profit_factor": 0.785,
+          "diagnostic_gross_0.30_touch_before_exit_pct": 90.48,
+          "median_initial_structure_risk_pct": 1.2467,
+          "p90_initial_structure_risk_pct": 4.5069,
+          "median_MAE_pct": 1.3689,
+          "median_MFE_pct": 1.0124,
+          "median_holding_minutes": 60.0,
+          "same_bar_stop_and_0.30_touch_pct": 0.0,
+          "exit_reason_counts": {
+            "STRUCTURE_INVALIDATION": 8,
+            "TIME_CAP_60M": 13
+          }
+        },
+        "2026-11": {
+          "trades": 1388,
+          "net_positive_pct": 37.1,
+          "mean_net_pct": -0.2093,
+          "median_net_pct": -0.4079,
+          "profit_factor": 0.666,
+          "diagnostic_gross_0.30_touch_before_exit_pct": 70.75,
+          "median_initial_structure_risk_pct": 1.0351,
+          "p90_initial_structure_risk_pct": 2.2794,
+          "median_MAE_pct": 0.7313,
+          "median_MFE_pct": 0.674,
+          "median_holding_minutes": 60.0,
+          "same_bar_stop_and_0.30_touch_pct": 1.37,
+          "exit_reason_counts": {
+            "TIME_CAP_60M": 831,
+            "STRUCTURE_INVALIDATION": 557
+          }
+        }
+      },
+      "train_aug_oct": {
+        "trades": 22,
+        "net_positive_pct": 45.45,
+        "mean_net_pct": -0.1416,
+        "median_net_pct": -0.1775,
+        "profit_factor": 0.836,
+        "diagnostic_gross_0.30_touch_before_exit_pct": 90.91,
+        "median_initial_structure_risk_pct": 1.2211,
+        "p90_initial_structure_risk_pct": 4.4572,
+        "median_MAE_pct": 1.2586,
+        "median_MFE_pct": 1.1388,
+        "median_holding_minutes": 60.0,
+        "same_bar_stop_and_0.30_touch_pct": 0.0,
+        "exit_reason_counts": {
+          "TIME_CAP_60M": 14,
+          "STRUCTURE_INVALIDATION": 8
+        }
+      },
+      "holdout_nov": {
+        "trades": 1388,
+        "net_positive_pct": 37.1,
+        "mean_net_pct": -0.2093,
+        "median_net_pct": -0.4079,
+        "profit_factor": 0.666,
+        "diagnostic_gross_0.30_touch_before_exit_pct": 70.75,
+        "median_initial_structure_risk_pct": 1.0351,
+        "p90_initial_structure_risk_pct": 2.2794,
+        "median_MAE_pct": 0.7313,
+        "median_MFE_pct": 0.674,
+        "median_holding_minutes": 60.0,
+        "same_bar_stop_and_0.30_touch_pct": 1.37,
+        "exit_reason_counts": {
+          "TIME_CAP_60M": 831,
+          "STRUCTURE_INVALIDATION": 557
+        }
+      }
+    },
+    "ONE_MINUTE_CONFIRM__STRUCTURE_30_STATIC": {
+      "entry_method": "ONE_MINUTE_CONFIRM",
+      "parameters": {
+        "lookback": 30,
+        "buffer_atr": 0.25
+      },
+      "overall": {
+        "trades": 1410,
+        "net_positive_pct": 39.57,
+        "mean_net_pct": -0.2074,
+        "median_net_pct": -0.2881,
+        "profit_factor": 0.683,
+        "diagnostic_gross_0.30_touch_before_exit_pct": 73.62,
+        "median_initial_structure_risk_pct": 1.3166,
+        "p90_initial_structure_risk_pct": 2.9593,
+        "median_MAE_pct": 0.8,
+        "median_MFE_pct": 0.7292,
+        "median_holding_minutes": 60.0,
+        "same_bar_stop_and_0.30_touch_pct": 0.85,
+        "exit_reason_counts": {
+          "TIME_CAP_60M": 999,
+          "STRUCTURE_INVALIDATION": 411
+        }
+      },
+      "by_month": {
+        "2026-08": {
+          "trades": 1,
+          "net_positive_pct": 100.0,
+          "mean_net_pct": 0.9826,
+          "median_net_pct": 0.9826,
+          "profit_factor": null,
+          "diagnostic_gross_0.30_touch_before_exit_pct": 100.0,
+          "median_initial_structure_risk_pct": 0.8413,
+          "p90_initial_structure_risk_pct": 0.8413,
+          "median_MAE_pct": 0.306,
+          "median_MFE_pct": 1.4539,
+          "median_holding_minutes": 60.0,
+          "same_bar_stop_and_0.30_touch_pct": 0.0,
+          "exit_reason_counts": {
+            "TIME_CAP_60M": 1
+          }
+        },
+        "2026-09": {
+          "trades": 0
+        },
+        "2026-10": {
+          "trades": 21,
+          "net_positive_pct": 42.86,
+          "mean_net_pct": -0.2783,
+          "median_net_pct": -0.1948,
+          "profit_factor": 0.719,
+          "diagnostic_gross_0.30_touch_before_exit_pct": 95.24,
+          "median_initial_structure_risk_pct": 1.3704,
+          "p90_initial_structure_risk_pct": 6.1475,
+          "median_MAE_pct": 1.5992,
+          "median_MFE_pct": 1.2652,
+          "median_holding_minutes": 60.0,
+          "same_bar_stop_and_0.30_touch_pct": 0.0,
+          "exit_reason_counts": {
+            "STRUCTURE_INVALIDATION": 7,
+            "TIME_CAP_60M": 14
+          }
+        },
+        "2026-11": {
+          "trades": 1388,
+          "net_positive_pct": 39.48,
+          "mean_net_pct": -0.2072,
+          "median_net_pct": -0.2915,
+          "profit_factor": 0.681,
+          "diagnostic_gross_0.30_touch_before_exit_pct": 73.27,
+          "median_initial_structure_risk_pct": 1.3152,
+          "p90_initial_structure_risk_pct": 2.9374,
+          "median_MAE_pct": 0.796,
+          "median_MFE_pct": 0.7233,
+          "median_holding_minutes": 60.0,
+          "same_bar_stop_and_0.30_touch_pct": 0.86,
+          "exit_reason_counts": {
+            "TIME_CAP_60M": 984,
+            "STRUCTURE_INVALIDATION": 404
+          }
+        }
+      },
+      "train_aug_oct": {
+        "trades": 22,
+        "net_positive_pct": 45.45,
+        "mean_net_pct": -0.221,
+        "median_net_pct": -0.1775,
+        "profit_factor": 0.766,
+        "diagnostic_gross_0.30_touch_before_exit_pct": 95.45,
+        "median_initial_structure_risk_pct": 1.3619,
+        "p90_initial_structure_risk_pct": 6.0069,
+        "median_MAE_pct": 1.4841,
+        "median_MFE_pct": 1.298,
+        "median_holding_minutes": 60.0,
+        "same_bar_stop_and_0.30_touch_pct": 0.0,
+        "exit_reason_counts": {
+          "TIME_CAP_60M": 15,
+          "STRUCTURE_INVALIDATION": 7
+        }
+      },
+      "holdout_nov": {
+        "trades": 1388,
+        "net_positive_pct": 39.48,
+        "mean_net_pct": -0.2072,
+        "median_net_pct": -0.2915,
+        "profit_factor": 0.681,
+        "diagnostic_gross_0.30_touch_before_exit_pct": 73.27,
+        "median_initial_structure_risk_pct": 1.3152,
+        "p90_initial_structure_risk_pct": 2.9374,
+        "median_MAE_pct": 0.796,
+        "median_MFE_pct": 0.7233,
+        "median_holding_minutes": 60.0,
+        "same_bar_stop_and_0.30_touch_pct": 0.86,
+        "exit_reason_counts": {
+          "TIME_CAP_60M": 984,
+          "STRUCTURE_INVALIDATION": 404
+        }
+      }
+    },
+    "ONE_MINUTE_CONFIRM__STRUCTURE_20_BUFFER_0.10_ATR": {
+      "entry_method": "ONE_MINUTE_CONFIRM",
+      "parameters": {
+        "lookback": 20,
+        "buffer_atr": 0.1
+      },
+      "overall": {
+        "trades": 1410,
+        "net_positive_pct": 36.88,
+        "mean_net_pct": -0.2009,
+        "median_net_pct": -0.4079,
+        "profit_factor": 0.677,
+        "diagnostic_gross_0.30_touch_before_exit_pct": 70.57,
+        "median_initial_structure_risk_pct": 1.0058,
+        "p90_initial_structure_risk_pct": 2.2529,
+        "median_MAE_pct": 0.7306,
+        "median_MFE_pct": 0.6679,
+        "median_holding_minutes": 60.0,
+        "same_bar_stop_and_0.30_touch_pct": 1.35,
+        "exit_reason_counts": {
+          "TIME_CAP_60M": 833,
+          "STRUCTURE_INVALIDATION": 577
+        }
+      },
+      "by_month": {
+        "2026-08": {
+          "trades": 1,
+          "net_positive_pct": 100.0,
+          "mean_net_pct": 0.9826,
+          "median_net_pct": 0.9826,
+          "profit_factor": null,
+          "diagnostic_gross_0.30_touch_before_exit_pct": 100.0,
+          "median_initial_structure_risk_pct": 0.7876,
+          "p90_initial_structure_risk_pct": 0.7876,
+          "median_MAE_pct": 0.306,
+          "median_MFE_pct": 1.4539,
+          "median_holding_minutes": 60.0,
+          "same_bar_stop_and_0.30_touch_pct": 0.0,
+          "exit_reason_counts": {
+            "TIME_CAP_60M": 1
+          }
+        },
+        "2026-09": {
+          "trades": 0
+        },
+        "2026-10": {
+          "trades": 21,
+          "net_positive_pct": 42.86,
+          "mean_net_pct": -0.4215,
+          "median_net_pct": -0.1948,
+          "profit_factor": 0.628,
+          "diagnostic_gross_0.30_touch_before_exit_pct": 90.48,
+          "median_initial_structure_risk_pct": 1.1657,
+          "p90_initial_structure_risk_pct": 4.4093,
+          "median_MAE_pct": 1.1483,
+          "median_MFE_pct": 1.0124,
+          "median_holding_minutes": 60.0,
+          "same_bar_stop_and_0.30_touch_pct": 0.0,
+          "exit_reason_counts": {
+            "STRUCTURE_INVALIDATION": 9,
+            "TIME_CAP_60M": 12
+          }
+        },
+        "2026-11": {
+          "trades": 1388,
+          "net_positive_pct": 36.74,
+          "mean_net_pct": -0.1984,
+          "median_net_pct": -0.4085,
+          "profit_factor": 0.677,
+          "diagnostic_gross_0.30_touch_before_exit_pct": 70.24,
+          "median_initial_structure_risk_pct": 1.002,
+          "p90_initial_structure_risk_pct": 2.1956,
+          "median_MAE_pct": 0.7253,
+          "median_MFE_pct": 0.6647,
+          "median_holding_minutes": 60.0,
+          "same_bar_stop_and_0.30_touch_pct": 1.37,
+          "exit_reason_counts": {
+            "TIME_CAP_60M": 820,
+            "STRUCTURE_INVALIDATION": 568
+          }
+        }
+      },
+      "train_aug_oct": {
+        "trades": 22,
+        "net_positive_pct": 45.45,
+        "mean_net_pct": -0.3577,
+        "median_net_pct": -0.1775,
+        "profit_factor": 0.669,
+        "diagnostic_gross_0.30_touch_before_exit_pct": 90.91,
+        "median_initial_structure_risk_pct": 1.1642,
+        "p90_initial_structure_risk_pct": 4.3576,
+        "median_MAE_pct": 1.1221,
+        "median_MFE_pct": 1.1388,
+        "median_holding_minutes": 60.0,
+        "same_bar_stop_and_0.30_touch_pct": 0.0,
+        "exit_reason_counts": {
+          "TIME_CAP_60M": 13,
+          "STRUCTURE_INVALIDATION": 9
+        }
+      },
+      "holdout_nov": {
+        "trades": 1388,
+        "net_positive_pct": 36.74,
+        "mean_net_pct": -0.1984,
+        "median_net_pct": -0.4085,
+        "profit_factor": 0.677,
+        "diagnostic_gross_0.30_touch_before_exit_pct": 70.24,
+        "median_initial_structure_risk_pct": 1.002,
+        "p90_initial_structure_risk_pct": 2.1956,
+        "median_MAE_pct": 0.7253,
+        "median_MFE_pct": 0.6647,
+        "median_holding_minutes": 60.0,
+        "same_bar_stop_and_0.30_touch_pct": 1.37,
+        "exit_reason_counts": {
+          "TIME_CAP_60M": 820,
+          "STRUCTURE_INVALIDATION": 568
+        }
+      }
+    },
+    "ONE_MINUTE_CONFIRM__STRUCTURE_20_BUFFER_0.40_ATR": {
+      "entry_method": "ONE_MINUTE_CONFIRM",
+      "parameters": {
+        "lookback": 20,
+        "buffer_atr": 0.4
+      },
+      "overall": {
+        "trades": 1410,
+        "net_positive_pct": 37.66,
+        "mean_net_pct": -0.2085,
+        "median_net_pct": -0.3807,
+        "profit_factor": 0.673,
+        "diagnostic_gross_0.30_touch_before_exit_pct": 71.42,
+        "median_initial_structure_risk_pct": 1.0796,
+        "p90_initial_structure_risk_pct": 2.4012,
+        "median_MAE_pct": 0.7512,
+        "median_MFE_pct": 0.6926,
+        "median_holding_minutes": 60.0,
+        "same_bar_stop_and_0.30_touch_pct": 1.35,
+        "exit_reason_counts": {
+          "TIME_CAP_60M": 866,
+          "STRUCTURE_INVALIDATION": 544
+        }
+      },
+      "by_month": {
+        "2026-08": {
+          "trades": 1,
+          "net_positive_pct": 100.0,
+          "mean_net_pct": 0.9826,
+          "median_net_pct": 0.9826,
+          "profit_factor": null,
+          "diagnostic_gross_0.30_touch_before_exit_pct": 100.0,
+          "median_initial_structure_risk_pct": 0.8212,
+          "p90_initial_structure_risk_pct": 0.8212,
+          "median_MAE_pct": 0.306,
+          "median_MFE_pct": 1.4539,
+          "median_holding_minutes": 60.0,
+          "same_bar_stop_and_0.30_touch_pct": 0.0,
+          "exit_reason_counts": {
+            "TIME_CAP_60M": 1
+          }
+        },
+        "2026-09": {
+          "trades": 0
+        },
+        "2026-10": {
+          "trades": 21,
+          "net_positive_pct": 42.86,
+          "mean_net_pct": -0.1239,
+          "median_net_pct": -0.1948,
+          "profit_factor": 0.852,
+          "diagnostic_gross_0.30_touch_before_exit_pct": 90.48,
+          "median_initial_structure_risk_pct": 1.3277,
+          "p90_initial_structure_risk_pct": 4.6045,
+          "median_MAE_pct": 1.3689,
+          "median_MFE_pct": 1.0124,
+          "median_holding_minutes": 60.0,
+          "same_bar_stop_and_0.30_touch_pct": 0.0,
+          "exit_reason_counts": {
+            "STRUCTURE_INVALIDATION": 7,
+            "TIME_CAP_60M": 14
+          }
+        },
+        "2026-11": {
+          "trades": 1388,
+          "net_positive_pct": 37.54,
+          "mean_net_pct": -0.2106,
+          "median_net_pct": -0.3835,
+          "profit_factor": 0.668,
+          "diagnostic_gross_0.30_touch_before_exit_pct": 71.11,
+          "median_initial_structure_risk_pct": 1.0764,
+          "p90_initial_structure_risk_pct": 2.3498,
+          "median_MAE_pct": 0.7477,
+          "median_MFE_pct": 0.6812,
+          "median_holding_minutes": 60.0,
+          "same_bar_stop_and_0.30_touch_pct": 1.37,
+          "exit_reason_counts": {
+            "TIME_CAP_60M": 851,
+            "STRUCTURE_INVALIDATION": 537
+          }
+        }
+      },
+      "train_aug_oct": {
+        "trades": 22,
+        "net_positive_pct": 45.45,
+        "mean_net_pct": -0.0736,
+        "median_net_pct": -0.1775,
+        "profit_factor": 0.908,
+        "diagnostic_gross_0.30_touch_before_exit_pct": 90.91,
+        "median_initial_structure_risk_pct": 1.2787,
+        "p90_initial_structure_risk_pct": 4.5568,
+        "median_MAE_pct": 1.2586,
+        "median_MFE_pct": 1.1388,
+        "median_holding_minutes": 60.0,
+        "same_bar_stop_and_0.30_touch_pct": 0.0,
+        "exit_reason_counts": {
+          "TIME_CAP_60M": 15,
+          "STRUCTURE_INVALIDATION": 7
+        }
+      },
+      "holdout_nov": {
+        "trades": 1388,
+        "net_positive_pct": 37.54,
+        "mean_net_pct": -0.2106,
+        "median_net_pct": -0.3835,
+        "profit_factor": 0.668,
+        "diagnostic_gross_0.30_touch_before_exit_pct": 71.11,
+        "median_initial_structure_risk_pct": 1.0764,
+        "p90_initial_structure_risk_pct": 2.3498,
+        "median_MAE_pct": 0.7477,
+        "median_MFE_pct": 0.6812,
+        "median_holding_minutes": 60.0,
+        "same_bar_stop_and_0.30_touch_pct": 1.37,
+        "exit_reason_counts": {
+          "TIME_CAP_60M": 851,
+          "STRUCTURE_INVALIDATION": 537
+        }
+      }
+    },
+    "ONE_MINUTE_CONFIRM__CHAND_20_ATR_2.0": {
+      "entry_method": "ONE_MINUTE_CONFIRM",
+      "parameters": {
+        "lookback": 20,
+        "buffer_atr": 0.25,
+        "chandelier": 2.0
+      },
+      "overall": {
+        "trades": 1410,
+        "net_positive_pct": 24.26,
+        "mean_net_pct": -0.167,
+        "median_net_pct": -0.289,
+        "profit_factor": 0.491,
+        "diagnostic_gross_0.30_touch_before_exit_pct": 46.24,
+        "median_initial_structure_risk_pct": 1.0445,
+        "p90_initial_structure_risk_pct": 2.3273,
+        "median_MAE_pct": 0.3024,
+        "median_MFE_pct": 0.2632,
+        "median_holding_minutes": 7.0,
+        "same_bar_stop_and_0.30_touch_pct": 27.94,
+        "exit_reason_counts": {
+          "CHANDELIER_TRAIL": 1396,
+          "STRUCTURE_INVALIDATION": 13,
+          "TIME_CAP_60M": 1
+        }
+      },
+      "by_month": {
+        "2026-08": {
+          "trades": 1,
+          "net_positive_pct": 0.0,
+          "mean_net_pct": -0.3438,
+          "median_net_pct": -0.3438,
+          "profit_factor": 0.0,
+          "diagnostic_gross_0.30_touch_before_exit_pct": 0.0,
+          "median_initial_structure_risk_pct": 0.8044,
+          "p90_initial_structure_risk_pct": 0.8044,
+          "median_MAE_pct": 0.2238,
+          "median_MFE_pct": 0.0,
+          "median_holding_minutes": 3.0,
+          "same_bar_stop_and_0.30_touch_pct": 0.0,
+          "exit_reason_counts": {
+            "CHANDELIER_TRAIL": 1
+          }
+        },
+        "2026-09": {
+          "trades": 0
+        },
+        "2026-10": {
+          "trades": 21,
+          "net_positive_pct": 28.57,
+          "mean_net_pct": -0.5337,
+          "median_net_pct": -0.3677,
+          "profit_factor": 0.116,
+          "diagnostic_gross_0.30_touch_before_exit_pct": 52.38,
+          "median_initial_structure_risk_pct": 1.2467,
+          "p90_initial_structure_risk_pct": 4.5069,
+          "median_MAE_pct": 0.4293,
+          "median_MFE_pct": 0.3872,
+          "median_holding_minutes": 8.0,
+          "same_bar_stop_and_0.30_touch_pct": 38.1,
+          "exit_reason_counts": {
+            "CHANDELIER_TRAIL": 21
+          }
+        },
+        "2026-11": {
+          "trades": 1388,
+          "net_positive_pct": 24.21,
+          "mean_net_pct": -0.1614,
+          "median_net_pct": -0.2878,
+          "profit_factor": 0.502,
+          "diagnostic_gross_0.30_touch_before_exit_pct": 46.18,
+          "median_initial_structure_risk_pct": 1.0351,
+          "p90_initial_structure_risk_pct": 2.2794,
+          "median_MAE_pct": 0.2998,
+          "median_MFE_pct": 0.2632,
+          "median_holding_minutes": 7.0,
+          "same_bar_stop_and_0.30_touch_pct": 27.81,
+          "exit_reason_counts": {
+            "CHANDELIER_TRAIL": 1374,
+            "STRUCTURE_INVALIDATION": 13,
+            "TIME_CAP_60M": 1
+          }
+        }
+      },
+      "train_aug_oct": {
+        "trades": 22,
+        "net_positive_pct": 27.27,
+        "mean_net_pct": -0.5251,
+        "median_net_pct": -0.3644,
+        "profit_factor": 0.113,
+        "diagnostic_gross_0.30_touch_before_exit_pct": 50.0,
+        "median_initial_structure_risk_pct": 1.2211,
+        "p90_initial_structure_risk_pct": 4.4572,
+        "median_MAE_pct": 0.4155,
+        "median_MFE_pct": 0.3155,
+        "median_holding_minutes": 8.0,
+        "same_bar_stop_and_0.30_touch_pct": 36.36,
+        "exit_reason_counts": {
+          "CHANDELIER_TRAIL": 22
+        }
+      },
+      "holdout_nov": {
+        "trades": 1388,
+        "net_positive_pct": 24.21,
+        "mean_net_pct": -0.1614,
+        "median_net_pct": -0.2878,
+        "profit_factor": 0.502,
+        "diagnostic_gross_0.30_touch_before_exit_pct": 46.18,
+        "median_initial_structure_risk_pct": 1.0351,
+        "p90_initial_structure_risk_pct": 2.2794,
+        "median_MAE_pct": 0.2998,
+        "median_MFE_pct": 0.2632,
+        "median_holding_minutes": 7.0,
+        "same_bar_stop_and_0.30_touch_pct": 27.81,
+        "exit_reason_counts": {
+          "CHANDELIER_TRAIL": 1374,
+          "STRUCTURE_INVALIDATION": 13,
+          "TIME_CAP_60M": 1
+        }
+      }
+    },
+    "ONE_MINUTE_CONFIRM__CHAND_20_ATR_2.5": {
+      "entry_method": "ONE_MINUTE_CONFIRM",
+      "parameters": {
+        "lookback": 20,
+        "buffer_atr": 0.25,
+        "chandelier": 2.5
+      },
+      "overall": {
+        "trades": 1410,
+        "net_positive_pct": 24.96,
+        "mean_net_pct": -0.1903,
+        "median_net_pct": -0.3172,
+        "profit_factor": 0.488,
+        "diagnostic_gross_0.30_touch_before_exit_pct": 51.56,
+        "median_initial_structure_risk_pct": 1.0445,
+        "p90_initial_structure_risk_pct": 2.3273,
+        "median_MAE_pct": 0.3497,
+        "median_MFE_pct": 0.3148,
+        "median_holding_minutes": 10.0,
+        "same_bar_stop_and_0.30_touch_pct": 29.72,
+        "exit_reason_counts": {
+          "CHANDELIER_TRAIL": 1382,
+          "STRUCTURE_INVALIDATION": 25,
+          "TIME_CAP_60M": 3
+        }
+      },
+      "by_month": {
+        "2026-08": {
+          "trades": 1,
+          "net_positive_pct": 0.0,
+          "mean_net_pct": -0.3968,
+          "median_net_pct": -0.3968,
+          "profit_factor": 0.0,
+          "diagnostic_gross_0.30_touch_before_exit_pct": 0.0,
+          "median_initial_structure_risk_pct": 0.8044,
+          "p90_initial_structure_risk_pct": 0.8044,
+          "median_MAE_pct": 0.3058,
+          "median_MFE_pct": 0.0,
+          "median_holding_minutes": 4.0,
+          "same_bar_stop_and_0.30_touch_pct": 0.0,
+          "exit_reason_counts": {
+            "CHANDELIER_TRAIL": 1
+          }
+        },
+        "2026-09": {
+          "trades": 0
+        },
+        "2026-10": {
+          "trades": 21,
+          "net_positive_pct": 28.57,
+          "mean_net_pct": -0.4555,
+          "median_net_pct": -0.4174,
+          "profit_factor": 0.207,
+          "diagnostic_gross_0.30_touch_before_exit_pct": 61.9,
+          "median_initial_structure_risk_pct": 1.2467,
+          "p90_initial_structure_risk_pct": 4.5069,
+          "median_MAE_pct": 0.4802,
+          "median_MFE_pct": 0.5469,
+          "median_holding_minutes": 13.0,
+          "same_bar_stop_and_0.30_touch_pct": 42.86,
+          "exit_reason_counts": {
+            "CHANDELIER_TRAIL": 21
+          }
+        },
+        "2026-11": {
+          "trades": 1388,
+          "net_positive_pct": 24.93,
+          "mean_net_pct": -0.1862,
+          "median_net_pct": -0.3166,
+          "profit_factor": 0.495,
+          "diagnostic_gross_0.30_touch_before_exit_pct": 51.44,
+          "median_initial_structure_risk_pct": 1.0351,
+          "p90_initial_structure_risk_pct": 2.2794,
+          "median_MAE_pct": 0.3472,
+          "median_MFE_pct": 0.3124,
+          "median_holding_minutes": 10.0,
+          "same_bar_stop_and_0.30_touch_pct": 29.54,
+          "exit_reason_counts": {
+            "CHANDELIER_TRAIL": 1360,
+            "STRUCTURE_INVALIDATION": 25,
+            "TIME_CAP_60M": 3
+          }
+        }
+      },
+      "train_aug_oct": {
+        "trades": 22,
+        "net_positive_pct": 27.27,
+        "mean_net_pct": -0.4528,
+        "median_net_pct": -0.4071,
+        "profit_factor": 0.2,
+        "diagnostic_gross_0.30_touch_before_exit_pct": 59.09,
+        "median_initial_structure_risk_pct": 1.2211,
+        "p90_initial_structure_risk_pct": 4.4572,
+        "median_MAE_pct": 0.4692,
+        "median_MFE_pct": 0.513,
+        "median_holding_minutes": 12.0,
+        "same_bar_stop_and_0.30_touch_pct": 40.91,
+        "exit_reason_counts": {
+          "CHANDELIER_TRAIL": 22
+        }
+      },
+      "holdout_nov": {
+        "trades": 1388,
+        "net_positive_pct": 24.93,
+        "mean_net_pct": -0.1862,
+        "median_net_pct": -0.3166,
+        "profit_factor": 0.495,
+        "diagnostic_gross_0.30_touch_before_exit_pct": 51.44,
+        "median_initial_structure_risk_pct": 1.0351,
+        "p90_initial_structure_risk_pct": 2.2794,
+        "median_MAE_pct": 0.3472,
+        "median_MFE_pct": 0.3124,
+        "median_holding_minutes": 10.0,
+        "same_bar_stop_and_0.30_touch_pct": 29.54,
+        "exit_reason_counts": {
+          "CHANDELIER_TRAIL": 1360,
+          "STRUCTURE_INVALIDATION": 25,
+          "TIME_CAP_60M": 3
+        }
+      }
+    },
+    "ONE_MINUTE_CONFIRM__CHAND_20_ATR_3.0": {
+      "entry_method": "ONE_MINUTE_CONFIRM",
+      "parameters": {
+        "lookback": 20,
+        "buffer_atr": 0.25,
+        "chandelier": 3.0
+      },
+      "overall": {
+        "trades": 1410,
+        "net_positive_pct": 25.96,
+        "mean_net_pct": -0.211,
+        "median_net_pct": -0.3554,
+        "profit_factor": 0.488,
+        "diagnostic_gross_0.30_touch_before_exit_pct": 56.03,
+        "median_initial_structure_risk_pct": 1.0445,
+        "p90_initial_structure_risk_pct": 2.3273,
+        "median_MAE_pct": 0.3932,
+        "median_MFE_pct": 0.3709,
+        "median_holding_minutes": 13.0,
+        "same_bar_stop_and_0.30_touch_pct": 29.93,
+        "exit_reason_counts": {
+          "CHANDELIER_TRAIL": 1361,
+          "STRUCTURE_INVALIDATION": 44,
+          "TIME_CAP_60M": 5
+        }
+      },
+      "by_month": {
+        "2026-08": {
+          "trades": 1,
+          "net_positive_pct": 100.0,
+          "mean_net_pct": 0.8566,
+          "median_net_pct": 0.8566,
+          "profit_factor": null,
+          "diagnostic_gross_0.30_touch_before_exit_pct": 100.0,
+          "median_initial_structure_risk_pct": 0.8044,
+          "p90_initial_structure_risk_pct": 0.8044,
+          "median_MAE_pct": 0.306,
+          "median_MFE_pct": 1.4539,
+          "median_holding_minutes": 43.0,
+          "same_bar_stop_and_0.30_touch_pct": 100.0,
+          "exit_reason_counts": {
+            "CHANDELIER_TRAIL": 1
+          }
+        },
+        "2026-09": {
+          "trades": 0
+        },
+        "2026-10": {
+          "trades": 21,
+          "net_positive_pct": 28.57,
+          "mean_net_pct": -0.5384,
+          "median_net_pct": -0.478,
+          "profit_factor": 0.216,
+          "diagnostic_gross_0.30_touch_before_exit_pct": 71.43,
+          "median_initial_structure_risk_pct": 1.2467,
+          "p90_initial_structure_risk_pct": 4.5069,
+          "median_MAE_pct": 0.4802,
+          "median_MFE_pct": 0.582,
+          "median_holding_minutes": 16.0,
+          "same_bar_stop_and_0.30_touch_pct": 47.62,
+          "exit_reason_counts": {
+            "CHANDELIER_TRAIL": 21
+          }
+        },
+        "2026-11": {
+          "trades": 1388,
+          "net_positive_pct": 25.86,
+          "mean_net_pct": -0.2068,
+          "median_net_pct": -0.3554,
+          "profit_factor": 0.494,
+          "diagnostic_gross_0.30_touch_before_exit_pct": 55.76,
+          "median_initial_structure_risk_pct": 1.0351,
+          "p90_initial_structure_risk_pct": 2.2794,
+          "median_MAE_pct": 0.3924,
+          "median_MFE_pct": 0.3641,
+          "median_holding_minutes": 13.0,
+          "same_bar_stop_and_0.30_touch_pct": 29.61,
+          "exit_reason_counts": {
+            "CHANDELIER_TRAIL": 1339,
+            "STRUCTURE_INVALIDATION": 44,
+            "TIME_CAP_60M": 5
+          }
+        }
+      },
+      "train_aug_oct": {
+        "trades": 22,
+        "net_positive_pct": 31.82,
+        "mean_net_pct": -0.4749,
+        "median_net_pct": -0.3045,
+        "profit_factor": 0.275,
+        "diagnostic_gross_0.30_touch_before_exit_pct": 72.73,
+        "median_initial_structure_risk_pct": 1.2211,
+        "p90_initial_structure_risk_pct": 4.4572,
+        "median_MAE_pct": 0.4692,
+        "median_MFE_pct": 0.5867,
+        "median_holding_minutes": 16.5,
+        "same_bar_stop_and_0.30_touch_pct": 50.0,
+        "exit_reason_counts": {
+          "CHANDELIER_TRAIL": 22
+        }
+      },
+      "holdout_nov": {
+        "trades": 1388,
+        "net_positive_pct": 25.86,
+        "mean_net_pct": -0.2068,
+        "median_net_pct": -0.3554,
+        "profit_factor": 0.494,
+        "diagnostic_gross_0.30_touch_before_exit_pct": 55.76,
+        "median_initial_structure_risk_pct": 1.0351,
+        "p90_initial_structure_risk_pct": 2.2794,
+        "median_MAE_pct": 0.3924,
+        "median_MFE_pct": 0.3641,
+        "median_holding_minutes": 13.0,
+        "same_bar_stop_and_0.30_touch_pct": 29.61,
+        "exit_reason_counts": {
+          "CHANDELIER_TRAIL": 1339,
+          "STRUCTURE_INVALIDATION": 44,
+          "TIME_CAP_60M": 5
+        }
+      }
+    },
+    "ONE_MINUTE_CONFIRM__PIVOT_TRAIL_20": {
+      "entry_method": "ONE_MINUTE_CONFIRM",
+      "parameters": {
+        "lookback": 20,
+        "buffer_atr": 0.25,
+        "pivot_trail": true
+      },
+      "overall": {
+        "trades": 1410,
+        "net_positive_pct": 27.23,
+        "mean_net_pct": -0.2001,
+        "median_net_pct": -0.324,
+        "profit_factor": 0.545,
+        "diagnostic_gross_0.30_touch_before_exit_pct": 56.95,
+        "median_initial_structure_risk_pct": 1.0445,
+        "p90_initial_structure_risk_pct": 2.3273,
+        "median_MAE_pct": 0.4161,
+        "median_MFE_pct": 0.3976,
+        "median_holding_minutes": 15.0,
+        "same_bar_stop_and_0.30_touch_pct": 28.23,
+        "exit_reason_counts": {
+          "CONFIRMED_SWING_TRAIL": 1271,
+          "STRUCTURE_INVALIDATION": 115,
+          "TIME_CAP_60M": 24
+        }
+      },
+      "by_month": {
+        "2026-08": {
+          "trades": 1,
+          "net_positive_pct": 100.0,
+          "mean_net_pct": 0.972,
+          "median_net_pct": 0.972,
+          "profit_factor": null,
+          "diagnostic_gross_0.30_touch_before_exit_pct": 100.0,
+          "median_initial_structure_risk_pct": 0.8044,
+          "p90_initial_structure_risk_pct": 0.8044,
+          "median_MAE_pct": 0.306,
+          "median_MFE_pct": 1.4539,
+          "median_holding_minutes": 39.0,
+          "same_bar_stop_and_0.30_touch_pct": 100.0,
+          "exit_reason_counts": {
+            "CONFIRMED_SWING_TRAIL": 1
+          }
+        },
+        "2026-09": {
+          "trades": 0
+        },
+        "2026-10": {
+          "trades": 21,
+          "net_positive_pct": 23.81,
+          "mean_net_pct": -0.3395,
+          "median_net_pct": -0.2656,
+          "profit_factor": 0.549,
+          "diagnostic_gross_0.30_touch_before_exit_pct": 76.19,
+          "median_initial_structure_risk_pct": 1.2467,
+          "p90_initial_structure_risk_pct": 4.5069,
+          "median_MAE_pct": 0.6102,
+          "median_MFE_pct": 0.582,
+          "median_holding_minutes": 20.0,
+          "same_bar_stop_and_0.30_touch_pct": 33.33,
+          "exit_reason_counts": {
+            "CONFIRMED_SWING_TRAIL": 19,
+            "STRUCTURE_INVALIDATION": 2
+          }
+        },
+        "2026-11": {
+          "trades": 1388,
+          "net_positive_pct": 27.23,
+          "mean_net_pct": -0.1988,
+          "median_net_pct": -0.3256,
+          "profit_factor": 0.543,
+          "diagnostic_gross_0.30_touch_before_exit_pct": 56.63,
+          "median_initial_structure_risk_pct": 1.0351,
+          "p90_initial_structure_risk_pct": 2.2794,
+          "median_MAE_pct": 0.4148,
+          "median_MFE_pct": 0.3901,
+          "median_holding_minutes": 15.0,
+          "same_bar_stop_and_0.30_touch_pct": 28.1,
+          "exit_reason_counts": {
+            "CONFIRMED_SWING_TRAIL": 1251,
+            "STRUCTURE_INVALIDATION": 113,
+            "TIME_CAP_60M": 24
+          }
+        }
+      },
+      "train_aug_oct": {
+        "trades": 22,
+        "net_positive_pct": 27.27,
+        "mean_net_pct": -0.2799,
+        "median_net_pct": -0.2141,
+        "profit_factor": 0.611,
+        "diagnostic_gross_0.30_touch_before_exit_pct": 77.27,
+        "median_initial_structure_risk_pct": 1.2211,
+        "p90_initial_structure_risk_pct": 4.4572,
+        "median_MAE_pct": 0.5342,
+        "median_MFE_pct": 0.5867,
+        "median_holding_minutes": 20.0,
+        "same_bar_stop_and_0.30_touch_pct": 36.36,
+        "exit_reason_counts": {
+          "CONFIRMED_SWING_TRAIL": 20,
+          "STRUCTURE_INVALIDATION": 2
+        }
+      },
+      "holdout_nov": {
+        "trades": 1388,
+        "net_positive_pct": 27.23,
+        "mean_net_pct": -0.1988,
+        "median_net_pct": -0.3256,
+        "profit_factor": 0.543,
+        "diagnostic_gross_0.30_touch_before_exit_pct": 56.63,
+        "median_initial_structure_risk_pct": 1.0351,
+        "p90_initial_structure_risk_pct": 2.2794,
+        "median_MAE_pct": 0.4148,
+        "median_MFE_pct": 0.3901,
+        "median_holding_minutes": 15.0,
+        "same_bar_stop_and_0.30_touch_pct": 28.1,
+        "exit_reason_counts": {
+          "CONFIRMED_SWING_TRAIL": 1251,
+          "STRUCTURE_INVALIDATION": 113,
+          "TIME_CAP_60M": 24
+        }
+      }
+    },
+    "ONE_MINUTE_CONFIRM__EMA_REVERSAL_20": {
+      "entry_method": "ONE_MINUTE_CONFIRM",
+      "parameters": {
+        "lookback": 20,
+        "buffer_atr": 0.25,
+        "ema_exit": true
+      },
+      "overall": {
+        "trades": 1410,
+        "net_positive_pct": 23.9,
+        "mean_net_pct": -0.2293,
+        "median_net_pct": -0.412,
+        "profit_factor": 0.542,
+        "diagnostic_gross_0.30_touch_before_exit_pct": 58.23,
+        "median_initial_structure_risk_pct": 1.0445,
+        "p90_initial_structure_risk_pct": 2.3273,
+        "median_MAE_pct": 0.463,
+        "median_MFE_pct": 0.4404,
+        "median_holding_minutes": 19.0,
+        "same_bar_stop_and_0.30_touch_pct": 0.64,
+        "exit_reason_counts": {
+          "TIME_CAP_60M": 111,
+          "EMA9_21_MOMENTUM_REVERSAL": 1199,
+          "STRUCTURE_INVALIDATION": 100
+        }
+      },
+      "by_month": {
+        "2026-08": {
+          "trades": 1,
+          "net_positive_pct": 100.0,
+          "mean_net_pct": 0.9826,
+          "median_net_pct": 0.9826,
+          "profit_factor": null,
+          "diagnostic_gross_0.30_touch_before_exit_pct": 100.0,
+          "median_initial_structure_risk_pct": 0.8044,
+          "p90_initial_structure_risk_pct": 0.8044,
+          "median_MAE_pct": 0.306,
+          "median_MFE_pct": 1.4539,
+          "median_holding_minutes": 60.0,
+          "same_bar_stop_and_0.30_touch_pct": 0.0,
+          "exit_reason_counts": {
+            "TIME_CAP_60M": 1
+          }
+        },
+        "2026-09": {
+          "trades": 0
+        },
+        "2026-10": {
+          "trades": 21,
+          "net_positive_pct": 28.57,
+          "mean_net_pct": -0.4237,
+          "median_net_pct": -0.4378,
+          "profit_factor": 0.46,
+          "diagnostic_gross_0.30_touch_before_exit_pct": 66.67,
+          "median_initial_structure_risk_pct": 1.2467,
+          "p90_initial_structure_risk_pct": 4.5069,
+          "median_MAE_pct": 0.6424,
+          "median_MFE_pct": 0.5722,
+          "median_holding_minutes": 23.0,
+          "same_bar_stop_and_0.30_touch_pct": 0.0,
+          "exit_reason_counts": {
+            "EMA9_21_MOMENTUM_REVERSAL": 16,
+            "TIME_CAP_60M": 4,
+            "STRUCTURE_INVALIDATION": 1
+          }
+        },
+        "2026-11": {
+          "trades": 1388,
+          "net_positive_pct": 23.78,
+          "mean_net_pct": -0.2273,
+          "median_net_pct": -0.4117,
+          "profit_factor": 0.543,
+          "diagnostic_gross_0.30_touch_before_exit_pct": 58.07,
+          "median_initial_structure_risk_pct": 1.0351,
+          "p90_initial_structure_risk_pct": 2.2794,
+          "median_MAE_pct": 0.4606,
+          "median_MFE_pct": 0.4346,
+          "median_holding_minutes": 19.0,
+          "same_bar_stop_and_0.30_touch_pct": 0.65,
+          "exit_reason_counts": {
+            "TIME_CAP_60M": 106,
+            "EMA9_21_MOMENTUM_REVERSAL": 1183,
+            "STRUCTURE_INVALIDATION": 99
+          }
+        }
+      },
+      "train_aug_oct": {
+        "trades": 22,
+        "net_positive_pct": 31.82,
+        "mean_net_pct": -0.3598,
+        "median_net_pct": -0.4313,
+        "profit_factor": 0.52,
+        "diagnostic_gross_0.30_touch_before_exit_pct": 68.18,
+        "median_initial_structure_risk_pct": 1.2211,
+        "p90_initial_structure_risk_pct": 4.4572,
+        "median_MAE_pct": 0.5784,
+        "median_MFE_pct": 0.5771,
+        "median_holding_minutes": 23.5,
+        "same_bar_stop_and_0.30_touch_pct": 0.0,
+        "exit_reason_counts": {
+          "TIME_CAP_60M": 5,
+          "EMA9_21_MOMENTUM_REVERSAL": 16,
+          "STRUCTURE_INVALIDATION": 1
+        }
+      },
+      "holdout_nov": {
+        "trades": 1388,
+        "net_positive_pct": 23.78,
+        "mean_net_pct": -0.2273,
+        "median_net_pct": -0.4117,
+        "profit_factor": 0.543,
+        "diagnostic_gross_0.30_touch_before_exit_pct": 58.07,
+        "median_initial_structure_risk_pct": 1.0351,
+        "p90_initial_structure_risk_pct": 2.2794,
+        "median_MAE_pct": 0.4606,
+        "median_MFE_pct": 0.4346,
+        "median_holding_minutes": 19.0,
+        "same_bar_stop_and_0.30_touch_pct": 0.65,
+        "exit_reason_counts": {
+          "TIME_CAP_60M": 106,
+          "EMA9_21_MOMENTUM_REVERSAL": 1183,
+          "STRUCTURE_INVALIDATION": 99
+        }
+      }
+    },
+    "ONE_MINUTE_CONFIRM__PIVOT_PLUS_EMA_20": {
+      "entry_method": "ONE_MINUTE_CONFIRM",
+      "parameters": {
+        "lookback": 20,
+        "buffer_atr": 0.25,
+        "pivot_trail": true,
+        "ema_exit": true
+      },
+      "overall": {
+        "trades": 1410,
+        "net_positive_pct": 24.47,
+        "mean_net_pct": -0.2178,
+        "median_net_pct": -0.3388,
+        "profit_factor": 0.489,
+        "diagnostic_gross_0.30_touch_before_exit_pct": 53.62,
+        "median_initial_structure_risk_pct": 1.0445,
+        "p90_initial_structure_risk_pct": 2.3273,
+        "median_MAE_pct": 0.3901,
+        "median_MFE_pct": 0.3467,
+        "median_holding_minutes": 13.0,
+        "same_bar_stop_and_0.30_touch_pct": 25.04,
+        "exit_reason_counts": {
+          "CONFIRMED_SWING_TRAIL": 987,
+          "EMA9_21_MOMENTUM_REVERSAL": 349,
+          "STRUCTURE_INVALIDATION": 58,
+          "TIME_CAP_60M": 16
+        }
+      },
+      "by_month": {
+        "2026-08": {
+          "trades": 1,
+          "net_positive_pct": 100.0,
+          "mean_net_pct": 0.972,
+          "median_net_pct": 0.972,
+          "profit_factor": null,
+          "diagnostic_gross_0.30_touch_before_exit_pct": 100.0,
+          "median_initial_structure_risk_pct": 0.8044,
+          "p90_initial_structure_risk_pct": 0.8044,
+          "median_MAE_pct": 0.306,
+          "median_MFE_pct": 1.4539,
+          "median_holding_minutes": 39.0,
+          "same_bar_stop_and_0.30_touch_pct": 100.0,
+          "exit_reason_counts": {
+            "CONFIRMED_SWING_TRAIL": 1
+          }
+        },
+        "2026-09": {
+          "trades": 0
+        },
+        "2026-10": {
+          "trades": 21,
+          "net_positive_pct": 19.05,
+          "mean_net_pct": -0.5653,
+          "median_net_pct": -0.3666,
+          "profit_factor": 0.286,
+          "diagnostic_gross_0.30_touch_before_exit_pct": 66.67,
+          "median_initial_structure_risk_pct": 1.2467,
+          "p90_initial_structure_risk_pct": 4.5069,
+          "median_MAE_pct": 0.5144,
+          "median_MFE_pct": 0.5469,
+          "median_holding_minutes": 16.0,
+          "same_bar_stop_and_0.30_touch_pct": 28.57,
+          "exit_reason_counts": {
+            "CONFIRMED_SWING_TRAIL": 15,
+            "EMA9_21_MOMENTUM_REVERSAL": 5,
+            "STRUCTURE_INVALIDATION": 1
+          }
+        },
+        "2026-11": {
+          "trades": 1388,
+          "net_positive_pct": 24.5,
+          "mean_net_pct": -0.2134,
+          "median_net_pct": -0.3388,
+          "profit_factor": 0.493,
+          "diagnostic_gross_0.30_touch_before_exit_pct": 53.39,
+          "median_initial_structure_risk_pct": 1.0351,
+          "p90_initial_structure_risk_pct": 2.2794,
+          "median_MAE_pct": 0.3865,
+          "median_MFE_pct": 0.339,
+          "median_holding_minutes": 13.0,
+          "same_bar_stop_and_0.30_touch_pct": 24.93,
+          "exit_reason_counts": {
+            "CONFIRMED_SWING_TRAIL": 971,
+            "EMA9_21_MOMENTUM_REVERSAL": 344,
+            "STRUCTURE_INVALIDATION": 57,
+            "TIME_CAP_60M": 16
+          }
+        }
+      },
+      "train_aug_oct": {
+        "trades": 22,
+        "net_positive_pct": 22.73,
+        "mean_net_pct": -0.4954,
+        "median_net_pct": -0.3161,
+        "profit_factor": 0.344,
+        "diagnostic_gross_0.30_touch_before_exit_pct": 68.18,
+        "median_initial_structure_risk_pct": 1.2211,
+        "p90_initial_structure_risk_pct": 4.4572,
+        "median_MAE_pct": 0.4863,
+        "median_MFE_pct": 0.5596,
+        "median_holding_minutes": 16.5,
+        "same_bar_stop_and_0.30_touch_pct": 31.82,
+        "exit_reason_counts": {
+          "CONFIRMED_SWING_TRAIL": 16,
+          "EMA9_21_MOMENTUM_REVERSAL": 5,
+          "STRUCTURE_INVALIDATION": 1
+        }
+      },
+      "holdout_nov": {
+        "trades": 1388,
+        "net_positive_pct": 24.5,
+        "mean_net_pct": -0.2134,
+        "median_net_pct": -0.3388,
+        "profit_factor": 0.493,
+        "diagnostic_gross_0.30_touch_before_exit_pct": 53.39,
+        "median_initial_structure_risk_pct": 1.0351,
+        "p90_initial_structure_risk_pct": 2.2794,
+        "median_MAE_pct": 0.3865,
+        "median_MFE_pct": 0.339,
+        "median_holding_minutes": 13.0,
+        "same_bar_stop_and_0.30_touch_pct": 24.93,
+        "exit_reason_counts": {
+          "CONFIRMED_SWING_TRAIL": 971,
+          "EMA9_21_MOMENTUM_REVERSAL": 344,
+          "STRUCTURE_INVALIDATION": 57,
+          "TIME_CAP_60M": 16
+        }
+      }
+    }
+  },
+  "training_only_ranking": [],
+  "selected_on_aug_oct_only": null,
+  "final_november_holdout": {
+    "trades": 0
+  },
+  "decision": "NO_TRADE_NOT_VALIDATED"
+}

@@ -33,9 +33,10 @@
   },
   "counts": {
     "scanner_signals_before_quality_filter": 519185,
-    "quality_filter_top7_candidates": 116050,
+    "quality_filter_top7_candidates": 1154324,
     "quality_filter_rejections": {},
     "accepted_entries": 8112,
+    "raw_signal_candidates_before_5m_confirmation": 116050,
     "entry_rejections": 107938,
     "rejection_reasons": {
       "ENTRY_TOO_EXTENDED_5M": 69507,
