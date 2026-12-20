@@ -48,3 +48,5 @@ jobs:
           print("S3_SYMBOL_PREFIX_COUNT",len(prefixes))
           print("S3_SYMBOL_PREFIX_SAMPLE",prefixes[:35])
           PY
+
+# probe v3
