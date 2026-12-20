@@ -385,10 +385,15 @@ new_last = "        val atr = atr(k15)\n        val last = c15.last()\n        v
 if old_last not in main:
     raise SystemExit("Could not find buildSignal price anchor.")
 main = main.replace(old_last, new_last, 1)
+atr_entry_anchor = "        val atrPct = atr / last * 100.0"
+if atr_entry_anchor not in main:
+    raise SystemExit("Could not locate ATR percent calculation.")
+main = main.replace(atr_entry_anchor,
+    atr_entry_anchor + "\\n        val atrPctAtEntry = atr / entry * 100.0", 1)
 old_gate = """        // Keep liquid, tradable volatility; avoid requiring a volume spike on every setup.
         if (volumeRatio < 0.65 || atrPct !in 0.10..4.5) return null"""
-new_gate = """        // Hard short-term gates: ATR >=0.8% and relative volume >=1.5x.
-        if (volumeRatio + 1e-9 < 1.50 || atrPct + 1e-9 < 0.80 || atrPct > 4.5) return null"""
+new_gate = """        // Hard short-term gates: ATR >=0.8% at the live entry quote and relative volume >=1.5x.
+        if (volumeRatio + 1e-9 < 1.50 || atrPctAtEntry + 1e-9 < 0.80 || atrPct > 4.5) return null"""
 if old_gate not in main:
     raise SystemExit("Could not locate old ATR/volume gate.")
 main = main.replace(old_gate, new_gate, 1)
@@ -405,12 +410,12 @@ for old, new in [
     main = main.replace(old, new, 1)
 main = main.replace(
     "        val stopPct = abs(last - review) / last * 100.0",
-    "        if (!ExitRiskPolicy.isValid(side, entry, review, target)) return null\n        val stopPct = abs(entry - review) / entry * 100.0\n        if (!TradeEligibilityPolicy.isEligible(side, entry, review, target, atrPct, volumeRatio)) return null",
+    "        if (!ExitRiskPolicy.isValid(side, entry, review, target)) return null\n        val stopPct = abs(entry - review) / entry * 100.0\n        if (!TradeEligibilityPolicy.isEligible(side, entry, review, target, atrPctAtEntry, volumeRatio)) return null",
     1
 )
 main = main.replace(
     "return Signal(symbol, side, combinedScore, last, target, review, stopPct,",
-    "return Signal(symbol, side, combinedScore, entry, target, review, stopPct, atrPct, volumeRatio,",
+    "return Signal(symbol, side, combinedScore, entry, target, review, stopPct, atrPctAtEntry, volumeRatio,",
     1
 )
 
@@ -460,7 +465,8 @@ new_enter = """    fun enter(signals: List<Signal>, leverage: Int) {
             val exposure = SLOT_CAP
             val collateral = exposure
             val entry = if (s.side == "LONG") s.entry * (1.0 + slip) else s.entry * (1.0 - slip)
-            if (!TradeEligibilityPolicy.isEligible(s.side, entry, s.stop, s.target, s.atrPct, s.volumeRatio)) continue
+            val atrPctAtFill = s.atrPct * s.entry / entry
+            if (!TradeEligibilityPolicy.isEligible(s.side, entry, s.stop, s.target, atrPctAtFill, s.volumeRatio)) continue
             val qty = exposure / (entry * FX_USDT_INR_ESTIMATE)
             val risk = ExitRiskPolicy.estimatedStopRisk(
                 s.side, entry, s.stop, qty, fee, slip, FX_USDT_INR_ESTIMATE
