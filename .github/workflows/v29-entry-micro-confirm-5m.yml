@@ -1,0 +1,47 @@
+name: SPLED V2.9 Entry Micro Confirmation 5m
+on:
+  workflow_dispatch:
+  push:
+    branches: [experiment-v29-entry-micro-confirm-5m]
+    paths:
+      - '.github/scripts/v29_atr1_entry_confirmation.py'
+      - '.github/workflows/v29-entry-micro-confirm-5m.yml'
+permissions:
+  contents: write
+jobs:
+  replay:
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Install numerical dependency
+        run: python -m pip install --disable-pip-version-check numpy
+      - name: Run isolated 5m micro-confirmation replay
+        run: |
+          set -euo pipefail
+          python -m py_compile .github/scripts/v29_atr1_entry_confirmation.py
+          python -u .github/scripts/v29_atr1_entry_confirmation.py 2>&1 | tee v29-entry-micro-confirm-5m.log
+      - name: Upload experiment outputs
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: SPLED-V29-ENTRY-MICRO-CONFIRM-5M
+          path: |
+            results/v29-entry-intelligence-v2-summary.md
+            results/v29-entry-intelligence-v2-summary.json
+            results/v29-entry-intelligence-v2-trades.csv
+            v29-entry-micro-confirm-5m.log
+          if-no-files-found: warn
+          retention-days: 30
+      - name: Publish report to isolated experiment branch
+        if: success()
+        run: |
+          set -euo pipefail
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add results/
+          git commit -m "Publish V2.9 5m micro-confirmation replay" || echo "No report changes"
+          git push origin HEAD:experiment-v29-entry-micro-confirm-5m
