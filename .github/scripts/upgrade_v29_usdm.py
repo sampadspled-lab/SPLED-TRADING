@@ -601,7 +601,7 @@ test_insert = """
         assertFalse(TradeEligibilityPolicy.isEligible("LONG",100.0,98.8,100.5,0.8,1.49))
     }
 """
-pos = test_text.rfind("\\n}")
+pos = test_text.rfind("\n}")
 if pos < 0:
     raise SystemExit("Could not find test class end.")
 test_text = test_text[:pos] + "\\n" + test_insert + test_text[pos:]
