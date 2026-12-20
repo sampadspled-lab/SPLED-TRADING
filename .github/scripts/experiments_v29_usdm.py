@@ -619,6 +619,10 @@ def main():
         return risk,reward,rr,stop_atr
 
     def passes_quality(cfg, side, entry, stop, target, atr, votes):
+        # Baseline reproduces PaperEngine: it has no reward/risk or stop-width gate.
+        if (cfg["min_rr"]<=0 and cfg["min_reward_pct"]<=0
+            and cfg["max_stop_atr"]>=1e8 and cfg["min_votes"]<=4):
+            return True
         risk,reward,rr,stop_atr=calc_trade_metrics(side,entry,stop,target,atr)
         if risk<=0 or reward<=0:
             return False
