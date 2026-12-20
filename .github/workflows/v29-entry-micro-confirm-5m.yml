@@ -33,6 +33,7 @@ jobs:
             results/v29-entry-intelligence-v2-summary.md
             results/v29-entry-intelligence-v2-summary.json
             results/v29-entry-intelligence-v2-trades.csv
+            results/v29-entry-micro-confirm-5m-trades.csv
             v29-entry-micro-confirm-5m.log
           if-no-files-found: warn
           retention-days: 30
