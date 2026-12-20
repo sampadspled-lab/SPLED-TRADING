@@ -86,6 +86,7 @@ def fetch_symbol_klines(symbol: str, start_ms: int, end_ms: int):
     rows = []
     cursor = start_ms
     while cursor <= end_ms:
+        time.sleep(0.32)
         batch = http_json("/fapi/v1/klines", {
             "symbol": symbol, "interval":"15m",
             "startTime":cursor, "endTime":end_ms, "limit":1500})
@@ -99,8 +100,6 @@ def fetch_symbol_klines(symbol: str, start_ms: int, end_ms: int):
         cursor = next_cursor
         if len(batch) < 1500:
             break
-        # Limit 1500 has request weight 10; remain comfortably below IP weight limits.
-        time.sleep(0.34)
     return rows
 
 def ema_py(values, period):
@@ -344,6 +343,26 @@ def _signal_for_symbol(sym, t, change_pct, btc_trend,
         score = max(0.0,score-7.0)
     return side, score, last, stop, target
 
+@njit
+def _scan_candidates(candidates, t, changes, btc_trend,
+                     opens, highs, lows, closes, volumes):
+    m=len(candidates)
+    sides=np.zeros(m,dtype=np.int8)
+    scores=np.zeros(m,dtype=np.float64)
+    entries=np.zeros(m,dtype=np.float64)
+    stops=np.zeros(m,dtype=np.float64)
+    targets=np.zeros(m,dtype=np.float64)
+    for j in range(m):
+        si=int(candidates[j])
+        side,score,entry,stop,target=_signal_for_symbol(
+            si,t,changes[si],btc_trend,opens,highs,lows,closes,volumes)
+        sides[j]=side
+        scores[j]=score
+        entries[j]=entry
+        stops[j]=stop
+        targets[j]=target
+    return sides,scores,entries,stops,targets
+
 def build_1h_closes(close_matrix, sym, t, block, count):
     current_bucket = t // block
     out = []
@@ -471,7 +490,7 @@ def main():
         valid=np.isfinite(current)&np.isfinite(old)&(old>0)
         change_pct=np.zeros(n,dtype=np.float64)
         change_pct[valid]=(current[valid]/old[valid]-1.0)*100.0
-        qsum=q_cum[:,t]-(q_cum[:,prev-1] if prev>0 else 0.0)
+        qsum=q_cum[:,t]-(q_cum[:,prev] if prev>0 else 0.0)
         valid &= qsum>=1_000_000.0
         valid_idx=np.flatnonzero(valid)
         if len(valid_idx)==0:
@@ -494,15 +513,8 @@ def main():
 
         # Compile the same deterministic scanner calculation over the ranked 250.
         candidates=np.asarray(deep_idx,dtype=np.int64)
-        ss=np.zeros(len(candidates),dtype=np.int8)
-        scores=np.zeros(len(candidates),dtype=np.float64)
-        entries=np.zeros(len(candidates),dtype=np.float64)
-        stops=np.zeros(len(candidates),dtype=np.float64)
-        targets=np.zeros(len(candidates),dtype=np.float64)
-        for j,si in enumerate(candidates):
-            side,score,entry,stop,target=_signal_for_symbol(int(si),t,float(change_pct[si]),btc_trend,
-                opens,highs,lows,closes,volumes)
-            ss[j]=side; scores[j]=score; entries[j]=entry; stops[j]=stop; targets[j]=target
+        ss,scores,entries,stops,targets=_scan_candidates(
+            candidates,t,change_pct,btc_trend,opens,highs,lows,closes,volumes)
         sig_idx=np.flatnonzero(ss!=0)
         if len(sig_idx):
             top_order=sig_idx[np.argsort(scores[sig_idx])[::-1][:TOP_SIGNALS]]
