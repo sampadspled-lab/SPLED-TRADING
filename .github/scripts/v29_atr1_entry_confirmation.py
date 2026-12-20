@@ -1001,7 +1001,7 @@ def main():
         "same_bar":"Same 15m candle target/SL counted SL-first; same-bar +0.30% excluded unless prior candle touched it",
         "costs":"0.075% total round-trip fee (0.0375%/side) and 0.05% adverse slippage each side"},
       "counts":{"scanner_signals_before_quality_filter":scanner_signals,"quality_filter_top7_candidates":filter_qualified,
-        "accepted_entries":trades.length,"entry_rejections":Object.values(entry_rejects).reduce((a,b)=>a+b,0),"rejection_reasons":entry_rejects},
+        "accepted_entries":len(trades),"entry_rejections":sum(entry_rejects.values()),"rejection_reasons":entry_rejects},
       "overall":overall,"train_aug_oct":summarize_trades(train),"holdout_nov":summarize_trades(holdout),
       "by_side":sides,"by_month":monthly,
       "data":{"checksum_verified_monthly_archives":checksum_count,"november_symbol_failures":failures.length,"missing_prior_months":missing},
