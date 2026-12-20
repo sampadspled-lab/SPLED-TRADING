@@ -35,6 +35,8 @@ jobs:
           gradle-version: '8.9'
       - name: Convert V2.9 source from Spot to USD-M Futures
         run: python3 .github/scripts/upgrade_v29_usdm.py
+      - name: Inspect V2.9 signal engine for historical replay
+        run: python3 .github/scripts/inspect_v29_engine.py
       - name: Run Android unit tests
         working-directory: .work/source
         run: gradle --no-daemon --stacktrace :app:testDebugUnitTest
