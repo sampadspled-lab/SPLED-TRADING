@@ -728,6 +728,134 @@ def main():
             return False
         return True
 
+
+    def baseline_stop_anchor_info(si, t, side, signal_entry, stop, atr, variant_name):
+        if variant_name != "baseline_original":
+            return {"stop_source":"not_baseline","stop_anchor_price":np.nan,
+                    "stop_anchor_age_bars":-1,"qualifying_pivot_count":0}
+        start=t-119
+        if start < 0:
+            return {"stop_source":"insufficient_history","stop_anchor_price":np.nan,
+                    "stop_anchor_age_bars":-1,"qualifying_pivot_count":0}
+        candidates=[]
+        if side==1:
+            for j in range(78,119):
+                ix=start+j
+                if (np.isfinite(lows[si,ix-1]) and np.isfinite(lows[si,ix]) and
+                    np.isfinite(lows[si,ix+1]) and lows[si,ix]<=lows[si,ix-1] and
+                    lows[si,ix]<lows[si,ix+1] and lows[si,ix]<signal_entry):
+                    candidates.append((ix,float(lows[si,ix])))
+            if candidates:
+                ix,anchor=candidates[-1]
+                expected=anchor-float(atr)*0.12
+                source="latest_confirmed_pivot_low"
+            else:
+                ix0=t-12
+                window=lows[si,ix0:t+1]
+                if len(window)==13 and np.all(np.isfinite(window)):
+                    off=int(np.argmin(window)); ix=ix0+off; anchor=float(window[off])
+                    expected=anchor-float(atr)*0.12
+                    source="13_bar_low_fallback"
+                else:
+                    return {"stop_source":"unmatched","stop_anchor_price":np.nan,
+                            "stop_anchor_age_bars":-1,"qualifying_pivot_count":0}
+        else:
+            for j in range(78,119):
+                ix=start+j
+                if (np.isfinite(highs[si,ix-1]) and np.isfinite(highs[si,ix]) and
+                    np.isfinite(highs[si,ix+1]) and highs[si,ix]>=highs[si,ix-1] and
+                    highs[si,ix]>highs[si,ix+1] and highs[si,ix]>signal_entry):
+                    candidates.append((ix,float(highs[si,ix])))
+            if candidates:
+                ix,anchor=candidates[-1]
+                expected=anchor+float(atr)*0.12
+                source="latest_confirmed_pivot_high"
+            else:
+                ix0=t-12
+                window=highs[si,ix0:t+1]
+                if len(window)==13 and np.all(np.isfinite(window)):
+                    off=int(np.argmax(window)); ix=ix0+off; anchor=float(window[off])
+                    expected=anchor+float(atr)*0.12
+                    source="13_bar_high_fallback"
+                else:
+                    return {"stop_source":"unmatched","stop_anchor_price":np.nan,
+                            "stop_anchor_age_bars":-1,"qualifying_pivot_count":0}
+        tol=max(1e-10,abs(float(atr))*1e-5)
+        if not np.isfinite(expected) or abs(float(stop)-expected)>tol:
+            source="unmatched"
+        return {"stop_source":source,"stop_anchor_price":float(anchor),
+                "stop_anchor_age_bars":int(t-ix),
+                "qualifying_pivot_count":len(candidates)}
+
+    def stop_recovery_diagnostics(items):
+        stopped=[p for p in items if p["exit"]=="SL"]
+        horizons={"1h":4,"4h":16,"24h":96}
+        rows=[]
+        for p in stopped:
+            si=int(p["si"]); t=int(p["exit_index"]); side=int(p["side"])
+            entry=float(p["entry"]); stop=float(p["stop"]); target=float(p["target"])
+            exit_close=float(closes[si,t]) if np.isfinite(closes[si,t]) else np.nan
+            same_stop=(exit_close>stop) if side==1 else (exit_close<stop)
+            same_entry=(exit_close>entry) if side==1 else (exit_close<entry)
+            row={
+                "trade_id":p["trade_id"],"symbol":p["symbol"],"side":p["side_text"],
+                "stopped_utc":datetime.fromtimestamp((fetch_start+t*INTERVAL_MS)/1000,tz=timezone.utc).isoformat(),
+                "entry":entry,"stop":stop,"target":target,"stop_pct":p["risk_pct"],
+                "stop_atr":p["stop_atr"],"stop_source":p.get("stop_source","unknown"),
+                "stop_anchor_price":p.get("stop_anchor_price",np.nan),
+                "stop_anchor_age_bars":p.get("stop_anchor_age_bars",-1),
+                "qualifying_pivot_count":p.get("qualifying_pivot_count",0),
+                "exit_candle_close":exit_close,
+                "exit_candle_reclaimed_stop":bool(same_stop),
+                "exit_candle_reclaimed_entry":bool(same_entry),
+            }
+            for name,bars in horizons.items():
+                lo=t+1; hi=min(n_times,lo+bars)
+                c=closes[si,lo:hi]; h=highs[si,lo:hi]; l=lows[si,lo:hi]
+                valid=(hi-lo)==bars and len(c)==bars and np.all(np.isfinite(c)) and np.all(np.isfinite(h)) and np.all(np.isfinite(l))
+                row[f"eligible_{name}"]=bool(valid)
+                if not valid:
+                    for metric in ("reclaim_stop","reclaim_entry","two_close_entry_reclaim","target_retouch","post_stop_mfe"):
+                        row[f"{metric}_{name}"]=np.nan
+                    continue
+                if side==1:
+                    rstop=(c>stop); rentry=(c>entry)
+                    retouch=bool(np.any(h>=target))
+                    post_mfe=(np.max(h)/entry-1.0)*100.0
+                else:
+                    rstop=(c<stop); rentry=(c<entry)
+                    retouch=bool(np.any(l<=target))
+                    post_mfe=(entry/np.min(l)-1.0)*100.0 if np.min(l)>0 else np.nan
+                two_close=bool(np.any(rentry[:-1]&rentry[1:]))
+                row[f"reclaim_stop_{name}"]=bool(np.any(rstop))
+                row[f"reclaim_entry_{name}"]=bool(np.any(rentry))
+                row[f"two_close_entry_reclaim_{name}"]=two_close
+                row[f"target_retouch_{name}"]=retouch
+                row[f"post_stop_mfe_{name}"]=post_mfe
+            rows.append(row)
+        result={"sl_trades":len(rows)}
+        def measure(field, eligible=None):
+            valid=rows if eligible is None else [x for x in rows if x[eligible]]
+            count=sum(bool(x[field]) for x in valid)
+            return {"count":count,"denominator":len(valid),
+                    "pct":round(count/len(valid)*100.0,2) if valid else None}
+        if rows:
+            result["exit_candle_reclaimed_stop"]=measure("exit_candle_reclaimed_stop")
+            result["exit_candle_reclaimed_entry"]=measure("exit_candle_reclaimed_entry")
+            for name in horizons:
+                for metric in ("reclaim_stop","reclaim_entry","two_close_entry_reclaim","target_retouch"):
+                    result[f"{metric}_{name}"]=measure(f"{metric}_{name}",f"eligible_{name}")
+            source_counts={}
+            for x in rows:
+                key=x["stop_source"]
+                source_counts[key]=source_counts.get(key,0)+1
+            result["stop_anchor_sources"]=source_counts
+            ages=[x["stop_anchor_age_bars"] for x in rows if x["stop_anchor_age_bars"]>=0]
+            result["stop_anchor_age_bars_median"]=float(np.median(ages)) if ages else None
+            result["stop_anchor_age_bars_p90"]=float(np.percentile(ages,90)) if ages else None
+            result["stop_anchor_age_bars_mean"]=float(np.mean(ages)) if ages else None
+        return result,rows
+
     def make_position(state, variant_name, symbol, si, side, score, signal_entry,
                       entry_raw, stop, target, atr, votes, opened_index):
         cfg=variants[variant_name]
@@ -745,8 +873,10 @@ def main():
         lock_trigger=cfg.get("lock_trigger_pct",0.30)
         lock_stop_pct=cfg.get("lock_stop_pct",0.22)
         threshold=entry*(1.0+lock_trigger/100.0 if side==1 else 1.0/(1.0+lock_trigger/100.0))
+        anchor_info=baseline_stop_anchor_info(si,opened_index,side,signal_entry,stop,atr,variant_name)
         state["positions"].append({
             "trade_id":trade_id,"variant":variant_name,"symbol":symbol,"si":si,
+            **anchor_info,
             "side":side,"side_text":"LONG" if side==1 else "SHORT",
             "score":float(score),"votes":int(votes),"atr":float(atr),
             "signal_entry":float(signal_entry),"entry":float(entry),
@@ -1045,7 +1175,8 @@ def main():
         }
         # Detailed CSV per strategy makes false entries and exit mechanics auditable.
         fields=["trade_id","variant","symbol","side_text","score","votes","atr","signal_entry","entry",
-            "stop","target","risk_pct","reward_pct","rr","stop_atr","opened_utc","exit","exit_price",
+            "stop","target","risk_pct","reward_pct","rr","stop_atr","stop_source","stop_anchor_price",
+            "stop_anchor_age_bars","qualifying_pivot_count","opened_utc","exit","exit_price",
             "exit_fill","exit_utc","net_pct","hit_0_3_before_sl","mfe_pct","mae_pct","mfe_utc","mae_utc"]
         path=outdir/f"trades_{name}.csv"
         with path.open("w",newline="") as f:
@@ -1058,6 +1189,8 @@ def main():
                     "score":round(p["score"],4),"votes":p["votes"],"atr":p["atr"],
                     "signal_entry":p["signal_entry"],"entry":p["entry"],"stop":p["stop"],"target":p["target"],
                     "risk_pct":p["risk_pct"],"reward_pct":p["reward_pct"],"rr":p["rr"],"stop_atr":p["stop_atr"],
+                    "stop_source":p.get("stop_source","unknown"),"stop_anchor_price":p.get("stop_anchor_price",""),
+                    "stop_anchor_age_bars":p.get("stop_anchor_age_bars",-1),"qualifying_pivot_count":p.get("qualifying_pivot_count",0),
                     "opened_utc":iso(p["opened_index"]),"exit":p["exit"],
                     "exit_price":p["exit_price"] if np.isfinite(p["exit_price"]) else "",
                     "exit_fill":p.get("exit_fill",""),"exit_utc":iso(p["exit_index"]),
@@ -1065,6 +1198,11 @@ def main():
                     "mfe_pct":p["mfe_pct"],"mae_pct":p["mae_pct"],
                     "mfe_utc":iso(p["mfe_index"]),"mae_utc":iso(p["mae_index"])
                 })
+    baseline_items=states["baseline_original"]["trades"]+states["baseline_original"]["positions"]
+    stop_diag,stop_rows=stop_recovery_diagnostics(baseline_items)
+    if stop_rows:
+        pd.DataFrame(stop_rows).to_csv(outdir/"sl_recovery_baseline_original.csv",index=False)
+
     summary={
         "engine":"Exact V2.9 Kotlin technical scanner formulas; controlled USD-M entry/SL/TP experiments",
         "test_start_utc":datetime.fromtimestamp(eval_start_open/1000,tz=timezone.utc).isoformat(),
@@ -1076,13 +1214,15 @@ def main():
         "paper_max_positions":MAX_POSITIONS,"analysis_per_snapshot":TOP_ANALYSIS,"top_signals_per_snapshot":TOP_SIGNALS,
         "holdout_split":"First 60% of 90-day window used as development period; final 40% kept as chronological holdout.",
         "variants":all_summaries,
+        "stop_behavior_diagnostics":stop_diag,
         "notes":[
             "Signals are generated only at completed 15m bar snapshots; 1h/4h context is built only from fully completed higher-timeframe bars. Entry is filled at close for baseline and next-bar logic for delayed variants.",
             "Limit pullback order is valid for up to four following 15m bars. If it fills during a bar, exit evaluation starts from the next bar to avoid intrabar look-ahead.",
             "Stop-first precedence applies whenever SL/target overlap in the same OHLC candle.",
             "A +0.3% touch arms a +0.22% gross cost-cover stop only from the following candle in the lock variant.",
             "Net return includes 0.075% fee per side and 0.05% adverse slippage on both entry and exit. Notional-weighted portfolio compounding is not modelled.",
-            "Universe includes all symbols with USD-M monthly archive prefixes; eligible pairs are reconstructed at each historical snapshot using trailing 24h data. Symbols listed after the replay window have no earlier candles and are excluded by historical data checks. 15m OHLC cannot determine exact intrabar sequence."
+            "Universe includes all symbols with USD-M monthly archive prefixes; eligible pairs are reconstructed at each historical snapshot using trailing 24h data. Symbols listed after the replay window have no earlier candles and are excluded by historical data checks. 15m OHLC cannot determine exact intrabar sequence.",
+            "A stop-exit candle that closes back across the stop is a wick-rejection proxy; 1h/4h/24h stop, entry and target reclaims after the stop are candidate false-break/reversal diagnostics, not proof of an intentional stop hunt."
         ]
     }
     (outdir/"experiment_summary.json").write_text(json.dumps(summary,indent=2))
