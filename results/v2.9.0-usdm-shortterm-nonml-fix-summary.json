@@ -1,0 +1,74 @@
+{
+  "strategy": "Existing V2.9.0 technical scanner plus isolated short-term confirmation/exit layer",
+  "model_usage": "NONE \u2014 deterministic technical indicators and price/volume rules only",
+  "market": "Binance USD-M USDT perpetual futures",
+  "timeframe": "15m signal; 60m maximum holding period",
+  "universe": "Top 500 by trailing 24h quote volume as of 2025-12-31 UTC; fixed before 2026 replay",
+  "universe_data": {
+    "symbols_available_at_2025_12_31": 924,
+    "selected_by_december_31_quote_volume": 485,
+    "loaded_symbols": 485,
+    "verified_archive_month_checksums": 5803,
+    "symbols_with_missing_months": 0,
+    "missing_month_examples": {}
+  },
+  "execution": {
+    "entry": "Next 15m open proxy; drift <=0.20%; adverse 0.05% entry slippage",
+    "exit": "Target/structural stop or fourth 15m close; same-bar target+stop is stop-first",
+    "primary_fee": "0.075% per side",
+    "fee_sensitivity": "0.10% per side",
+    "adverse_slippage": "0.05% per side",
+    "funding": "Excluded"
+  },
+  "sample_counts": {
+    "evaluable_signals": 153172,
+    "discovery_signals": 37868,
+    "validation_signals": 39715
+  },
+  "baseline": {
+    "discovery": {
+      "trades": 23021,
+      "target_first_pct": 38.43,
+      "stop_first_pct": 21.08,
+      "same_bar_ambiguous_pct": 1.41,
+      "time_exit_pct": 40.49,
+      "touch_0.30_before_exit_pct": 50.82,
+      "net_positive_pct": 48.32,
+      "mean_net_per_trade_pct": -0.2765,
+      "median_net_per_trade_pct": -0.1336,
+      "profit_factor": 0.658,
+      "average_stop_distance_pct": 3.3362,
+      "average_MFE_60m_pct": 1.3971,
+      "average_MAE_60m_pct": 1.5151
+    },
+    "validation": {
+      "trades": 23511,
+      "target_first_pct": 39.98,
+      "stop_first_pct": 20.91,
+      "same_bar_ambiguous_pct": 1.6,
+      "time_exit_pct": 39.11,
+      "touch_0.30_before_exit_pct": 51.47,
+      "net_positive_pct": 49.6,
+      "mean_net_per_trade_pct": -0.2495,
+      "median_net_per_trade_pct": -0.0275,
+      "profit_factor": 0.695,
+      "average_stop_distance_pct": 3.3835,
+      "average_MFE_60m_pct": 1.496,
+      "average_MAE_60m_pct": 1.5949
+    }
+  },
+  "candidate_search": [],
+  "selected_configuration": null,
+  "validation_result": null,
+  "four_holdout_windows": {},
+  "fee_sensitivity_0_10_percent_per_side": {},
+  "limitations": [
+    "Point-in-time universe is anchored to December 2025; symbols listed after 2025-12-31 are excluded.",
+    "15m OHLC cannot prove intrabar ordering; same-bar target/stop is scored stop-first.",
+    "Next 15m open is a candle proxy, not a verified order-book fill; spread/market impact are excluded.",
+    "Per-symbol cooldown only; no five-slot capital-weighted portfolio, funding, liquidation or cross-coin correlation simulation.",
+    "Research-only branch; production APK and live trading source are not modified."
+  ],
+  "decision": "NO CANDIDATE REACHED THE 30-TRADE DISCOVERY MINIMUM",
+  "promotion_gate": "Positive mean net trade and PF > 1.0 in validation and every holdout; minimum 30 validation trades and 20 trades per holdout."
+}

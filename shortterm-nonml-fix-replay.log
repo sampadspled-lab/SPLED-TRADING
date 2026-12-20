@@ -1,0 +1,108 @@
+Binance USD-M perpetual archive symbols: 924
+Point-in-time eligible symbols selected: 485
+Archive integrity: {"loaded_symbols": 485, "missing_month_examples": {}, "selected_by_december_31_quote_volume": 485, "symbols_available_at_2025_12_31": 924, "symbols_with_missing_months": 0, "verified_archive_month_checksums": 5803}
+Replay snapshots 500/23232; signals=3437
+Replay snapshots 1000/23232; signals=6836
+Replay snapshots 1500/23232; signals=10227
+Replay snapshots 2000/23232; signals=13503
+Replay snapshots 2500/23232; signals=16891
+Replay snapshots 3000/23232; signals=20136
+Replay snapshots 3500/23232; signals=23353
+Replay snapshots 4000/23232; signals=26699
+Replay snapshots 4500/23232; signals=30110
+Replay snapshots 5000/23232; signals=33472
+Replay snapshots 5500/23232; signals=36777
+Replay snapshots 6000/23232; signals=40165
+Replay snapshots 6500/23232; signals=43533
+Replay snapshots 7000/23232; signals=46945
+Replay snapshots 7500/23232; signals=50314
+Replay snapshots 8000/23232; signals=53712
+Replay snapshots 8500/23232; signals=56971
+Replay snapshots 9000/23232; signals=60366
+Replay snapshots 9500/23232; signals=63747
+Replay snapshots 10000/23232; signals=67180
+Replay snapshots 10500/23232; signals=70651
+Replay snapshots 11000/23232; signals=74115
+Replay snapshots 11500/23232; signals=77467
+Replay snapshots 12000/23232; signals=80843
+Replay snapshots 12500/23232; signals=84264
+Replay snapshots 13000/23232; signals=87504
+Replay snapshots 13500/23232; signals=90789
+Replay snapshots 14000/23232; signals=94046
+Replay snapshots 14500/23232; signals=97363
+Replay snapshots 15000/23232; signals=100805
+Replay snapshots 15500/23232; signals=104134
+Replay snapshots 16000/23232; signals=107380
+Replay snapshots 16500/23232; signals=110637
+Replay snapshots 17000/23232; signals=113825
+Replay snapshots 17500/23232; signals=117070
+Replay snapshots 18000/23232; signals=120422
+Replay snapshots 18500/23232; signals=123732
+Replay snapshots 19000/23232; signals=126918
+Replay snapshots 19500/23232; signals=130311
+Replay snapshots 20000/23232; signals=133654
+Replay snapshots 20500/23232; signals=136900
+Replay snapshots 21000/23232; signals=139930
+Replay snapshots 21500/23232; signals=142783
+Replay snapshots 22000/23232; signals=145794
+Replay snapshots 22500/23232; signals=148796
+Replay snapshots 23000/23232; signals=151807
+Continuous evaluable scanner signals: 153172
+# SPLED V2.9.0 — Short-term technical-only fix validation
+
+- **Decision:** NO CANDIDATE REACHED THE 30-TRADE DISCOVERY MINIMUM
+- ML/model usage: NONE; deterministic technical indicators and price/volume rules only.
+- Production source/APK: unchanged; isolated research branch only.
+- Universe: point-in-time top 500 by trailing 24h quote volume at 2025-12-31 UTC.
+- Signals: existing technical scanner; 15m bars; maximum 60m holding period.
+- Primary costs: 0.075% fee per side + 0.05% adverse slippage per side.
+- Fee sensitivity: 0.10% fee per side; funding and market impact excluded.
+
+## Correctness and data-integrity controls
+
+- A signal is rejected if its 280-hour indicator history contains missing 15m bars.
+- A trade is rejected if any of the next four 15m bars are missing or non-contiguous.
+- Short stop distance is measured from entry price (corrected denominator).
+- The signal layer keeps the original EMA/RSI/MACD/ATR/volume/BTC-regime technical methods.
+- Candidate entry confirmation adds multi-timeframe alignment, candle body/close position, ATR 0.80%-2.00% (the existing scanner's 0.80% floor is retained), bounded volume, directional 24h change and a BTC opposing-regime veto.
+- BREAKOUT_CONFIRM additionally requires a close beyond the previous eight-bar high/low.
+- Candidate stop: prior 12-bar structural extreme plus 0.10 ATR; reject stop width outside 0.25%-0.90%.
+- Candidate target is selected from 0.50%-0.80% using discovery data only, then frozen.
+
+## Baseline (existing engine, after 60m per-symbol cooldown)
+
+- Jan-Feb discovery: {"average_MAE_60m_pct": 1.5151, "average_MFE_60m_pct": 1.3971, "average_stop_distance_pct": 3.3362, "mean_net_per_trade_pct": -0.2765, "median_net_per_trade_pct": -0.1336, "net_positive_pct": 48.32, "profit_factor": 0.658, "same_bar_ambiguous_pct": 1.41, "stop_first_pct": 21.08, "target_first_pct": 38.43, "time_exit_pct": 40.49, "touch_0.30_before_exit_pct": 50.82, "trades": 23021}
+- Mar-Apr validation: {"average_MAE_60m_pct": 1.5949, "average_MFE_60m_pct": 1.496, "average_stop_distance_pct": 3.3835, "mean_net_per_trade_pct": -0.2495, "median_net_per_trade_pct": -0.0275, "net_positive_pct": 49.6, "profit_factor": 0.695, "same_bar_ambiguous_pct": 1.6, "stop_first_pct": 20.91, "target_first_pct": 39.98, "time_exit_pct": 39.11, "touch_0.30_before_exit_pct": 51.47, "trades": 23511}
+
+## Candidate search — Jan-Feb discovery only
+
+| Gate | Target | Trades | Mean net/trade | PF | Selection score |
+|---|---:|---:|---:|---:|---:|
+
+## Frozen candidate — Mar-Apr validation
+
+- Selected configuration: NONE
+- Validation result: null
+
+## Independent holdout windows
+
+| Window | Cohort | Trades | Target first | Stop first | Time exit | +0.30% before exit | Net-positive | Mean net | PF |
+|---|---|---:|---:|---:|---:|---:|---:|---:|---:|
+
+## Conservative fee sensitivity — 0.10% per side
+
+| Window | Trades | Mean net/trade | PF |
+|---|---:|---:|---:|
+
+## Limitations
+
+- Point-in-time universe is anchored to December 2025; symbols listed after 2025-12-31 are excluded.
+- 15m OHLC cannot prove intrabar ordering; same-bar target/stop is scored stop-first.
+- Next 15m open is a candle proxy, not a verified order-book fill; spread/market impact are excluded.
+- Per-symbol cooldown only; no five-slot capital-weighted portfolio, funding, liquidation or cross-coin correlation simulation.
+- Research-only branch; production APK and live trading source are not modified.
+
+## Final decision
+
+**NO CANDIDATE REACHED THE 30-TRADE DISCOVERY MINIMUM**
+
