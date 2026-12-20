@@ -228,7 +228,7 @@ class HybridExitPolicyTest {
 write(test_path, test_text)
 
 active = main + "\n" + trainer
-for forbidden in ["/api/v3/", "api.binance.com", "stream.binance.com", "isSpotTradingAllowed"]:
+for forbidden in ["/api/v3/", "https://api.binance.com", "https://api1.binance.com", "https://api2.binance.com", "wss://stream.binance.com", "isSpotTradingAllowed"]:
     if forbidden in active:
         raise SystemExit("Spot-only code remains: " + forbidden)
 for required in ["/fapi/v1/exchangeInfo", "fstream.binance.com", "Fixed structural stop-loss", "Fixed structural take-profit", "ENTRY · ONE PRICE"]:
