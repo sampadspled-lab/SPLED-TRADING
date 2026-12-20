@@ -639,6 +639,14 @@ def simulate_decision_trade(item, fee_rate=ENTRY_FEE):
 
     # Strictly earlier candles only; same-candle ordering cannot be inferred from OHLC.
     prior_to_exit = bars[:event_bar - 1] if event_bar else bars
+    # MFE/MAE include the exit candle but exclude all candles after the exit.
+    active_bars = bars[:event_bar] if event_bar else bars
+    if long:
+        mfe = max(0.0, (max(float(b[2]) for b in active_bars) / fill - 1.0) * 100.0)
+        mae = max(0.0, (1.0 - min(float(b[3]) for b in active_bars) / fill) * 100.0)
+    else:
+        mfe = max(0.0, (1.0 - min(float(b[3]) for b in active_bars) / fill) * 100.0)
+        mae = max(0.0, (max(float(b[2]) for b in active_bars) / fill - 1.0) * 100.0)
     return {
         "time": int(s["time"]), "symbol": s["symbol"], "side": s["side"],
         "score": float(s["score"]), "votes": int(s["votes"]),
@@ -657,6 +665,7 @@ def simulate_decision_trade(item, fee_rate=ENTRY_FEE):
         "touch03_30m": int(touched(bars[:2], 0.30)),
         "touch03_60m": int(touched(bars, 0.30)),
         "touch03_before_exit": int(touched(prior_to_exit, 0.30)),
+        "MFE_60m_pct": round(mfe, 5), "MAE_60m_pct": round(mae, 5),
         "net_pct": net_pct,
     }
 
