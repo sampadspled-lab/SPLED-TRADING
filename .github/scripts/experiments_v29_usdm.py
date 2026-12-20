@@ -600,6 +600,48 @@ def main():
             "stop":"latest_pivot","min_rr":1.20,"min_reward_pct":0.30,
             "max_stop_atr":2.5,"min_votes":5,"trail03":False,
         },
+        "baseline_lock_0.3": {
+            "entry":"close","stop":"latest_pivot","min_rr":0.0,"min_reward_pct":0.0,
+            "max_stop_atr":1e9,"max_stop_pct":1e9,"min_votes":4,"trail03":True,
+        },
+        "min_rr_1.0": {
+            "entry":"close","stop":"latest_pivot","min_rr":1.0,"min_reward_pct":0.0,
+            "max_stop_atr":1e9,"max_stop_pct":1e9,"min_votes":4,"trail03":False,
+        },
+        "min_rr_1.5": {
+            "entry":"close","stop":"latest_pivot","min_rr":1.5,"min_reward_pct":0.0,
+            "max_stop_atr":1e9,"max_stop_pct":1e9,"min_votes":4,"trail03":False,
+        },
+        "min_rr_2.0": {
+            "entry":"close","stop":"latest_pivot","min_rr":2.0,"min_reward_pct":0.0,
+            "max_stop_atr":1e9,"max_stop_pct":1e9,"min_votes":4,"trail03":False,
+        },
+        "min_rr_1.2_lock_0.3": {
+            "entry":"close","stop":"latest_pivot","min_rr":1.20,"min_reward_pct":0.0,
+            "max_stop_atr":1e9,"max_stop_pct":1e9,"min_votes":4,"trail03":True,
+        },
+        "min_rr_1.2_maxrisk_1.2pct": {
+            "entry":"close","stop":"latest_pivot","min_rr":1.20,"min_reward_pct":0.30,
+            "max_stop_atr":1e9,"max_stop_pct":1.2,"min_votes":4,"trail03":False,
+        },
+        "baseline_maxrisk_1.2pct": {
+            "entry":"close","stop":"latest_pivot","min_rr":0.0,"min_reward_pct":0.0,
+            "max_stop_atr":1e9,"max_stop_pct":1.2,"min_votes":4,"trail03":False,
+        },
+        "min_rr_1.2_ATRstop_1.5": {
+            "entry":"close","stop":"atr_1.5","min_rr":1.20,"min_reward_pct":0.30,
+            "max_stop_atr":1e9,"max_stop_pct":1.2,"min_votes":4,"trail03":False,
+        },
+        "pullback_0.15ATR_only": {
+            "entry":"pullback","pullback_atr":0.15,"expiry_bars":4,
+            "stop":"latest_pivot","min_rr":0.0,"min_reward_pct":0.0,
+            "max_stop_atr":1e9,"max_stop_pct":1e9,"min_votes":4,"trail03":False,
+        },
+        "nextbar_confirm_only": {
+            "entry":"confirm","expiry_bars":1,
+            "stop":"latest_pivot","min_rr":0.0,"min_reward_pct":0.0,
+            "max_stop_atr":1e9,"max_stop_pct":1e9,"min_votes":4,"trail03":False,
+        },
     }
     states = {
         name:{"positions":[],"pending":[],"trades":[],"next_trade_id":1,
@@ -621,7 +663,7 @@ def main():
     def passes_quality(cfg, side, entry, stop, target, atr, votes):
         # Baseline reproduces PaperEngine: it has no reward/risk or stop-width gate.
         if (cfg["min_rr"]<=0 and cfg["min_reward_pct"]<=0
-            and cfg["max_stop_atr"]>=1e8 and cfg["min_votes"]<=4):
+            and cfg["max_stop_atr"]>=1e8 and cfg.get("max_stop_pct",1e9)>=1e8 and cfg["min_votes"]<=4):
             return True
         risk,reward,rr,stop_atr=calc_trade_metrics(side,entry,stop,target,atr)
         if risk<=0 or reward<=0:
@@ -631,6 +673,8 @@ def main():
         if rr < cfg["min_rr"]:
             return False
         if stop_atr > cfg["max_stop_atr"]:
+            return False
+        if risk > cfg.get("max_stop_pct",1e9):
             return False
         if votes < cfg["min_votes"]:
             return False
@@ -820,6 +864,8 @@ def main():
                             stop=float(supports[j]-atr*0.12)
                         elif side==-1 and np.isfinite(resistances[j]):
                             stop=float(resistances[j]+atr*0.12)
+                    elif cfg["stop"]=="atr_1.5":
+                        stop=raw-(atr*1.5 if side==1 else -atr*1.5)
                     if cfg["entry"]=="pullback":
                         expected=raw-(atr*cfg["pullback_atr"] if side==1 else -atr*cfg["pullback_atr"])
                     else:
@@ -848,6 +894,8 @@ def main():
                             stop=float(supports[j]-atr*0.12)
                         elif side==-1 and np.isfinite(resistances[j]):
                             stop=float(resistances[j]+atr*0.12)
+                    elif cfg["stop"]=="atr_1.5":
+                        stop=raw-(atr*1.5 if side==1 else -atr*1.5)
                     if cfg["entry"]=="pullback":
                         limit=raw-(atr*cfg["pullback_atr"] if side==1 else -atr*cfg["pullback_atr"])
                         state["pending"].append({
