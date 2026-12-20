@@ -1,0 +1,72 @@
+name: SPLED 3.6.7 score recovery research build
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [research/3.6.7-score-recovery-15m]
+    paths:
+      - 'SPLED_TRADING_3_6_7_SCORE_RECOVERY_SOURCE.zip'
+      - '.github/workflows/research-score-recovery.yml'
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - uses: android-actions/setup-android@v3
+        with:
+          packages: 'platform-tools platforms;android-35 build-tools;35.0.0'
+          accept-android-sdk-licenses: true
+          log-accepted-android-sdk-licenses: false
+
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.9'
+
+      - name: Verify source archive and 3.6.7 UI identity
+        run: |
+          set -euo pipefail
+          unzip -t SPLED_TRADING_3_6_7_SCORE_RECOVERY_SOURCE.zip
+          mkdir -p .work/source
+          unzip -q SPLED_TRADING_3_6_7_SCORE_RECOVERY_SOURCE.zip -d .work/source
+          cd .work/source
+          grep -q 'applicationId = "com.spledtrading.app"' app/build.gradle.kts
+          grep -q 'versionCode = 34' app/build.gradle.kts
+          grep -q 'versionName = "3.6.7"' app/build.gradle.kts
+          grep -q 'MIN_5M_IMPULSE_RANGE_PCT = 0.50' app/src/main/java/com/spledtrading/app/TechnicalConfluenceEngine.kt
+          grep -q 'private const val MAX_HOLD_MS = 60L \* 60L \* 1000L' app/src/main/java/com/spledtrading/app/MainActivity.kt
+
+      - name: Run Android unit tests
+        working-directory: .work/source
+        run: gradle --no-daemon --stacktrace :app:testDebugUnitTest
+
+      - name: Assemble debug APK for research inspection only
+        working-directory: .work/source
+        run: gradle --no-daemon --stacktrace :app:assembleDebug
+
+      - name: Verify APK and SHA-256
+        run: |
+          set -euo pipefail
+          APK='.work/source/app/build/outputs/apk/debug/app-debug.apk'
+          test -s "$APK"
+          sha256sum "$APK" | tee "$APK.sha256"
+
+      - name: Upload research-only APK artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: SPLED-3.6.7-score-recovery-research-APK
+          path: |
+            .work/source/app/build/outputs/apk/debug/app-debug.apk
+            .work/source/app/build/outputs/apk/debug/app-debug.apk.sha256
+          if-no-files-found: error
+          retention-days: 14
