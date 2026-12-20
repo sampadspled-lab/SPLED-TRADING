@@ -810,8 +810,6 @@ def main():
                 state["signals_seen"]+=len(sig_idx)
                 eligible=[]
                 for j in sig_idx:
-                    if len(eligible)>=TOP_SIGNALS and name=="baseline_original":
-                        break
                     si=int(candidates[j])
                     side=int(ss[j])
                     raw=float(entries[j]); atr=float(atrs[j])
