@@ -118,7 +118,7 @@ def get_historical_universe(last_open: int, max_symbols: int):
     all_names=list_um_archive_symbols()
     candidates=[]
     for sym in all_names:
-        if not sym.endswith("USDT") or "_" in sym:
+        if not sym.endswith("USDT") or "_" in sym or not sym.isascii():
             continue
         base_asset=sym[:-4]
         if base_asset in EXCLUDED_ASSETS or LEVERAGED_SUFFIX.search(sym):
@@ -205,6 +205,16 @@ def download_months_for_universe(symbols, months, nov_cache, fetch_start, n_time
 
 def rank_score(change_pct: float, quote_volume: float) -> float:
     return abs(change_pct) * 0.70 + math.log1p(max(0.0, quote_volume)) * 0.30
+
+def ema_py(values, period):
+    """Exact Kotlin V2.9 EMA helper: SMA seed then standard recursive EMA."""
+    if len(values) < period:
+        return 0.0
+    k = 2.0 / (period + 1.0)
+    e = float(np.mean(values[:period]))
+    for x in values[period:]:
+        e = float(x) * k + e * (1.0-k)
+    return e
 
 @njit
 def _ema(a, period):
