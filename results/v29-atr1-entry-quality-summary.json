@@ -1,0 +1,194 @@
+{
+  "experiment": "V29-ATR1-ENTRY-CONFIRMATION",
+  "source": "V2.9 deterministic technical scanner, copied to isolated experiment branch",
+  "period_utc": "2026-08-01 to 2026-11-30 inclusive; July warm-up",
+  "market": "Binance USD-M Futures USDT perpetuals",
+  "universe": {
+    "symbols_loaded": 500,
+    "max_pairs": 500,
+    "deep_analysis": 250,
+    "display_top": 7,
+    "selection_note": "500 highest November-end 24h quote-volume symbols with November archive; survivorship/selection bias remains."
+  },
+  "intelligence": {
+    "ema": "9/21 on 15m, 1h, 4h",
+    "macd": "12/26/9 on 15m",
+    "rsi": "RSI14 and divergence vote",
+    "volume": "current volume versus previous 20 15m candles",
+    "directional_votes": "6 V2.9 votes; require >=5",
+    "btc_regime": "BTC 1h EMA9/21 market-context adjustment",
+    "ml": "No ML or external 3.6.x intelligence is used. V2.9 deterministic technical scanner only."
+  },
+  "filters": {
+    "atr_pct": "1.00% to 5.00% inclusive",
+    "volume_ratio": ">=1.50",
+    "long_rsi": "52 to 68 inclusive",
+    "short_rsi": "32 to 48 inclusive",
+    "directional_votes": ">=5/6"
+  },
+  "entry": {
+    "method": "Wait for one completed 15m confirmation candle after the scanner signal. LONG requires bullish candle, close above signal close, body/range >=0.45 and close in top 30% of range. SHORT uses bearish mirror. Reject if confirmation close drifts >0.30%. Enter at confirmation close with adverse 0.05% slippage.",
+    "cooldown": "60 minutes per symbol after accepted entry."
+  },
+  "exits": {
+    "stop": "Fixed 1.20% from actual entry fill",
+    "target": "Fixed 0.70% from actual entry fill",
+    "max_hold": "60 minutes after confirmed entry; next four completed 15m candles only; no 15m/30m exit checkpoint.",
+    "same_bar": "If a 15m candle touches both target and SL, count SL-first. A +0.30% touch on that same ambiguous candle does not count as before SL unless touched on an earlier candle.",
+    "fees": "0.075% total round-trip fee (0.0375% per side); adverse 0.05% slippage per side."
+  },
+  "counts": {
+    "scanner_signals_before_quality_filter": 130661,
+    "quality_filter_top7_candidates": 35951,
+    "accepted_confirmed_entries": 60,
+    "entry_confirmation_or_cooldown_rejections": 35891,
+    "rejection_reasons": {
+      "ENTRY_TOO_EXTENDED": 26740,
+      "NO_BULLISH_CLOSE_CONFIRMATION": 5718,
+      "NO_BEARISH_CLOSE_CONFIRMATION": 3422,
+      "INSUFFICIENT_FUTURE_BARS": 11
+    }
+  },
+  "overall": {
+    "trades": 60,
+    "target_first": 26,
+    "target_first_pct": 43.33,
+    "sl_first": 15,
+    "sl_first_pct": 25.0,
+    "touch_0.30_before_sl": 43,
+    "touch_0.30_before_sl_pct": 71.67,
+    "same_bar_ambiguous": 0,
+    "time_exit_no_target_or_sl": 19,
+    "time_exit_pct": 31.67,
+    "mean_net_per_trade_pct": -0.2573,
+    "profit_factor": 0.495
+  },
+  "train_aug_oct": {
+    "trades": 44,
+    "target_first": 18,
+    "target_first_pct": 40.91,
+    "sl_first": 14,
+    "sl_first_pct": 31.82,
+    "touch_0.30_before_sl": 32,
+    "touch_0.30_before_sl_pct": 72.73,
+    "same_bar_ambiguous": 0,
+    "time_exit_no_target_or_sl": 12,
+    "time_exit_pct": 27.27,
+    "mean_net_per_trade_pct": -0.3227,
+    "profit_factor": 0.425
+  },
+  "holdout_nov": {
+    "trades": 16,
+    "target_first": 8,
+    "target_first_pct": 50.0,
+    "sl_first": 1,
+    "sl_first_pct": 6.25,
+    "touch_0.30_before_sl": 11,
+    "touch_0.30_before_sl_pct": 68.75,
+    "same_bar_ambiguous": 0,
+    "time_exit_no_target_or_sl": 7,
+    "time_exit_pct": 43.75,
+    "mean_net_per_trade_pct": -0.0776,
+    "profit_factor": 0.788
+  },
+  "by_side": {
+    "LONG": {
+      "trades": 20,
+      "target_first": 7,
+      "target_first_pct": 35.0,
+      "sl_first": 6,
+      "sl_first_pct": 30.0,
+      "touch_0.30_before_sl": 13,
+      "touch_0.30_before_sl_pct": 65.0,
+      "same_bar_ambiguous": 0,
+      "time_exit_no_target_or_sl": 7,
+      "time_exit_pct": 35.0,
+      "mean_net_per_trade_pct": -0.3995,
+      "profit_factor": 0.335
+    },
+    "SHORT": {
+      "trades": 40,
+      "target_first": 19,
+      "target_first_pct": 47.5,
+      "sl_first": 9,
+      "sl_first_pct": 22.5,
+      "touch_0.30_before_sl": 30,
+      "touch_0.30_before_sl_pct": 75.0,
+      "same_bar_ambiguous": 0,
+      "time_exit_no_target_or_sl": 12,
+      "time_exit_pct": 30.0,
+      "mean_net_per_trade_pct": -0.1862,
+      "profit_factor": 0.598
+    }
+  },
+  "by_month": {
+    "2026-08": {
+      "trades": 11,
+      "target_first": 2,
+      "target_first_pct": 18.18,
+      "sl_first": 7,
+      "sl_first_pct": 63.64,
+      "touch_0.30_before_sl": 5,
+      "touch_0.30_before_sl_pct": 45.45,
+      "same_bar_ambiguous": 0,
+      "time_exit_no_target_or_sl": 2,
+      "time_exit_pct": 18.18,
+      "mean_net_per_trade_pct": -0.8439,
+      "profit_factor": 0.111
+    },
+    "2026-09": {
+      "trades": 18,
+      "target_first": 11,
+      "target_first_pct": 61.11,
+      "sl_first": 4,
+      "sl_first_pct": 22.22,
+      "touch_0.30_before_sl": 17,
+      "touch_0.30_before_sl_pct": 94.44,
+      "same_bar_ambiguous": 0,
+      "time_exit_no_target_or_sl": 3,
+      "time_exit_pct": 16.67,
+      "mean_net_per_trade_pct": 0.0129,
+      "profit_factor": 1.037
+    },
+    "2026-10": {
+      "trades": 15,
+      "target_first": 5,
+      "target_first_pct": 33.33,
+      "sl_first": 3,
+      "sl_first_pct": 20.0,
+      "touch_0.30_before_sl": 10,
+      "touch_0.30_before_sl_pct": 66.67,
+      "same_bar_ambiguous": 0,
+      "time_exit_no_target_or_sl": 7,
+      "time_exit_pct": 46.67,
+      "mean_net_per_trade_pct": -0.3431,
+      "profit_factor": 0.36
+    },
+    "2026-11": {
+      "trades": 16,
+      "target_first": 8,
+      "target_first_pct": 50.0,
+      "sl_first": 1,
+      "sl_first_pct": 6.25,
+      "touch_0.30_before_sl": 11,
+      "touch_0.30_before_sl_pct": 68.75,
+      "same_bar_ambiguous": 0,
+      "time_exit_no_target_or_sl": 7,
+      "time_exit_pct": 43.75,
+      "mean_net_per_trade_pct": -0.0776,
+      "profit_factor": 0.788
+    }
+  },
+  "data": {
+    "checksum_verified_monthly_archives": 1946,
+    "november_symbol_failures": 0,
+    "missing_prior_month_downloads": 0
+  },
+  "caveats": [
+    "15m OHLC cannot establish intrabar sequencing; same-candle target/SL is treated as SL-first.",
+    "Confirmation entry is a bar-close proxy, not an order-book fill.",
+    "Universe selection by November-end volume creates survivorship/selection bias.",
+    "Per-symbol cooldown is simulated, but this is not a five-slot portfolio replay; funding, liquidation, market impact and portfolio correlation are excluded.",
+    "Gross touch rates are not equivalent to net profitability; fee/slippage-adjusted returns are separately reported."
+  ]
+}
