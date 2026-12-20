@@ -1,0 +1,38 @@
+name: Probe Binance USD-M public historical archive
+
+on:
+  push:
+    branches: [v2.9.0-usdm-single-entry-exits]
+    paths:
+      - '.github/workflows/probe-binance-archives.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  probe:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+      - name: Probe archive file and S3 symbol index
+        run: |
+          python - <<'PY'
+          import urllib.request
+          urls = [
+            "https://data.binance.vision/data/futures/um/monthly/klines/BTCUSDT/15m/BTCUSDT-15m-2026-09.zip",
+            "https://s3-ap-northeast-1.amazonaws.com/data.binance.vision/?list-type=2&prefix=data%2Ffutures%2Fum%2Fmonthly%2Fklines%2F&delimiter=%2F&max-keys=1000",
+            "https://fapi.binance.com/fapi/v1/exchangeInfo",
+            "https://fapi1.binance.com/fapi/v1/exchangeInfo",
+          ]
+          for u in urls:
+              try:
+                  req=urllib.request.Request(u,headers={"User-Agent":"SPLED-public-data-probe/1.0"})
+                  with urllib.request.urlopen(req,timeout=25) as r:
+                      data=r.read(1500)
+                      print("PROBE_OK",r.status,r.headers.get("Content-Type"),r.headers.get("Content-Length"),u)
+                      print("BODY_PREFIX",repr(data[:240]))
+              except Exception as e:
+                  print("PROBE_FAIL",type(e).__name__,str(e)[:300],u)
+          PY
