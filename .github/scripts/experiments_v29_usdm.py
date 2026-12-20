@@ -672,6 +672,28 @@ def main():
             "max_stop_atr":1e9,"max_stop_pct":1e9,"min_votes":4,"trail03":True,
             "lock_trigger_pct":0.30,"lock_stop_pct":0.27,"cooldown_bars":4,
         },
+        "next_open_only": {
+            "entry":"next_open","expiry_bars":1,
+            "stop":"latest_pivot","min_rr":0.0,"min_reward_pct":0.0,
+            "max_stop_atr":1e9,"max_stop_pct":1e9,"min_votes":4,"trail03":False,
+        },
+        "next_open_rr12": {
+            "entry":"next_open","expiry_bars":1,
+            "stop":"latest_pivot","min_rr":1.20,"min_reward_pct":0.0,
+            "max_stop_atr":1e9,"max_stop_pct":1e9,"min_votes":4,"trail03":False,
+        },
+        "next_open_rr12_lock27": {
+            "entry":"next_open","expiry_bars":1,
+            "stop":"latest_pivot","min_rr":1.20,"min_reward_pct":0.0,
+            "max_stop_atr":1e9,"max_stop_pct":1e9,"min_votes":4,"trail03":True,
+            "lock_trigger_pct":0.30,"lock_stop_pct":0.27,
+        },
+        "next_open_rr12_lock27_cd4": {
+            "entry":"next_open","expiry_bars":1,
+            "stop":"latest_pivot","min_rr":1.20,"min_reward_pct":0.0,
+            "max_stop_atr":1e9,"max_stop_pct":1e9,"min_votes":4,"trail03":True,
+            "lock_trigger_pct":0.30,"lock_stop_pct":0.27,"cooldown_bars":4,
+        },
     }
     states = {
         name:{"positions":[],"pending":[],"trades":[],"next_trade_id":1,
@@ -715,6 +737,10 @@ def main():
                       entry_raw, stop, target, atr, votes, opened_index):
         cfg=variants[variant_name]
         entry=entry_raw*(1.0+SLIPPAGE if side==1 else 1.0-SLIPPAGE)
+        # Never enter after price has already crossed the fixed structural stop/target.
+        if (side==1 and not (stop < entry < target)) or (side==-1 and not (target < entry < stop)):
+            state["rejected"]["quality"]+=1
+            return False
         risk,reward,rr,stop_atr=calc_trade_metrics(side,entry,stop,target,atr)
         if not passes_quality(cfg,side,entry,stop,target,atr,votes):
             state["rejected"]["quality"]+=1
@@ -843,6 +869,10 @@ def main():
                         fill_raw=close
                     elif side==-1 and close<pending["signal_entry"] and close<=o:
                         fill_raw=close
+                elif cfg["entry"]=="next_open":
+                    # Signal was computed from the previously completed 15m candle;
+                    # execute at the next candle's first traded/open price.
+                    fill_raw=o
                 if fill_raw is None:
                     if t<pending["expiry"]:
                         kept.append(pending)
@@ -944,7 +974,7 @@ def main():
                             "signal_entry":raw,"limit":limit,"stop":stop,"target":target,
                             "atr":atr,"votes":votes,"expiry":min(n_times-1,t+cfg["expiry_bars"])
                         })
-                    elif cfg["entry"]=="confirm":
+                    elif cfg["entry"] in ("confirm","next_open"):
                         state["pending"].append({
                             "si":si,"symbol":symbol,"side":side,"score":score,
                             "signal_entry":raw,"stop":stop,"target":target,
