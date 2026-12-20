@@ -1,0 +1,75 @@
+name: SPLED V2.9 USD-M 90-day historical replay
+
+on:
+  push:
+    branches: [v2.9.0-usdm-single-entry-exits]
+    paths:
+      - '.github/scripts/backtest_v29_usdm.py'
+      - '.github/workflows/backtest-v29-usdm.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: spled-v29-usdm-historical-replay
+  cancel-in-progress: true
+
+jobs:
+  replay:
+    name: Replay original V2.9 USD-M strategy on historical candles
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - name: Install numerical replay runtime
+        run: python -m pip install --disable-pip-version-check numpy numba
+      - name: Convert original V2.9 base source to USD-M Futures
+        run: python3 .github/scripts/upgrade_v29_usdm.py
+      - name: Verify model-loading mode in original V2.9 source
+        run: |
+          python - <<'PY'
+          from pathlib import Path
+          root=Path(".work/source")
+          files=[p for p in root.rglob("*") if p.is_file() and ("model" in p.name.lower() or p.suffix.lower()==".json")]
+          src=(root/"app/src/main/java/com/spledtrading/app/MainActivity.kt").read_text()
+          calls=[(i+1,line.strip()) for i,line in enumerate(src.splitlines()) if "MlModel.load" in line]
+          print("ML_MODEL_FILES=" + repr([str(p.relative_to(root)) for p in files[:30]]))
+          print("ML_LOAD_CALLS=" + repr(calls))
+          if calls:
+              raise SystemExit("Unexpected model load call: replay script requires matching model parameters.")
+          PY
+      - name: Run 90-day historical replay with V2.9 signal and exit rules
+        run: python3 .github/scripts/backtest_v29_usdm.py --days 90 --warmup-days 14 --max-symbols 500 --horizon-minutes 60 --scan-every-bars 1
+      - name: Publish replay summary
+        if: always()
+        run: |
+          if [ -f backtest-results/summary.json ]; then
+            {
+              echo "## SPLED V2.9 USD-M historical replay"
+              echo
+              python - <<'PY'
+          import json
+          p=json.load(open("backtest-results/summary.json"))
+          print(f"- Test window: {p['test_start_utc']} to {p['test_end_utc']}")
+          print(f"- Current eligible / downloaded symbols: {p['universe_eligible_current']} / {p['symbols_downloaded']}")
+          print(f"- Entries: {p['entries']} (closed {p['closed_by_sl_or_tp']}, open/censored {p['open_at_test_end_censored']})")
+          print(f"- +0.3% before SL: {p['touch_0_3_before_sl_all_entries']} / {p['entries']} = {p['touch_0_3_pct_all_entries']:.2f}%")
+          print(f"- Fixed target before SL: {p['take_profit_hits']} / {p['entries']} = {p['target_hit_pct_all_entries']:.2f}%")
+          print(f"- 60m +0.3%: {p['touch_0_3_within_horizon']} / {p['horizon_eligible_entries']} = {p['touch_0_3_pct_within_horizon']:.2f}%")
+          print(f"- 60m target: {p['target_hit_within_horizon']} / {p['horizon_eligible_entries']} = {p['target_hit_pct_within_horizon']:.2f}%")
+          print(f"- Caution: {p['caution']}")
+          PY
+            } >> "$GITHUB_STEP_SUMMARY"
+          fi
+      - name: Upload replay report and per-trade detail
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: SPLED-V2.9-USDM-90D-Historical-Replay
+          path: backtest-results/
+          if-no-files-found: warn
+          retention-days: 30
