@@ -528,6 +528,9 @@ def main():
         (outdir/"data_failures.json").write_text(json.dumps(failures,indent=2))
     if rows_loaded==0:
         raise RuntimeError("No historical USD-M candles could be loaded from the official archive.")
+    # Precompute cumulative 15m quote-volume for original 96-bar rolling liquidity gate.
+    q_safe=np.nan_to_num(quotevol,nan=0.0)
+    q_cum=np.cumsum(q_safe,axis=1,dtype=np.float64)
     symbol_index={s:i for i,s in enumerate(symbols)}
     btc_idx=symbol_index["BTCUSDT"]
     # Compact per-entry state.
