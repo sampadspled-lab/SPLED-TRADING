@@ -1004,7 +1004,7 @@ def main():
         "accepted_entries":len(trades),"entry_rejections":sum(entry_rejects.values()),"rejection_reasons":entry_rejects},
       "overall":overall,"train_aug_oct":summarize_trades(train),"holdout_nov":summarize_trades(holdout),
       "by_side":sides,"by_month":monthly,
-      "data":{"checksum_verified_monthly_archives":checksum_count,"november_symbol_failures":failures.length,"missing_prior_months":missing},
+      "data":{"checksum_verified_monthly_archives":checksum_count,"november_symbol_failures":len(failures),"missing_prior_months":missing},
       "deployment_gate":"NO DEPLOY unless November holdout mean net/trade > 0 and PF > 1.0; minimum 100 holdout trades recommended before promotion.",
       "caveats":["15m OHLC cannot establish exact intrabar sequence; ambiguous target/SL candles counted SL-first.",
         "Entry candle close is a bar-close proxy, not order-book execution.","November-end universe has survivorship/selection bias.",
