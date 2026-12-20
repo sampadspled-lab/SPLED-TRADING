@@ -1329,7 +1329,7 @@ def main():
     all_times=sorted(set(int(t) for a in market.values() for t in a[(a[:,0]>=START)&(a[:,0]<END),0]))
     pref={sym:np.concatenate(([0.0],np.cumsum(a[:,6]))) for sym,a in market.items()}
     times={sym:a[:,0].astype(np.int64) for sym,a in market.items()}
-    trades=[];filter_qualified=0;scanner_signals=0;entry_rejects={};quality_rejects={};last_entry_by_symbol={}
+    trades=[];raw_signal_candidates=[];filter_qualified=0;scanner_signals=0;entry_rejects={};quality_rejects={};last_entry_by_symbol={}
     for ti,t in enumerate(all_times):
         ranked=[]
         for sym,a in market.items():
@@ -1358,7 +1358,10 @@ def main():
                 qr=quality_filter(sig)
                 if qr=="PASS":viable.append(sig)
                 else:quality_rejects[qr]=quality_rejects.get(qr,0)+1
-        viable.sort(key=entry_quality_score,reverse=True);chosen=viable[:TOP_DISPLAY];filter_qualified+=len(chosen)
+        viable.sort(key=entry_quality_score,reverse=True);chosen=viable[:TOP_DISPLAY]
+        # Persist only information available at this signal timestamp, before any future 5m confirmation is examined.
+        for scanner_rank,sig in enumerate(chosen,1):
+            raw_signal_candidates.append({**sig,"quality_score":entry_quality_score(sig),"scanner_rank":scanner_rank});filter_qualified+=len(chosen)
         for sig in chosen:
             sym=sig["symbol"]
             if sym not in market5m:
@@ -1375,6 +1378,15 @@ def main():
                 entry_rejects["60M_SYMBOL_COOLDOWN"]=entry_rejects.get("60M_SYMBOL_COOLDOWN",0)+1;continue
             last_entry_by_symbol[sym]=result["entry_time"];trades.append(result)
         if ti and ti%500==0:print(f"Replay snapshots {ti}/{len(all_times)}; accepted trades={len(trades)}",flush=True)
+    # Persist the causal scanner candidate ledger before any post-signal 5m confirmation is applied.
+    raw_signal_path=OUT/"v29-entry-raw-signal-candidates.csv"
+    if raw_signal_candidates:
+        raw_fields=list(raw_signal_candidates[0])
+        with raw_signal_path.open("w",newline="",encoding="utf-8") as f:
+            writer=csv.DictWriter(f,fieldnames=raw_fields)
+            writer.writeheader()
+            writer.writerows(raw_signal_candidates)
+
     # Persist raw trade rows before report aggregation for auditability.
     raw_fields=list(trades[0]) if trades else []
     raw_path=OUT/"v29-entry-micro-confirm-5m-trades.csv"
@@ -1429,7 +1441,7 @@ def main():
         "same_bar":"Same 5m candle target/SL counted SL-first; same-bar +0.30% excluded unless an earlier candle touched it; stop-distance alternatives replayed on identical bars.",
         "costs":"0.075% total round-trip fee (0.0375%/side) and 0.05% adverse slippage each side"},
       "counts":{"scanner_signals_before_quality_filter":scanner_signals,"quality_filter_top7_candidates":filter_qualified,"quality_filter_rejections":quality_rejects,
-        "accepted_entries":len(trades),"entry_rejections":sum(entry_rejects.values()),"rejection_reasons":entry_rejects},
+        "accepted_entries":len(trades),"raw_signal_candidates_before_5m_confirmation":len(raw_signal_candidates),"entry_rejections":sum(entry_rejects.values()),"rejection_reasons":entry_rejects},
       "overall":overall,"train_aug_oct":summarize_trades(train),"holdout_nov":summarize_trades(holdout),
       "by_side":sides,"by_month":monthly,
       "risk_stop_sensitivity_train_only":risk_train,
