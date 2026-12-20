@@ -2,48 +2,51 @@
 
 - Binance USD-M Futures USDT perpetuals; August-November 2026 UTC; July warm-up.
 - Entry: completed 1h/4h trend + ADX/DMI + prior 20-bar breakout + low-volume retest/reclaim.
-- Fixed exits: SL 1.20%, target 0.50%, max hold 60 minutes. Costs: 0.075% round-trip fee + 0.05% adverse slippage each side.
+- Fixed exits: SL 1.20%, target 0.30%, max hold 60 minutes. Costs: 0.075% round-trip fee + 0.05% adverse slippage each side.
 
 ## Overall result
 
 | Metric | Trades | Rate |
 |---|---:|---:|
-| Total accepted entries | 5 | — |
-| Target hit first (0.50%) | 4 | 80.0% |
-| SL hit first (1.20%) | 0 | 0.0% |
-| +0.30% before SL | 0 | 0.0% |
-| Time exit at 60m | 1 | 20.0% |
-| Mean net/trade | — | 0.1669% |
-| Profit factor | — | 2.24 |
-| Adverse-first at ±0.20% | — | 60.0% |
+| Total accepted entries | 9314 | — |
+| Target hit first (0.50%) | 6146 | 65.99% |
+| SL hit first (1.20%) | 1872 | 20.1% |
+| +0.30% before SL | 6146 | 65.99% |
+| Time exit at 60m | 1296 | 13.91% |
+| Mean net/trade | — | -0.2245% |
+| Profit factor | — | 0.341 |
+| Adverse-first at ±0.20% | — | 40.86% |
 
 ## Train vs November holdout
 
 | Cohort | Trades | Target first | SL first | +0.30 before SL | Time exit | Mean net | PF |
 |---|---:|---:|---:|---:|---:|---:|---:|
-| Aug-Oct train | 3 | 66.67% | 0.0% | 0.0% | 33.33% | 0.0274% | 1.122 |
-| November holdout | 2 | 100.0% | 0.0% | 0.0% | 0.0% | 0.376% | None |
+| Aug-Oct train | 6836 | 65.74% | 20.79% | 65.74% | 13.47% | -0.2324% | 0.332 |
+| November holdout | 2478 | 66.67% | 18.2% | 66.67% | 15.13% | -0.2026% | 0.367 |
 
 ## LONG / SHORT
 
 | Side | Trades | Target first | SL first | +0.30 before SL | Mean net | PF |
 |---|---:|---:|---:|---:|---:|---:|
-| LONG | 1 | 100.0% | 0.0% | 0.0% | 0.3746% | None |
-| SHORT | 4 | 75.0% | 0.0% | 0.0% | 0.1149% | 1.684 |
+| LONG | 4279 | 64.85% | 23.72% | 64.85% | -0.2653% | 0.3 |
+| SHORT | 5035 | 66.95% | 17.02% | 66.95% | -0.1898% | 0.384 |
 
 ## Monthly
 
 | Month | Trades | Target first | SL first | +0.30 before SL | Mean net | PF |
 |---|---:|---:|---:|---:|---:|---:|
-| 2026-08 | 1 | 100.0% | 0.0% | 0.0% | 0.3775% | None |
-| 2026-09 | 1 | 0.0% | 0.0% | 0.0% | -0.6726% | 0.0 |
-| 2026-10 | 1 | 100.0% | 0.0% | 0.0% | 0.3775% | None |
-| 2026-11 | 2 | 100.0% | 0.0% | 0.0% | 0.376% | None |
+| 2026-08 | 2139 | 64.56% | 23.09% | 64.56% | -0.2599% | 0.303 |
+| 2026-09 | 2189 | 66.06% | 21.01% | 66.06% | -0.2322% | 0.333 |
+| 2026-10 | 2508 | 66.47% | 18.62% | 66.47% | -0.209% | 0.359 |
+| 2026-11 | 2478 | 66.67% | 18.2% | 66.67% | -0.2026% | 0.367 |
 
 ## Entry rejection reasons
 
-- NO_RETEST_RECLAIM_WITHIN_45M: 600
-- PULLBACK_VOLUME_NOT_CONTRACTING: 101
+- 60M_SYMBOL_COOLDOWN: 1217
+- ENTRY_TOO_EXTENDED: 65467
+- INSUFFICIENT_POST_ENTRY_BARS: 11
+- NO_TWO_BAR_PRICE_CONFIRMATION: 7143
+- STRUCTURE_INVALIDATED: 32898
 
 ## Decision
 
