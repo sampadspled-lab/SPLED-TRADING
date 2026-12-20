@@ -1106,6 +1106,58 @@ def confirmed_entry_trade_5m(s, rows5, i5):
     gross = (exit_fill/fill-1.0)*100.0 if long else (fill/exit_fill-1.0)*100.0
     fees = ENTRY_FEE*100.0 + (exit_fill/fill)*ENTRY_FEE*100.0
     net = gross-fees
+
+    # Compare stop distances on exactly the same 5m path. Target remains 0.30%.
+    # Stop candidates are selected only with Aug-Oct training data; November is holdout.
+    atr_pct = float(s["atr_pct"])
+    risk_models = {
+        "sl_045": 0.45,
+        "sl_060": 0.60,
+        "sl_075": 0.75,
+        "sl_090": 0.90,
+        "sl_120": 1.20,
+        "atr_050x": max(0.45, min(0.90, atr_pct * 0.50)),
+        "atr_075x": max(0.50, min(1.15, atr_pct * 0.75)),
+        "atr_100x": max(0.60, min(1.20, atr_pct * 1.00)),
+    }
+    risk_results = {}
+    for model, stop_distance in risk_models.items():
+        stop_level = fill*(1.0-stop_distance/100.0 if long else 1.0+stop_distance/100.0)
+        target_level = fill*(1.0+ENTRY_TARGET_PCT/100.0 if long else 1.0-ENTRY_TARGET_PCT/100.0)
+        model_outcome, model_event = "TIME_EXIT", None
+        model_exit = float(post[-1,4])
+        for idx_bar, candle in enumerate(post):
+            high, low = float(candle[2]), float(candle[3])
+            target_hit = high >= target_level if long else low <= target_level
+            stop_hit = low <= stop_level if long else high >= stop_level
+            if target_hit and stop_hit:
+                model_outcome, model_event, model_exit = "SAME_BAR_STOP", idx_bar, stop_level
+                break
+            if stop_hit:
+                model_outcome, model_event, model_exit = "STOP", idx_bar, stop_level
+                break
+            if target_hit:
+                model_outcome, model_event, model_exit = "TARGET", idx_bar, target_level
+                break
+        if model_outcome == "TARGET":
+            model_touch03 = True
+        elif model_event is not None:
+            model_touch03 = any(favourable(x,0.30) for x in post[:model_event])
+        else:
+            model_touch03 = any(favourable(x,0.30) for x in post)
+        model_exit_fill = model_exit*(1.0-ENTRY_SLIPPAGE if long else 1.0+ENTRY_SLIPPAGE)
+        model_gross = (model_exit_fill/fill-1.0)*100.0 if long else (fill/model_exit_fill-1.0)*100.0
+        model_fees = ENTRY_FEE*100.0 + (model_exit_fill/fill)*ENTRY_FEE*100.0
+        model_net = model_gross-model_fees
+        risk_results[f"{model}_stop_pct"] = round(stop_distance,5)
+        risk_results[f"{model}_outcome"] = model_outcome
+        risk_results[f"{model}_target"] = int(model_outcome=="TARGET")
+        risk_results[f"{model}_stop"] = int(model_outcome in ("STOP","SAME_BAR_STOP"))
+        risk_results[f"{model}_ambiguous"] = int(model_outcome=="SAME_BAR_STOP")
+        risk_results[f"{model}_time"] = int(model_outcome=="TIME_EXIT")
+        risk_results[f"{model}_touch03_before_stop"] = int(model_touch03)
+        risk_results[f"{model}_net_pct"] = round(model_net,6)
+
     return {
         "signal_time":int(s["time"]), "entry_time":int(bar[0])+BAR5,
         "entry_timeframe":"5m", "symbol":s["symbol"], "side":s["side"],
@@ -1132,29 +1184,86 @@ def confirmed_entry_trade_5m(s, rows5, i5):
         "touch03_before_sl":int(touch03_before_sl), "time_exit":int(outcome=="TIME_EXIT"),
         "first_direction_0.20":first_direction,
         "mae_60m_active_pct":round(mae,5), "mfe_60m_active_pct":round(mfe,5),
-        "net_pct":round(net,6)
+        "net_pct":round(net,6),
+        **risk_results
     }, "ACCEPTED"
 
 
 def summarize_trades(rows):
     n=len(rows)
     if not n:return {"trades":0}
-    target=sum(int(x["target_first"]) for x in rows);sl=sum(int(x["sl_first"]) for x in rows)
-    touch=sum(int(x["touch03_before_sl"]) for x in rows);amb=sum(int(x["same_bar_ambiguous"]) for x in rows)
-    time=sum(int(x["time_exit"]) for x in rows);nets=[float(x["net_pct"]) for x in rows]
-    gains=sum(x for x in nets if x>0);losses=-sum(x for x in nets if x<0)
-    dirs={k:sum(x["first_direction_0.20"]==k for x in rows) for k in ("FAVOURABLE_FIRST","ADVERSE_FIRST","SAME_BAR_AMBIGUOUS","NO_0.20_TOUCH")}
-    maes=[float(x["mae_60m_pct"]) for x in rows];mfes=[float(x["mfe_60m_pct"]) for x in rows]
-    return {"trades":n,"target_first":target,"target_first_pct":round(target*100/n,2),
-      "sl_first":sl,"sl_first_pct":round(sl*100/n,2),"touch_0.30_before_sl":touch,
-      "touch_0.30_before_sl_pct":round(touch*100/n,2),"same_bar_ambiguous":amb,
+    target=sum(int(x["target_first"]) for x in rows)
+    sl=sum(int(x["sl_first"]) for x in rows)
+    touch=sum(int(x["touch03_before_sl"]) for x in rows)
+    amb=sum(int(x["same_bar_ambiguous"]) for x in rows)
+    time=sum(int(x["time_exit"]) for x in rows)
+    nets=[float(x["net_pct"]) for x in rows]
+    gains=sum(x for x in nets if x>0)
+    losses=-sum(x for x in nets if x<0)
+    direction_labels=("FAVOURABLE_FIRST","ADVERSE_FIRST","SAME_5M_BAR_AMBIGUOUS","NO_0.20_TOUCH")
+    dirs={k:sum(x["first_direction_0.20"]==k for x in rows) for k in direction_labels}
+    maes=[float(x["mae_60m_active_pct"]) for x in rows]
+    mfes=[float(x["mfe_60m_active_pct"]) for x in rows]
+    return {
+      "trades":n,
+      "target_first":target,"target_first_pct":round(target*100/n,2),
+      "sl_first":sl,"sl_first_pct":round(sl*100/n,2),
+      "touch_0.30_before_sl":touch,"touch_0.30_before_sl_pct":round(touch*100/n,2),
+      "same_bar_ambiguous":amb,"same_bar_ambiguous_pct":round(amb*100/n,2),
       "time_exit_no_target_or_sl":time,"time_exit_pct":round(time*100/n,2),
-      "mean_net_per_trade_pct":round(sum(nets)/n,4),"median_net_per_trade_pct":round(float(np.median(nets)),4),
-      "profit_factor":round(gains/losses,3) if losses>0 else None,"net_positive_trades":sum(x>0 for x in nets),
-      "first_direction_0.20_counts":dirs,"adverse_first_0.20_pct":round(100*dirs["ADVERSE_FIRST"]/n,2),
-      "mae_60m_median_pct":round(float(np.median(maes)),4),"mfe_60m_median_pct":round(float(np.median(mfes)),4),
-      "mfe_60m_ge_0.30_pct":round(100*sum(x>=0.30 for x in mfes)/n,2),
-      "mae_60m_ge_0.30_pct":round(100*sum(x>=0.30 for x in maes)/n,2)}
+      "mean_net_per_trade_pct":round(sum(nets)/n,4),
+      "median_net_per_trade_pct":round(float(np.median(nets)),4),
+      "profit_factor":round(gains/losses,3) if losses>0 else None,
+      "net_positive_trades":sum(x>0 for x in nets),
+      "first_direction_0.20_counts":dirs,
+      "adverse_first_0.20_pct":round(100*dirs["ADVERSE_FIRST"]/n,2),
+      "same_5m_bar_direction_ambiguous_pct":round(100*dirs["SAME_5M_BAR_AMBIGUOUS"]/n,2),
+      "MAE_60m_active_median_pct":round(float(np.median(maes)),4),
+      "MFE_60m_active_median_pct":round(float(np.median(mfes)),4),
+      "MFE_active_ge_0.30_pct":round(100*sum(x>=0.30 for x in mfes)/n,2),
+      "MAE_active_ge_0.30_pct":round(100*sum(x>=0.30 for x in maes)/n,2)
+    }
+
+
+RISK_MODELS=("sl_045","sl_060","sl_075","sl_090","sl_120","atr_050x","atr_075x","atr_100x")
+
+def summarize_risk_model(rows, model):
+    n=len(rows)
+    if not n:return {"trades":0}
+    outcomes=[x[f"{model}_outcome"] for x in rows]
+    nets=[float(x[f"{model}_net_pct"]) for x in rows]
+    positive=sum(x for x in nets if x>0)
+    negative=-sum(x for x in nets if x<0)
+    return {
+      "trades":n,
+      "stop_pct_mean":round(sum(float(x[f"{model}_stop_pct"]) for x in rows)/n,4),
+      "target_first":outcomes.count("TARGET"),
+      "target_first_pct":round(100*outcomes.count("TARGET")/n,2),
+      "sl_first":outcomes.count("STOP")+outcomes.count("SAME_BAR_STOP"),
+      "sl_first_pct":round(100*(outcomes.count("STOP")+outcomes.count("SAME_BAR_STOP"))/n,2),
+      "same_bar_ambiguous":outcomes.count("SAME_BAR_STOP"),
+      "time_exit":outcomes.count("TIME_EXIT"),
+      "touch_0.30_before_sl":sum(int(x[f"{model}_touch03_before_stop"]) for x in rows),
+      "touch_0.30_before_sl_pct":round(100*sum(int(x[f"{model}_touch03_before_stop"]) for x in rows)/n,2),
+      "mean_net_per_trade_pct":round(sum(nets)/n,4),
+      "median_net_per_trade_pct":round(float(np.median(nets)),4),
+      "profit_factor":round(positive/negative,3) if negative>0 else None,
+      "net_positive_trades":sum(x>0 for x in nets)
+    }
+
+
+def subgroup_report(rows, field, buckets=None):
+    result={}
+    if buckets:
+        for label,fn in buckets:
+            group=[x for x in rows if fn(x)]
+            result[label]=summarize_trades(group)
+    else:
+        keys=sorted(set(str(x.get(field,"UNKNOWN")) for x in rows))
+        for key in keys:
+            group=[x for x in rows if str(x.get(field,"UNKNOWN"))==key]
+            result[key]=summarize_trades(group)
+    return result
 
 def main():
     ml_note="No ML/external AI. Deterministic V2.9 scanner plus closed-candle MTF, ADX/DMI, breakout-retest and reclaim intelligence."
@@ -1266,6 +1375,15 @@ def main():
                 entry_rejects["60M_SYMBOL_COOLDOWN"]=entry_rejects.get("60M_SYMBOL_COOLDOWN",0)+1;continue
             last_entry_by_symbol[sym]=result["entry_time"];trades.append(result)
         if ti and ti%500==0:print(f"Replay snapshots {ti}/{len(all_times)}; accepted trades={len(trades)}",flush=True)
+    # Persist raw trade rows before report aggregation for auditability.
+    raw_fields=list(trades[0]) if trades else []
+    raw_path=OUT/"v29-entry-micro-confirm-5m-trades.csv"
+    if raw_fields:
+        with raw_path.open("w",newline="",encoding="utf-8") as f:
+            writer=csv.DictWriter(f,fieldnames=raw_fields)
+            writer.writeheader()
+            writer.writerows(trades)
+
     def month_of(x):return __import__("datetime").datetime.fromtimestamp(x["entry_time"]/1000,__import__("datetime").timezone.utc).strftime("%Y-%m")
     months=sorted(set(month_of(x) for x in trades))
     monthly={m:summarize_trades([x for x in trades if month_of(x)==m]) for m in months}
@@ -1273,7 +1391,29 @@ def main():
     train=[x for x in trades if month_of(x) in ("2026-08","2026-09","2026-10")]
     holdout=[x for x in trades if month_of(x)=="2026-11"]
     overall=summarize_trades(trades)
-    report={"experiment":"V29-ENTRY-INTELLIGENCE-V2-PULLBACK-RECLAIM",
+    # Select a stop model on Aug-Oct training only, then reveal it on Nov holdout.
+    risk_train={model:summarize_risk_model(train,model) for model in RISK_MODELS}
+    eligible_risk=[(model,metrics) for model,metrics in risk_train.items()
+                   if metrics.get("trades",0)>=100 and metrics.get("profit_factor") is not None]
+    ranked_risk=sorted(eligible_risk,
+        key=lambda item:(item[1].get("mean_net_per_trade_pct",-999),
+                         item[1].get("profit_factor",0),
+                         item[1].get("target_first_pct",0)),reverse=True)
+    selected_risk_model=ranked_risk[0][0] if ranked_risk else "sl_120"
+    holdout_selected_risk=summarize_risk_model(holdout,selected_risk_model)
+    # Diagnostics to determine where entry quality works, using the same fixed baseline.
+    atr_buckets=[
+      ("ATR<1.5%",lambda x:float(x["atr_pct_15m"])<1.5),
+      ("ATR1.5-3%",lambda x:1.5<=float(x["atr_pct_15m"])<3.0),
+      ("ATR>=3%",lambda x:float(x["atr_pct_15m"])>=3.0)]
+    entry_diagnostics={
+      "by_atr_bucket":subgroup_report(trades,"atr_pct_15m",atr_buckets),
+      "by_confirmation_type":subgroup_report(trades,"confirmation_type"),
+      "by_side":subgroup_report(trades,"side"),
+      "by_btc_regime":subgroup_report(trades,"btc_trend"),
+      "by_confirmation_wait":subgroup_report(trades,"confirmation_wait_bars_5m")
+    }
+    report={"experiment":"V29-ENTRY-MICRO-CONFIRM-5M-RISK-SWEEP",
       "source":"Isolated replay derived from V2.9 deterministic scanner; original main branch untouched.",
       "period_utc":"2026-08-01 to 2026-11-30 inclusive; July warm-up","market":"Binance USD-M Futures USDT perpetuals",
       "universe":{"symbols_loaded":len(market),"max_pairs":MAX_PAIRS,"deep_analysis":TOP_ANALYSE,"display_top":TOP_DISPLAY,
@@ -1286,12 +1426,16 @@ def main():
         "soft_quality_score":"15m/1h/4h EMA alignment, ADX/DMI, MACD, RSI, BTC regime, breakout distance and EMA extension rank candidates; indicator disagreement is not a hard veto.",
         "entry_confirmation":"Retest/reclaim OR momentum continuation within 3 completed 5m candles; max absolute signal-close drift 0.40%; 5m volume is recorded as a soft feature, not a rejection gate."},
       "exits":{"stop":"Fixed 1.20%","target":"Fixed 0.30%","max_hold":"60 minutes after entry; next twelve complete 5m candles only",
-        "same_bar":"Same 5m candle target/SL counted SL-first; same-bar +0.30% excluded unless an earlier candle touched it",
+        "same_bar":"Same 5m candle target/SL counted SL-first; same-bar +0.30% excluded unless an earlier candle touched it; stop-distance alternatives replayed on identical bars.",
         "costs":"0.075% total round-trip fee (0.0375%/side) and 0.05% adverse slippage each side"},
       "counts":{"scanner_signals_before_quality_filter":scanner_signals,"quality_filter_top7_candidates":filter_qualified,"quality_filter_rejections":quality_rejects,
         "accepted_entries":len(trades),"entry_rejections":sum(entry_rejects.values()),"rejection_reasons":entry_rejects},
       "overall":overall,"train_aug_oct":summarize_trades(train),"holdout_nov":summarize_trades(holdout),
       "by_side":sides,"by_month":monthly,
+      "risk_stop_sensitivity_train_only":risk_train,
+      "selected_stop_model_from_aug_oct_only":selected_risk_model,
+      "selected_stop_model_november_holdout":holdout_selected_risk,
+      "entry_diagnostics_fixed_1.20_stop":entry_diagnostics,
       "data":{"checksum_verified_15m_monthly_archives":checksum_count,"checksum_verified_5m_monthly_archives":checksum_count_5m,"symbols_with_5m_data":len(market5m),"missing_5m_archives":missing_5m,"november_symbol_failures":len(failures),"missing_prior_months":missing},
       "deployment_gate":"NO DEPLOY unless November holdout mean net/trade > 0 and PF > 1.0; minimum 100 holdout trades recommended before promotion.",
       "caveats":["5m OHLC still cannot establish exact intrabar sequence; ambiguous target/SL candles counted SL-first. MAE/MFE use only the active trade window through the exit bar.",
