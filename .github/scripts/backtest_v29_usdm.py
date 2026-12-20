@@ -11,7 +11,8 @@ threshold/TP both fall inside the same 15m candle, SL is conservatively
 assumed first.
 """
 from __future__ import annotations
-import argparse, csv, json, math, os, re, sys, time, urllib.parse, urllib.request
+import argparse, csv, json, math, os, re, sys, time, urllib.parse, urllib.request, io, zipfile, xml.etree.ElementTree as ET
+from concurrent.futures import ThreadPoolExecutor, as_completed
 from datetime import datetime, timezone
 from pathlib import Path
 import numpy as np
@@ -30,86 +31,180 @@ ENTRY_SCORE = 60.0
 EXCLUDED_ASSETS = {"USDC","FDUSD","TUSD","USDP","DAI","BUSD","USDE","USDS","USTC"}
 LEVERAGED_SUFFIX = re.compile(r"(UP|DOWN|BULL|BEAR|[235]L|[235]S)USDT$")
 
-def http_json(path: str, params: dict | None = None, attempts: int = 7):
-    query = urllib.parse.urlencode(params or {})
-    suffix = ("?" + query) if query else ""
-    hosts = [BASE] + FALLBACKS
-    last = None
+ARCHIVE_BASE = "https://data.binance.vision/data/futures/um/monthly/klines"
+S3_BASE = "https://s3-ap-northeast-1.amazonaws.com/data.binance.vision/"
+
+def fetch_archive_zip(symbol: str, month: str, attempts: int=4):
+    filename=f"{symbol}-15m-{month}.zip"
+    url=f"{ARCHIVE_BASE}/{symbol}/15m/{filename}"
     for attempt in range(attempts):
-        for host in hosts:
-            req = urllib.request.Request(
-                host + path + suffix,
-                headers={"User-Agent":"SPLED-V2.9-historical-replay/1.0","Accept":"application/json"})
+        req=urllib.request.Request(url,headers={"User-Agent":"SPLED-V2.9-USD-M-Historical-Replay/1.0"})
+        try:
+            with urllib.request.urlopen(req,timeout=40) as response:
+                return response.read()
+        except urllib.error.HTTPError as exc:
+            if exc.code == 404:
+                return None
+            if exc.code in (429,500,502,503,504):
+                time.sleep(min(20,2**attempt))
+                continue
+            raise
+        except Exception:
+            if attempt+1>=attempts:
+                raise
+            time.sleep(min(20,2**attempt))
+    return None
+
+def parse_archive_rows(blob: bytes):
+    if not blob:
+        return []
+    with zipfile.ZipFile(io.BytesIO(blob)) as archive:
+        names=[n for n in archive.namelist() if n.lower().endswith(".csv")]
+        if not names:
+            return []
+        rows=[]
+        with archive.open(names[0]) as raw:
+            reader=csv.reader(io.TextIOWrapper(raw,encoding="utf-8"))
+            for row in reader:
+                if not row or row[0].strip().lower() in ("open_time","open time"):
+                    continue
+                try:
+                    if len(row)<8: continue
+                    rows.append(tuple(float(row[i]) for i in range(8)))
+                except (ValueError,TypeError):
+                    continue
+        return rows
+
+def list_um_archive_symbols():
+    symbols=[]
+    params={"list-type":"2","prefix":"data/futures/um/monthly/klines/","delimiter":"/","max-keys":"1000"}
+    token=None
+    while True:
+        p=dict(params)
+        if token: p["continuation-token"]=token
+        url=S3_BASE+"?"+urllib.parse.urlencode(p)
+        req=urllib.request.Request(url,headers={"User-Agent":"SPLED-V2.9-archive-index/1.0"})
+        with urllib.request.urlopen(req,timeout=45) as response:
+            body=response.read()
+        root=ET.fromstring(body)
+        ns={"s":"http://s3.amazonaws.com/doc/2006-03-01/"}
+        for item in root.findall(".//s:CommonPrefixes/s:Prefix",ns):
+            if item.text:
+                symbols.append(item.text.rstrip("/").split("/")[-1])
+        node=root.find("s:NextContinuationToken",ns)
+        token=node.text if node is not None else None
+        if not token:
+            break
+    return sorted(set(symbols))
+
+def month_end_metrics(blob: bytes, last_open: int):
+    rows=parse_archive_rows(blob)
+    tail=[r for r in rows if int(r[0])<=last_open]
+    if len(tail)<97:
+        return None
+    tail=tail[-97:]
+    last_ts=int(tail[-1][0])
+    if last_open-last_ts > 4*INTERVAL_MS:
+        return None
+    old_close=float(tail[0][4])
+    last_close=float(tail[-1][4])
+    if old_close<=0 or last_close<=0:
+        return None
+    qvol=sum(float(r[7]) for r in tail[-96:])
+    change=(last_close/old_close-1.0)*100.0
+    return qvol,change,last_ts
+
+def get_historical_universe(last_open: int, max_symbols: int):
+    all_names=list_um_archive_symbols()
+    candidates=[]
+    for sym in all_names:
+        if not sym.endswith("USDT") or "_" in sym:
+            continue
+        base_asset=sym[:-4]
+        if base_asset in EXCLUDED_ASSETS or LEVERAGED_SUFFIX.search(sym):
+            continue
+        candidates.append(sym)
+    print(f"ARCHIVE_USDM_SYMBOL_PREFIXES={len(all_names)} USDT_PERP_CANDIDATES={len(candidates)}",flush=True)
+    ranked=[]
+    nov_cache={}
+    done=0
+    with ThreadPoolExecutor(max_workers=12) as pool:
+        jobs={pool.submit(fetch_archive_zip,sym,"2026-11"):sym for sym in candidates}
+        for future in as_completed(jobs):
+            sym=jobs[future]
             try:
-                with urllib.request.urlopen(req, timeout=35) as response:
-                    return json.loads(response.read())
+                blob=future.result()
+                if not blob:
+                    continue
+                metrics=month_end_metrics(blob,last_open)
+                if metrics is None:
+                    continue
+                qvol,change,last_ts=metrics
+                if qvol<1_000_000.0:
+                    continue
+                ranked.append((rank_score(change,qvol),sym,qvol,change))
+                nov_cache[sym]=blob
             except Exception as exc:
-                last = exc
-                code = getattr(exc, "code", None)
-                if code == 429 or code == 418:
-                    time.sleep(min(60, 8 * (attempt + 1)))
-                elif code is not None and code >= 500:
-                    time.sleep(1.5 * (attempt + 1))
-                else:
-                    time.sleep(0.3)
-    raise RuntimeError(f"Binance request failed {path}: {last}")
+                print(f"NOV_ARCHIVE_WARNING={sym}:{str(exc)[:100]}",flush=True)
+            done+=1
+            if done%100==0 or done==len(candidates):
+                print(f"UNIVERSE_PROGRESS={done}/{len(candidates)} qualified={len(ranked)}",flush=True)
+    ranked.sort(reverse=True)
+    ranked=ranked[:max_symbols]
+    symbols=[x[1] for x in ranked]
+    nov_cache={sym:nov_cache[sym] for sym in symbols}
+    return symbols,len(candidates),len(ranked),nov_cache,ranked
+
+def fill_arrays_from_zip(blob, si, fetch_start, n_times, opens, highs, lows, closes, volumes, quotevol):
+    if not blob: return 0
+    count=0
+    rows=parse_archive_rows(blob)
+    for row in rows:
+        open_time=int(row[0])
+        diff=open_time-fetch_start
+        if diff<0 or diff%INTERVAL_MS:
+            continue
+        idx=diff//INTERVAL_MS
+        if idx<0 or idx>=n_times:
+            continue
+        opens[si,idx]=row[1]
+        highs[si,idx]=row[2]
+        lows[si,idx]=row[3]
+        closes[si,idx]=row[4]
+        volumes[si,idx]=row[5]
+        quotevol[si,idx]=row[7]
+        count+=1
+    return count
+
+def download_months_for_universe(symbols, months, nov_cache, fetch_start, n_times,
+                                 opens, highs, lows, closes, volumes, quotevol):
+    total=0
+    for si,sym in enumerate(symbols):
+        total+=fill_arrays_from_zip(nov_cache.get(sym),si,fetch_start,n_times,
+            opens,highs,lows,closes,volumes,quotevol)
+    tasks=[(sym,month) for sym in symbols for month in months if month!="2026-11"]
+    complete=0
+    failures=[]
+    symbol_to_idx={sym:i for i,sym in enumerate(symbols)}
+    with ThreadPoolExecutor(max_workers=12) as pool:
+        jobs={pool.submit(fetch_archive_zip,sym,month):(sym,month) for sym,month in tasks}
+        for future in as_completed(jobs):
+            sym,month=jobs[future]
+            try:
+                blob=future.result()
+                if blob:
+                    si=symbol_to_idx[sym]
+                    total+=fill_arrays_from_zip(blob,si,fetch_start,n_times,
+                        opens,highs,lows,closes,volumes,quotevol)
+            except Exception as exc:
+                failures.append((sym,month,str(exc)[:180]))
+            complete+=1
+            if complete%100==0 or complete==len(tasks):
+                print(f"MONTHLY_DATA_PROGRESS={complete}/{len(tasks)} rows_loaded={total} failures={len(failures)}",flush=True)
+    return total,failures
 
 def rank_score(change_pct: float, quote_volume: float) -> float:
     return abs(change_pct) * 0.70 + math.log1p(max(0.0, quote_volume)) * 0.30
-
-def get_symbol_universe():
-    info = http_json("/fapi/v1/exchangeInfo")
-    tickers = http_json("/fapi/v1/ticker/24hr")
-    eligible = set()
-    for s in info.get("symbols", []):
-        sym = s.get("symbol", "")
-        if (s.get("status") == "TRADING" and s.get("quoteAsset") == "USDT"
-            and s.get("contractType") == "PERPETUAL" and s.get("marginAsset") == "USDT"
-            and s.get("baseAsset") not in EXCLUDED_ASSETS
-            and not LEVERAGED_SUFFIX.search(sym)):
-            eligible.add(sym)
-    ranked = []
-    for t in tickers:
-        sym = t.get("symbol")
-        if sym not in eligible:
-            continue
-        qv = float(t.get("quoteVolume", 0) or 0)
-        if qv < 1_000_000:
-            continue
-        change = float(t.get("priceChangePercent", 0) or 0)
-        ranked.append((rank_score(change, qv), sym, qv, change))
-    ranked.sort(reverse=True)
-    ranked = ranked[:TOP_DISCOVERY]
-    return [(x[1],x[2],x[3]) for x in ranked], len(eligible), len(ranked)
-
-def fetch_symbol_klines(symbol: str, start_ms: int, end_ms: int):
-    rows = []
-    cursor = start_ms
-    while cursor <= end_ms:
-        time.sleep(0.32)
-        batch = http_json("/fapi/v1/klines", {
-            "symbol": symbol, "interval":"15m",
-            "startTime":cursor, "endTime":end_ms, "limit":1500})
-        if not batch:
-            break
-        rows.extend(batch)
-        last_open = int(batch[-1][0])
-        next_cursor = last_open + INTERVAL_MS
-        if next_cursor <= cursor:
-            break
-        cursor = next_cursor
-        if len(batch) < 1500:
-            break
-    return rows
-
-def ema_py(values, period):
-    if len(values) < period:
-        return 0.0
-    k = 2.0 / (period + 1.0)
-    e = float(np.mean(values[:period]))
-    for x in values[period:]:
-        e = float(x) * k + e * (1.0-k)
-    return e
 
 @njit
 def _ema(a, period):
@@ -389,22 +484,25 @@ def main():
     outdir=Path(args.out)
     outdir.mkdir(parents=True,exist_ok=True)
 
-    now_ms=int(time.time()*1000)
-    last_open=(now_ms//INTERVAL_MS)*INTERVAL_MS-INTERVAL_MS
+    # Latest complete 90-day calendar window in the Binance monthly archive.
+    # Sep 1 00:00 through Nov 30 00:00 UTC = exactly 90 days; last candle opens Nov 29 23:45.
+    from datetime import datetime, timedelta
+    test_end_dt=datetime(2026,11,30,0,0,tzinfo=timezone.utc)
+    test_start_dt=test_end_dt-timedelta(days=args.days)
+    eval_start_open=int(test_start_dt.timestamp()*1000)
+    test_end_exclusive=int(test_end_dt.timestamp()*1000)
+    last_open=test_end_exclusive-INTERVAL_MS
     warmup_bars=args.warmup_days*96
-    eval_start_open=last_open-args.days*24*60*60*1000
-    fetch_start=((eval_start_open//INTERVAL_MS)-warmup_bars)*INTERVAL_MS
+    fetch_start=eval_start_open-warmup_bars*INTERVAL_MS
     n_times=(last_open-fetch_start)//INTERVAL_MS+1
     first_eval=(eval_start_open-fetch_start)//INTERVAL_MS
-    print(f"TEST_WINDOW_UTC={datetime.fromtimestamp(eval_start_open/1000,tz=timezone.utc).isoformat()} to {datetime.fromtimestamp((last_open+INTERVAL_MS)/1000,tz=timezone.utc).isoformat()}",flush=True)
+    print(f"TEST_WINDOW_UTC={datetime.fromtimestamp(eval_start_open/1000,tz=timezone.utc).isoformat()} to {test_end_dt.isoformat()}",flush=True)
     print(f"DATA_START_UTC={datetime.fromtimestamp(fetch_start/1000,tz=timezone.utc).isoformat()} bars={n_times}",flush=True)
 
-    listed,eligible_count,ranked_count=get_symbol_universe()
-    listed=listed[:args.max_symbols]
-    symbols=[x[0] for x in listed]
-    print(f"ELIGIBLE_PERPETUALS={eligible_count} CURRENT_LIQUID_RANKED={ranked_count} FETCH_UNIVERSE={len(symbols)}",flush=True)
+    symbols,eligible_count,ranked_count,nov_cache,ranked=get_historical_universe(last_open,args.max_symbols)
+    print(f"ARCHIVE_ACTIVE_LIQUID_UNIVERSE={ranked_count} SYMBOLS_SELECTED={len(symbols)}",flush=True)
     if "BTCUSDT" not in symbols:
-        raise RuntimeError("BTCUSDT is absent from the historical universe; cannot reproduce the BTC regime gate.")
+        raise RuntimeError("BTCUSDT is absent from the historical Nov 2026 liquid USD-M archive universe.")
     n=len(symbols)
     opens=np.full((n,n_times),np.nan,dtype=np.float64)
     highs=np.full((n,n_times),np.nan,dtype=np.float64)
@@ -413,32 +511,23 @@ def main():
     volumes=np.full((n,n_times),np.nan,dtype=np.float32)
     quotevol=np.full((n,n_times),np.nan,dtype=np.float64)
 
-    failures=[]
-    for si,sym in enumerate(symbols):
-        try:
-            rows=fetch_symbol_klines(sym,fetch_start,last_open)
-            for row in rows:
-                idx=(int(row[0])-fetch_start)//INTERVAL_MS
-                if idx<0 or idx>=n_times:
-                    continue
-                opens[si,idx]=float(row[1])
-                highs[si,idx]=float(row[2])
-                lows[si,idx]=float(row[3])
-                closes[si,idx]=float(row[4])
-                volumes[si,idx]=float(row[5])
-                quotevol[si,idx]=float(row[7])
-        except Exception as exc:
-            failures.append((sym,str(exc)[:180]))
-        if (si+1)%25==0 or si+1==n:
-            print(f"DATA_PROGRESS={si+1}/{n} symbols | failed={len(failures)}",flush=True)
+    month_list=[]
+    cursor=datetime.fromtimestamp(fetch_start/1000,tz=timezone.utc).replace(day=1)
+    last_month=datetime.fromtimestamp(last_open/1000,tz=timezone.utc).replace(day=1)
+    while cursor<=last_month:
+        month_list.append(cursor.strftime("%Y-%m"))
+        if cursor.month==12:
+            cursor=cursor.replace(year=cursor.year+1,month=1)
+        else:
+            cursor=cursor.replace(month=cursor.month+1)
+    rows_loaded,failures=download_months_for_universe(
+        symbols,month_list,nov_cache,fetch_start,n_times,
+        opens,highs,lows,closes,volumes,quotevol)
+    print(f"HISTORICAL_CANDLES_LOADED={rows_loaded} MONTHS={month_list} FILE_ERRORS={len(failures)}",flush=True)
     if failures:
         (outdir/"data_failures.json").write_text(json.dumps(failures,indent=2))
-    if len(failures)>max(5,int(n*0.05)):
-        raise RuntimeError(f"Too many symbols failed historical download: {len(failures)}/{n}")
-
-    # Use cumulative quote-volume sums for historical rolling-24h discovery ranking.
-    q_safe=np.nan_to_num(quotevol,nan=0.0)
-    q_cum=np.cumsum(q_safe,axis=1,dtype=np.float64)
+    if rows_loaded==0:
+        raise RuntimeError("No historical USD-M candles could be loaded from the official archive.")
     symbol_index={s:i for i,s in enumerate(symbols)}
     btc_idx=symbol_index["BTCUSDT"]
     # Compact per-entry state.
@@ -506,8 +595,8 @@ def main():
         btc_1h=build_1h_closes(closes,btc_idx,t,4,80)
         btc_trend=0
         if btc_1h is not None:
-            e9=ema_py(btc_1h[-50:],9)
-            e21=ema_py(btc_1h[-50:],21)
+            e9=ema_py(btc_1h,9)
+            e21=ema_py(btc_1h,21)
             if e9>e21*1.001: btc_trend=1
             elif e9<e21*0.999: btc_trend=-1
 
@@ -591,6 +680,11 @@ def main():
         "engine":"SPLED V2.9 original technical scanner + USD-M Futures + single immutable entry/SL/TP",
         "test_start_utc":datetime.fromtimestamp(eval_start_open/1000,tz=timezone.utc).isoformat(),
         "test_end_utc":datetime.fromtimestamp((last_open+INTERVAL_MS)/1000,tz=timezone.utc).isoformat(),
+        "data_source":"Binance official USD-M monthly kline archive (futures/um/monthly/klines), Sep-Nov 2026; 14-day warm-up from Aug 18.",
+        "universe_method":"USD-M archive-listed USDT symbols with Nov 29 2026 rolling-24h quote volume >= 1,000,000; ranked by original V2.9 discovery formula; max 500.",
+        "historical_archive_candidate_count":eligible_count,
+        "monthly_archive_files_requested":len(symbols)*len(month_list),
+        "historical_candles_loaded":rows_loaded,
         "warmup_days":args.warmup_days,"test_days":args.days,
         "universe_eligible_current":eligible_count,"current_liquid_ranked":ranked_count,
         "symbols_downloaded":len(symbols),"symbols_download_failed":len(failures),
@@ -616,7 +710,7 @@ def main():
         "target_hit_pct_within_horizon":(sum(1 for p in all_trades if p["target_60"])/eligible_horizon*100 if eligible_horizon else 0.0),
         "sl_first_within_horizon":sum(1 for p in all_trades if p["sl_60"]),
         "open_or_no_exit_by_test_end":open_count,
-        "caution":"Current-contract universe creates survivorship bias. 15m OHLC replay cannot resolve exact intrabar path; same-bar SL takes precedence. App scans more frequently than this 15m close replay. Open trades are censored and shown separately.",
+        "caution":"Archive-derived November USD-M universe creates survivorship bias and may not include contracts delisted before Nov 2026. Historical 15m OHLC replay cannot resolve exact intrabar path; same-bar SL takes precedence. App scans more frequently than this 15m close replay. Open trades are censored and shown separately.",
     }
     (outdir/"summary.json").write_text(json.dumps(summary,indent=2))
     fields=["trade_id","symbol","side_text","score","signal_entry","entry","stop","target",
