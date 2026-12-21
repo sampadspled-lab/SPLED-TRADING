@@ -1,0 +1,84 @@
+name: SPLED Lab V2.9 Intelligent Entry Exit 1m Research
+
+on:
+  workflow_dispatch:
+  push:
+    branches:
+      - research/v29-intelligent-entry-exit-1m
+    paths:
+      - ".github/scripts/backtest_v29_usdm_intelligent_entry_exit_1m.py"
+      - ".github/workflows/v29-intelligent-entry-exit-1m.yml"
+
+permissions:
+  contents: write
+
+concurrency:
+  group: spled-lab-v29-intelligent-entry-exit-1m
+  cancel-in-progress: false
+
+jobs:
+  replay:
+    name: Compile, self-test and replay 1m USD-M entries
+    runs-on: ubuntu-latest
+    timeout-minutes: 360
+    steps:
+      - name: Checkout isolated Sampadspled Lab research branch
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ github.ref_name }}
+          fetch-depth: 0
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Install numerical dependency
+        run: python -m pip install --disable-pip-version-check numpy
+
+      - name: Compile V2.9 base engine and new intelligence replay
+        shell: bash
+        run: |
+          set -euo pipefail
+          python -m py_compile \
+            .github/scripts/backtest_v29_usdm_shortterm_nonml_fix.py \
+            .github/scripts/backtest_v29_usdm_intelligent_entry_exit_1m.py
+          echo "PASS: both deterministic research scripts compile."
+
+      - name: Run self-tests and 1m intelligent entry/exit replay
+        shell: bash
+        run: |
+          set -euo pipefail
+          python -u .github/scripts/backtest_v29_usdm_intelligent_entry_exit_1m.py 2>&1 | tee v29-intelligent-entry-exit-1m.log
+
+      - name: Publish research outputs only to isolated branch
+        if: success()
+        shell: bash
+        run: |
+          set -euo pipefail
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add \
+            results/v29-1m-hybrid-replay-summary.md \
+            results/v29-1m-hybrid-replay-summary.json \
+            results/v29-1m-hybrid-replay-trades.csv \
+            v29-intelligent-entry-exit-1m.log
+          if git diff --cached --quiet; then
+            echo "No new research report changes to publish."
+            exit 0
+          fi
+          git commit -m "Publish V2.9 intelligent entry exit 1m replay"
+          git push origin "HEAD:${GITHUB_REF_NAME}"
+
+      - name: Upload replay reports and log
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: SPLED-Lab-V29-Intelligent-Entry-Exit-1m
+          path: |
+            results/v29-1m-hybrid-replay-summary.md
+            results/v29-1m-hybrid-replay-summary.json
+            results/v29-1m-hybrid-replay-trades.csv
+            v29-intelligent-entry-exit-1m.log
+          if-no-files-found: warn
+          retention-days: 30
