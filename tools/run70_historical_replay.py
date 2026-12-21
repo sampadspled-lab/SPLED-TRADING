@@ -113,10 +113,20 @@ def atr(rows, period=14):
 def build_signal(symbol, rows15, rows1h, rows4h, change, btc_regime):
     if len(rows15) < 100 or len(rows1h) < 30 or len(rows4h) < 30: return None
     c15 = [r[4] for r in rows15]; vol = [r[5] for r in rows15]
+    last = c15[-1]
+    if last <= 0: return None
+    # Apply the cheap independent gates first. The APK formula is unchanged;
+    # this only avoids calculating MACD/RSI for candles that already fail.
+    a = atr(rows15)
+    atr_pct = a/last*100.0
+    avg_vol = max(sum(vol[-21:-1])/20, 1e-10)
+    vr = vol[-1]/avg_vol
+    if vr < 1.50 or not (0.80 <= atr_pct <= 4.5): return None
     c1h = [r[4] for r in rows1h]; c4h = [r[4] for r in rows4h]
     fast, slow = ema(c15[-60:],9), ema(c15[-60:],21)
     hfast, hslow = ema(c1h[-50:],9), ema(c1h[-50:],21)
     ffast, fslow = ema(c4h[-50:],9), ema(c4h[-50:],21)
+    if fast <= 0 or slow <= 0: return None
     rs = rsi_series(c15); r = rs[-1] if rs else 50.0
     ml = ema(c15,12) - ema(c15,26)
     macd_vals = [ema(c15[:idx],12)-ema(c15[:idx],26) for idx in range(26, len(c15)+1)]
@@ -124,12 +134,6 @@ def build_signal(symbol, rows15, rows1h, rows4h, change, btc_regime):
     prior_rsi = rsi_series(c15[:-20])
     bull_div = len(c15)>=40 and min(c15[-20:]) < min(c15[-40:-20]) and sum(rs[-20:])/20 > sum(prior_rsi[-20:])/20
     bear_div = len(c15)>=40 and max(c15[-20:]) > max(c15[-40:-20]) and sum(rs[-20:])/20 < sum(prior_rsi[-20:])/20
-    a = atr(rows15); last = c15[-1]
-    if last <= 0 or fast <= 0 or slow <= 0: return None
-    atr_pct = a/last*100.0
-    avg_vol = max(sum(vol[-21:-1])/20, 1e-10)
-    vr = vol[-1]/avg_vol
-    if vr < 1.50 or not (0.80 <= atr_pct <= 4.5): return None
     lv = sum([fast>slow, hfast>hslow, ffast>fslow, mbull,
               (48.0<=r<=72.0) or bull_div, change > -4.0])
     sv = sum([fast<slow, hfast<hslow, ffast<fslow, mbear,
