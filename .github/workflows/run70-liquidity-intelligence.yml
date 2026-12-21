@@ -1,0 +1,46 @@
+name: Run70 USD-M Liquidity Intelligence Replay
+
+on:
+  push:
+    branches:
+      - run70-liquidity-intelligence-test
+    paths:
+      - tools/run70_liquidity_intelligence.py
+      - tools/run70_historical_replay.py
+      - .github/workflows/run70-liquidity-intelligence.yml
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: run70-liquidity-intelligence-replay
+  cancel-in-progress: false
+
+jobs:
+  replay:
+    name: Replay #70 with liquidity intelligence
+    runs-on: ubuntu-latest
+    timeout-minutes: 55
+    steps:
+      - name: Checkout isolated experiment branch
+        uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Run 90-day USD-M replay
+        shell: bash
+        run: |
+          set -euo pipefail
+          python -u tools/run70_liquidity_intelligence.py             --days 90             --symbols 25             --top-signals 7             --output run70_liquidity_report
+
+      - name: Upload report and event-level diagnostics
+        uses: actions/upload-artifact@v4
+        with:
+          name: SPLED-Run70-USDM-Liquidity-Intelligence-90D
+          path: run70_liquidity_report/
+          if-no-files-found: error
+          retention-days: 14
