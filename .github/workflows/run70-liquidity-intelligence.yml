@@ -1,9 +1,9 @@
-name: Run70 USD-M Liquidity Intelligence Replay
+name: Run70 False-Breakdown Detector Test
 
 on:
   push:
     branches:
-      - run70-liquidity-intelligence-test
+      - run70-false-breakdown-detector-test
     paths:
       - tools/run70_liquidity_intelligence.py
       - tools/run70_historical_replay.py
@@ -40,7 +40,7 @@ jobs:
       - name: Upload report and event-level diagnostics
         uses: actions/upload-artifact@v4
         with:
-          name: SPLED-Run70-USDM-Liquidity-Intelligence-90D
+          name: SPLED-Run70-False-Breakdown-Detector-90D
           path: run70_liquidity_report/
           if-no-files-found: error
           retention-days: 14
