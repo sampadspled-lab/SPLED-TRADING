@@ -1,0 +1,49 @@
+name: Run70 USD-M Historical Signal Replay
+
+on:
+  push:
+    branches:
+      - run70-usdm-backtest-isolated
+    paths:
+      - tools/run70_historical_replay.py
+      - .github/workflows/run70-historical-replay.yml
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: run70-usdm-historical-replay
+  cancel-in-progress: false
+
+jobs:
+  replay:
+    name: Replay #70 signal engine on USD-M candles
+    runs-on: ubuntu-latest
+    timeout-minutes: 55
+    steps:
+      - name: Checkout isolated test branch
+        uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Run 90-day historical replay
+        shell: bash
+        run: |
+          set -euo pipefail
+          python -u tools/run70_historical_replay.py \
+            --days 90 \
+            --symbols 25 \
+            --top-signals 7 \
+            --output run70_report
+
+      - name: Upload replay report and signal events
+        uses: actions/upload-artifact@v4
+        with:
+          name: SPLED-Run70-USDM-90D-Historical-Replay
+          path: run70_report/
+          if-no-files-found: error
+          retention-days: 14
