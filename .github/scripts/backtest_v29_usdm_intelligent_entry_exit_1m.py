@@ -660,7 +660,8 @@ def build_trade(signal, rows15, i15, rows1, baseline=False):
 def self_test():
     # 15 x 1m aggregate must preserve first open, extrema, last close and summed volume.
     sample = []
-    start = 1_700_000_000_000
+    # Align synthetic data to a 15m bucket boundary; aggregation intentionally rejects partial buckets.
+    start = (1_700_000_000_000 // BAR_15M) * BAR_15M
     for index in range(15):
         sample.append([start + index * BAR_1M, 100 + index, 102 + index, 99 + index,
                        101 + index, 2, 200])
