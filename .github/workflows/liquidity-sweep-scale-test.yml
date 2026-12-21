@@ -1,0 +1,45 @@
+name: Liquidity Sweep Large-Scale Replay
+
+on:
+  push:
+    branches: [liquidity-sweep-scale-test]
+    paths:
+      - tools/run_liquidity_sweep_scale_test.py
+      - tools/run70_liquidity_intelligence.py
+      - .github/workflows/liquidity-sweep-scale-test.yml
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: liquidity-sweep-large-scale-replay
+  cancel-in-progress: false
+
+jobs:
+  replay:
+    name: Multi-asset sweep and microstructure replay
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    steps:
+      - name: Checkout isolated experiment branch
+        uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Run broad historical replay
+        shell: bash
+        run: |
+          set -euo pipefail
+          python -u tools/run_liquidity_sweep_scale_test.py --days 120 --symbols 60 --metadata-symbol-limit 25 --output liquidity_sweep_report
+
+      - name: Upload event diagnostics and report
+        uses: actions/upload-artifact@v4
+        with:
+          name: SPLED-Liquidity-Sweep-Large-Scale-120D
+          path: liquidity_sweep_report/
+          if-no-files-found: error
+          retention-days: 14
