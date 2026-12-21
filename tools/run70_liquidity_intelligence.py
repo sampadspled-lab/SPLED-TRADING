@@ -635,3 +635,5 @@ def main():
 
 if __name__ == "__main__":
     main()
+
+# Trigger the isolated replay workflow after the workflow file was added.
