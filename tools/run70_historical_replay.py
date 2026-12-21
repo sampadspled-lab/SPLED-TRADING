@@ -289,15 +289,21 @@ def main():
             if len(c1)<30 or len(c4)<30: continue
             change=(r15[-1][4]/r15[-97][1]-1.0)*100.0
             sig=build_signal(s,r15,c1,c4,change,btc_regime)
-            if sig and sig["score"]>=60.0: candidates.append((sig,i))
+            if sig and sig["score"]>=55.0: candidates.append((sig,i))
         candidates.sort(key=lambda x:x[0]["score"],reverse=True)
         for sig,i in candidates[:args.top_signals]:
             out=outcome(sig,data[sig["symbol"]],i)
-            signal_rows.append({"decision_time_utc":datetime.fromtimestamp(ts/1000,tz=timezone.utc).isoformat(),**sig,**out})
+            signal_rows.append({"decision_time_utc":datetime.fromtimestamp(ts/1000,tz=timezone.utc).isoformat(),
+                                "paper_engine_eligible":sig["score"]>=60.0,**sig,**out})
         if scans%500==0: print(f"Replayed {scans} decision points; selected signal events={len(signal_rows)}",flush=True)
     n=len(signal_rows); n03=sum(x["touch_03_before_sl"] for x in signal_rows)
     nt=sum(x["target_before_sl"] for x in signal_rows); ns=sum(x["sl_first"] for x in signal_rows)
     nu=sum(x["status"] in ("UNRESOLVED","PLUS_0_3_BEFORE_SL_UNRESOLVED") for x in signal_rows)
+    eligible=[x for x in signal_rows if x["paper_engine_eligible"]]
+    en=len(eligible); en03=sum(x["touch_03_before_sl"] for x in eligible)
+    ent=sum(x["target_before_sl"] for x in eligible); ens=sum(x["sl_first"] for x in eligible)
+    enu=sum(x["status"] in ("UNRESOLVED","PLUS_0_3_BEFORE_SL_UNRESOLVED") for x in eligible)
+    epct=lambda x:(100.0*x/en) if en else 0.0
     resolved=n-nu; pct=lambda x:(100.0*x/n) if n else 0.0
     start_dt=datetime.fromtimestamp(test_start/1000,tz=timezone.utc).isoformat()
     end_dt=datetime.fromtimestamp(end_ms/1000,tz=timezone.utc).isoformat()
@@ -321,11 +327,13 @@ def main():
         "The APK scans every 3 minutes using the in-progress 15m candle and a larger rolling universe (up to 500 discovered / 250 analyzed). This replay uses completed 15m candles and a 25-symbol current-liquidity sample, so it is a bounded approximation of that live scan—not an exact reproduction of historical membership or 3-minute intra-candle signals."]
     report="\n".join(md)+"\n"
     open(os.path.join(args.output,"report.md"),"w").write(report)
-    cols=["decision_time_utc","symbol","side","score","entry","stop","target","stop_pct","votes","rsi","vol_ratio","atr_pct","btc_regime","touch_03_before_sl","target_before_sl","sl_first","status","bars_to_03","bars_to_target","bars_to_sl"]
+    cols=["decision_time_utc","paper_engine_eligible","symbol","side","score","entry","stop","target","stop_pct","votes","rsi","vol_ratio","atr_pct","btc_regime","touch_03_before_sl","target_before_sl","sl_first","status","bars_to_03","bars_to_target","bars_to_sl"]
     with open(os.path.join(args.output,"signals.csv"),"w",newline="") as f:
         w=csv.DictWriter(f,fieldnames=cols); w.writeheader(); w.writerows(signal_rows)
     summary={"start_utc":start_dt,"end_utc":end_dt,"symbols":symbols,"candidate_symbols":active_count,
              "available_symbols":len(symbols),"signal_events":n,"plus_0_3_before_sl":n03,
+             "paper_engine_eligible_events":en,"eligible_plus_0_3_before_sl":en03,
+             "eligible_target_before_sl":ent,"eligible_sl_first":ens,"eligible_unresolved":enu,
              "plus_0_3_before_sl_pct":pct(n03),"target_before_sl":nt,"target_before_sl_pct":pct(nt),
              "sl_first":ns,"sl_first_pct":pct(ns),"unresolved":nu,"unresolved_pct":pct(nu),"scans":scans}
     open(os.path.join(args.output,"summary.json"),"w").write(json.dumps(summary,indent=2))
