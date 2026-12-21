@@ -289,9 +289,9 @@ def micro_score(sig, minute, book, metric, funding):
     crowded_funding = funding is not None and ((side == "LONG" and funding > 0.0015) or (side == "SHORT" and funding < -0.0015))
     # Keep a valid, current depth observation mandatory. Directional flow and
     # the book must not be strongly opposed. Remaining conditions form a vote.
-    pass_gate = (book_ok and available >= 7 and score >= 4 and
-                 (flow15a is None or flow15a > -0.08) and booka > -0.20 and
-                 not crowded_funding)
+     # Experimental false-breakdown detector; test-only, sampled at/before decision time.
+    pass_gate = (bool(minute.get("sweep_reclaim")) and
+                 flow5a is not None and flow5a >= 0.0)
     return {
         "micro_score": score, "micro_available": available, "micro_pass": pass_gate,
         "micro_checks": checks, "book_imbalance_aligned": booka, "book_band_pct": level,
