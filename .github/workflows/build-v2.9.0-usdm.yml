@@ -7,6 +7,8 @@ on:
     paths:
       - 'v2.9.0-usdm/SPLED_TRADING_V2_9_0_SPOT_BASE_SOURCE.zip'
       - '.github/scripts/upgrade_v29_usdm.py'
+      - '.github/scripts/MarketStructurePolicyTest.kt'
+      - '.github/patch_gzip/**'
       - '.github/workflows/build-v2.9.0-usdm.yml'
 
 permissions:
@@ -33,9 +35,18 @@ jobs:
       - uses: gradle/actions/setup-gradle@v4
         with:
           gradle-version: '8.9'
-      - name: Convert V2.9 source from Spot to USD-M Futures
+      - name: Convert original V2.9 source to USD-M Futures
         run: python3 .github/scripts/upgrade_v29_usdm.py
-      - name: Inspect V2.9 signal engine for historical replay
+      - name: Reassemble and verify intraday patch
+        run: |
+          set -euo pipefail
+          mkdir -p .github/scripts
+          cat .github/patch_gzip/part_*.b64 | tr -d '\n' | base64 --decode | gzip --decompress > .github/scripts/patch_intraday_intelligence.py
+          echo '7d2c2be6ee2be2ff91e45ec95c12fb129264ac50df0dfad75ec6ab30211df068  .github/scripts/patch_intraday_intelligence.py' | sha256sum --check -
+          python3 -m py_compile .github/scripts/patch_intraday_intelligence.py
+      - name: Add 1m false-break intelligence and 1s live-price manager
+        run: python3 .github/scripts/patch_intraday_intelligence.py
+      - name: Inspect V2.9 signal engine
         run: python3 .github/scripts/inspect_v29_engine.py
       - name: Run Android unit tests
         working-directory: .work/source
@@ -53,7 +64,7 @@ jobs:
       - name: Upload V2.9 USD-M APK and converted source
         uses: actions/upload-artifact@v4
         with:
-          name: SPLED-TRADING-V2.9.0-USDM-debug-APK
+          name: SPLED-V2.9-USDM-1M-STRUCTURE-1S-PRICE-APK
           path: |
             .work/source/app/build/outputs/apk/debug/app-debug.apk
             .work/source/app/build/outputs/apk/debug/app-debug.apk.sha256
