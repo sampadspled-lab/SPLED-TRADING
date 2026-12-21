@@ -1,0 +1,30 @@
+name: Run70 Post-SL Timing and Confidence Test
+on:
+  push:
+    branches: [run70-post-sl-confidence-test]
+    paths:
+      - tools/run70_post_sl_confidence_test.py
+      - tools/run70_liquidity_intelligence.py
+      - tools/run70_historical_replay.py
+      - .github/workflows/run70-post-sl-confidence-test.yml
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  replay:
+    runs-on: ubuntu-latest
+    timeout-minutes: 55
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Run 90-day post-stop and high-score replay
+        run: |
+          python -u tools/run70_post_sl_confidence_test.py --days 90 --symbols 25 --top-signals 7 --output post_sl_report
+      - uses: actions/upload-artifact@v4
+        with:
+          name: SPLED-Run70-Post-SL-Timing-Confidence-90D
+          path: post_sl_report/
+          if-no-files-found: error
+          retention-days: 14
