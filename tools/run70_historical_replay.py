@@ -4,8 +4,8 @@
 Uses closed 15m decisions, 15m-derived 1h/4h candles, and the same Kotlin
 indicator/gating/scoring formulas. Missing ML asset is treated as unavailable.
 """
-import argparse, bisect, concurrent.futures, csv, json, os, time, urllib.parse, urllib.request
-from datetime import datetime, timezone
+import argparse, bisect, concurrent.futures, csv, io, json, os, time, urllib.error, urllib.request, zipfile
+from datetime import datetime, timezone, timedelta, date
 
 BASE = "https://fapi.binance.com"
 EXCLUDED = {"USDC","FDUSD","TUSD","USDP","DAI","BUSD","USDE","USDS","USTC"}
@@ -27,39 +27,86 @@ def http_json(path, tries=7):
     raise RuntimeError(f"GET failed after retries: {url}: {last}")
 
 
+SYMBOL_SAMPLE = [
+    "BTCUSDT","ETHUSDT","BNBUSDT","SOLUSDT","XRPUSDT","DOGEUSDT","ADAUSDT",
+    "LINKUSDT","BCHUSDT","LTCUSDT","DOTUSDT","AVAXUSDT","TRXUSDT","UNIUSDT",
+    "ETCUSDT","NEARUSDT","FILUSDT","APTUSDT","SUIUSDT","ARBUSDT","OPUSDT",
+    "INJUSDT","SEIUSDT","WIFUSDT","PEPEUSDT"
+]
+
+
 def load_universe(n_symbols):
-    info = http_json("/fapi/v1/exchangeInfo")["symbols"]
-    tickers = http_json("/fapi/v1/ticker/24hr")
-    allowed = {x["symbol"] for x in info if x.get("status") == "TRADING"
-               and x.get("quoteAsset") == "USDT" and x.get("contractType") == "PERPETUAL"
-               and x.get("baseAsset") not in EXCLUDED and not LEVERAGED.search(x.get("symbol", ""))}
-    liquid = [x for x in tickers if x.get("symbol") in allowed and float(x.get("quoteVolume", 0)) >= 1_000_000]
-    liquid.sort(key=lambda x: float(x.get("quoteVolume", 0)), reverse=True)
-    syms = [x["symbol"] for x in liquid[:n_symbols]]
+    # Fixed liquid-market sample: the historical archive does not contain a
+    # timestamped exchangeInfo/ticker snapshot to rebuild the APK's past 500/250 universe.
+    syms = SYMBOL_SAMPLE[:n_symbols]
     if "BTCUSDT" not in syms:
         syms = (["BTCUSDT"] + syms)[:n_symbols]
-    return syms, len(allowed), len(liquid)
+    return syms, len(syms), len(syms)
+
+
+def read_zip_rows(url, start_ms, end_ms):
+    last = None
+    for attempt in range(5):
+        try:
+            req = urllib.request.Request(url, headers={"User-Agent":"SPLED-Run70-HistoricalReplay/1.0"})
+            with urllib.request.urlopen(req, timeout=45) as response:
+                payload = response.read()
+            rows = []
+            with zipfile.ZipFile(io.BytesIO(payload)) as zf:
+                for member in zf.namelist():
+                    with zf.open(member) as raw:
+                        reader = csv.reader(io.TextIOWrapper(raw, encoding="utf-8"))
+                        for k in reader:
+                            if len(k) < 6 or not k[0].strip().isdigit():
+                                continue
+                            ts = int(k[0])
+                            if ts > 10**15: ts //= 1000
+                            if ts < start_ms or ts > end_ms:
+                                continue
+                            close_ts = int(k[6]) if len(k) > 6 and k[6].strip().isdigit() else ts + INTERVAL_MS - 1
+                            if close_ts > 10**15: close_ts //= 1000
+                            if close_ts > end_ms:
+                                continue
+                            rows.append((ts,float(k[1]),float(k[2]),float(k[3]),float(k[4]),float(k[5]),close_ts))
+            return rows
+        except urllib.error.HTTPError as e:
+            if e.code == 404:
+                return []
+            last = e
+        except Exception as e:
+            last = e
+        time.sleep(min(12, 1.5 ** attempt))
+    raise RuntimeError(f"Binance Data Vision archive fetch failed: {url}: {last}")
 
 
 def fetch_15m(symbol, start_ms, end_ms):
-    rows, cursor = [], start_ms
-    while cursor <= end_ms:
-        q = urllib.parse.urlencode({"symbol": symbol, "interval": "15m", "startTime": cursor,
-                                    "endTime": end_ms, "limit": 1500})
-        page = http_json("/fapi/v1/klines?" + q)
-        if not page:
-            break
-        for k in page:
-            rows.append((int(k[0]), float(k[1]), float(k[2]), float(k[3]), float(k[4]), float(k[5]), int(k[6])))
-        nxt = int(page[-1][0]) + INTERVAL_MS
-        if nxt <= cursor:
-            break
-        cursor = nxt
-        if len(page) < 1500:
-            break
-        time.sleep(0.08)
-    dedup = {r[0]: r for r in rows}
-    return [dedup[t] for t in sorted(dedup) if dedup[t][6] <= end_ms]
+    start_day = datetime.fromtimestamp(start_ms/1000, timezone.utc).date()
+    end_day = datetime.fromtimestamp(end_ms/1000, timezone.utc).date()
+    rows = []
+    month = date(start_day.year, start_day.month, 1)
+    while month <= end_day:
+        next_month = date(month.year + (month.month == 12), (month.month % 12) + 1, 1)
+        month_last = next_month - timedelta(days=1)
+        range_start = max(month, start_day)
+        range_end = min(month_last, end_day)
+        monthly_url = (f"https://data.binance.vision/data/futures/um/monthly/klines/{symbol}/15m/"
+                       f"{symbol}-15m-{month.year}-{month.month:02d}.zip")
+        month_rows = []
+        if range_end == month_last:
+            month_rows = read_zip_rows(monthly_url, start_ms, end_ms)
+        if month_rows:
+            rows.extend(month_rows)
+        else:
+            day = range_start
+            while day <= range_end:
+                daily_url = (f"https://data.binance.vision/data/futures/um/daily/klines/{symbol}/15m/"
+                             f"{symbol}-15m-{day.isoformat()}.zip")
+                rows.extend(read_zip_rows(daily_url, start_ms, end_ms))
+                day += timedelta(days=1)
+                time.sleep(0.02)
+        month = next_month
+    dedup = {r[0]:r for r in rows}
+    return [dedup[t] for t in sorted(dedup)]
 
 
 def aggregate(rows, width_ms):
@@ -189,18 +236,31 @@ def main():
     ap.add_argument("--days",type=int,default=90); ap.add_argument("--symbols",type=int,default=25)
     ap.add_argument("--top-signals",type=int,default=7); ap.add_argument("--output",default="run70_report")
     args=ap.parse_args(); os.makedirs(args.output,exist_ok=True)
-    now=int(time.time()*1000); end_ms=(now//INTERVAL_MS)*INTERVAL_MS-1
+    # Daily archives are published after the UTC day is complete. Use yesterday's
+    # final 15m candle to keep the test fully historical and avoid incomplete-day data.
+    today=datetime.now(timezone.utc).date()
+    end_ms=int(datetime.combine(today-timedelta(days=1),datetime.max.time(),timezone.utc).timestamp()*1000)
+    end_ms=(end_ms//INTERVAL_MS)*INTERVAL_MS+INTERVAL_MS-1
     test_start=end_ms-args.days*24*60*60*1000
-    fetch_start=test_start-35*24*60*60*1000
+    fetch_start=test_start-15*24*60*60*1000
     symbols, active_count, liquid_count=load_universe(args.symbols)
     print(f"Universe: {len(symbols)} symbols selected from {active_count} active UM perpetuals; {liquid_count} passed 24h quoteVolume >= $1m",flush=True)
     data={}
     with concurrent.futures.ThreadPoolExecutor(max_workers=6) as pool:
         fut={pool.submit(fetch_15m,s,fetch_start,end_ms):s for s in symbols}
         for f in concurrent.futures.as_completed(fut):
-            s=fut[f]; rows=f.result(); data[s]=rows
-            print(f"Downloaded {s}: {len(rows)} closed 15m bars",flush=True)
-    if "BTCUSDT" not in data: raise RuntimeError("BTCUSDT data unavailable; cannot reproduce BTC regime penalty")
+            s=fut[f]
+            try:
+                rows=f.result()
+                if len(rows) >= 120:
+                    data[s]=rows
+                    print(f"Downloaded {s}: {len(rows)} closed 15m bars",flush=True)
+                else:
+                    print(f"Skipped {s}: archive data unavailable/too short ({len(rows)} bars)",flush=True)
+            except Exception as e:
+                print(f"Skipped {s}: {e}",flush=True)
+    if "BTCUSDT" not in data: raise RuntimeError("BTCUSDT archive data unavailable; cannot reproduce BTC regime penalty")
+    symbols=[s for s in symbols if s in data]
     agg={s:{"1h":aggregate(r,60*60*1000),"4h":aggregate(r,4*60*60*1000)} for s,r in data.items()}
     close15={s:[r[6] for r in data[s]] for s in symbols}
     close1={s:[r[6] for r in agg[s]["1h"]] for s in symbols}
@@ -245,7 +305,7 @@ def main():
         "- Data: Binance USDⓈ-M Futures public 15m klines",
         f"- Test window: {start_dt} to {end_dt} (UTC)",
         "- Decision: one evaluation per fully closed 15m candle; no tick/second-level intrabar replay",
-        f"- Universe: {len(symbols)} current high-24h-quote-volume USDT perpetuals from {active_count} active contracts (>= $1m 24h quote volume)",
+        f"- Universe: {len(symbols)}-symbol fixed major USDT-M perpetual sample; symbols without sufficient public archive data are excluded",
         f"- Selection: top {args.top_signals} scanner candidates per decision time",
         "- Strategy: source APK's six-vote EMA/MACD/RSI/24h-change engine; 1.50x volume gate; ATR 0.80–4.50%; score >=60; BTC ±7 penalty; ATR stop clamp 0.60–1.50%; fixed entry at 15m close; target 0.70%",
         "- ML: unavailable (no ml_model.json in APK source assets); therefore no ML adjustment","",
@@ -264,8 +324,8 @@ def main():
     cols=["decision_time_utc","symbol","side","score","entry","stop","target","stop_pct","votes","rsi","vol_ratio","atr_pct","btc_regime","touch_03_before_sl","target_before_sl","sl_first","status","bars_to_03","bars_to_target","bars_to_sl"]
     with open(os.path.join(args.output,"signals.csv"),"w",newline="") as f:
         w=csv.DictWriter(f,fieldnames=cols); w.writeheader(); w.writerows(signal_rows)
-    summary={"start_utc":start_dt,"end_utc":end_dt,"symbols":symbols,"active_um_perpetuals":active_count,
-             "liquid_symbols_ge_1m_quote_volume":liquid_count,"signal_events":n,"plus_0_3_before_sl":n03,
+    summary={"start_utc":start_dt,"end_utc":end_dt,"symbols":symbols,"candidate_symbols":active_count,
+             "available_symbols":len(symbols),"signal_events":n,"plus_0_3_before_sl":n03,
              "plus_0_3_before_sl_pct":pct(n03),"target_before_sl":nt,"target_before_sl_pct":pct(nt),
              "sl_first":ns,"sl_first_pct":pct(ns),"unresolved":nu,"unresolved_pct":pct(nu),"scans":scans}
     open(os.path.join(args.output,"summary.json"),"w").write(json.dumps(summary,indent=2))
