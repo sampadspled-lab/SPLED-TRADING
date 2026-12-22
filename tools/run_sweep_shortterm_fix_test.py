@@ -25,6 +25,12 @@ FILTERS = {
     "ATR_VOL_PLUS_15M_FLOW_POC": lambda f: f["flow15_aligned"] is not None and f["flow15_aligned"] >= 0 and f["poc_aligned"],
     "ATR_VOL_PLUS_BOTH_FLOWS_POC": lambda f: f["flow5_aligned"] is not None and f["flow5_aligned"] >= 0 and f["flow15_aligned"] is not None and f["flow15_aligned"] >= 0 and f["poc_aligned"],
     "ATR_VOL_PLUS_15M_FLOW_VWAP": lambda f: f["flow15_aligned"] is not None and f["flow15_aligned"] >= 0 and f["vwap_aligned"],
+    "ATR_VOL_PLUS_VOLUME_3_TO_6": lambda f: 3.0 <= f["volume_ratio_5m"] < 6.0,
+    "ATR_VOL_PLUS_SWEEP_DEPTH_1_5_TO_3_ATR": lambda f: 1.5 <= f["sweep_depth_atr"] <= 3.0,
+    "ATR_VOL_PLUS_15M_FLOW_AND_DEPTH": lambda f: f["flow15_aligned"] is not None and f["flow15_aligned"] >= 0 and 1.5 <= f["sweep_depth_atr"] <= 3.0,
+    "ATR_VOL_PLUS_15M_FLOW_AND_VOLUME_3_TO_6": lambda f: f["flow15_aligned"] is not None and f["flow15_aligned"] >= 0 and 3.0 <= f["volume_ratio_5m"] < 6.0,
+    "ATR_VOL_PLUS_FLOW5_0_20": lambda f: f["flow5_aligned"] is not None and f["flow5_aligned"] >= 0.20,
+    "ATR_VOL_PLUS_FLOW15_0_10": lambda f: f["flow15_aligned"] is not None and f["flow15_aligned"] >= 0.10,
 }
 ENTRY_MODES = ["IMMEDIATE", "CONFIRM_1_CLOSE", "CONFIRM_2_CLOSES", "RETEST_WITHIN_5M"]
 STOP_MODES = ["SWEEP_EXTREME", "RECLAIM_LEVEL", "MICRO_SWING_3M"]
@@ -215,6 +221,7 @@ def make_events(symbol, rows, start_ms, decision_end_ms):
         if atr_pct < 0.80 or volume_ratio is None or volume_ratio < 1.50:
             last_signal[side] = i
             continue
+        sweep_depth_atr = abs(ref - sweep_extreme) / atr if atr else 0.0
         feature = {
             "flow5_aligned": feats.get("flow5_aligned"),
             "flow15_aligned": feats.get("flow15_aligned"),
@@ -222,6 +229,8 @@ def make_events(symbol, rows, start_ms, decision_end_ms):
             "poc_aligned": bool(feats.get("poc_aligned")),
             "trend_aligned": bool(feats.get("trend_aligned")),
             "rsi_aligned": bool(feats.get("rsi_aligned")),
+            "volume_ratio_5m": volume_ratio,
+            "sweep_depth_atr": sweep_depth_atr,
         }
         for filter_name, filter_fn in FILTERS.items():
             if not filter_fn(feature):
@@ -250,6 +259,7 @@ def make_events(symbol, rows, start_ms, decision_end_ms):
                         "entry_delay_min": entry_i - (i + 1),
                         "atr_pct": atr_pct,
                         "volume_ratio_5m": volume_ratio,
+                        "sweep_depth_atr": sweep_depth_atr,
                         "risk_pct": sim["risk_pct"],
                         "flow5_aligned": feature["flow5_aligned"],
                         "flow15_aligned": feature["flow15_aligned"],
@@ -365,7 +375,7 @@ def main():
         w = csv.DictWriter(f, fieldnames=fields)
         w.writeheader(); w.writerows(summary_rows)
     with open(os.path.join(args.output, "event_scenarios.csv"), "w", newline="") as f:
-        fields = ["time_utc","split","symbol","side","filter","entry_mode","stop_mode","entry","stop","entry_delay_min","atr_pct","volume_ratio_5m","risk_pct","flow5_aligned","flow15_aligned","vwap_aligned","poc_aligned","trend_aligned","rsi_aligned","stop_min","target_0.30_min","target_0.50_min","target_0.60_min","target_0.70_min"]
+        fields = ["time_utc","split","symbol","side","filter","entry_mode","stop_mode","entry","stop","entry_delay_min","atr_pct","volume_ratio_5m","sweep_depth_atr","risk_pct","flow5_aligned","flow15_aligned","vwap_aligned","poc_aligned","trend_aligned","rsi_aligned","stop_min","target_0.30_min","target_0.50_min","target_0.60_min","target_0.70_min"]
         w = csv.DictWriter(f, fieldnames=fields)
         w.writeheader()
         for e in all_events:
