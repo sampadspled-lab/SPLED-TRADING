@@ -251,7 +251,7 @@ class FalseBreakoutIntelligence120DTest {
 
                     // Start with the first full candle AFTER the entry bar, avoiding
                     // the first five seconds before the app's signal timestamp.
-                    for (step in 1..holdMinutes) {
+                    for (step in 1 until holdMinutes) {
                         val bar = rows[idx + step]
                         val stopNow = if (setup.side == "LONG") bar.low <= setup.stop else bar.high >= setup.stop
                         if (stopNow) {
@@ -269,6 +269,32 @@ class FalseBreakoutIntelligence120DTest {
                             result = "TARGET"
                             exitReference = targetLevel
                             break
+                        }
+                    }
+
+                    if (result == "TIME_EXIT") {
+                        // Evaluate the exact 60-minute boundary price, not the
+                        // later high/low of the boundary candle.
+                        val boundaryPrice = rows[idx + holdMinutes].open
+                        val stopAtBoundary = if (setup.side == "LONG") boundaryPrice <= setup.stop else boundaryPrice >= setup.stop
+                        val targetAtBoundary = if (setup.side == "LONG") boundaryPrice >= targetLevel else boundaryPrice <= targetLevel
+                        val touch03AtBoundary = if (setup.side == "LONG") boundaryPrice >= touch03Level else boundaryPrice <= touch03Level
+                        when {
+                            stopAtBoundary -> {
+                                stopMinute = holdMinutes
+                                result = "SL_FIRST"
+                                exitReference = setup.stop
+                            }
+                            targetAtBoundary -> {
+                                if (touch03Minute == null) touch03Minute = holdMinutes
+                                targetMinute = holdMinutes
+                                result = "TARGET"
+                                exitReference = targetLevel
+                            }
+                            else -> {
+                                if (touch03AtBoundary && touch03Minute == null) touch03Minute = holdMinutes
+                                exitReference = boundaryPrice
+                            }
                         }
                     }
 
