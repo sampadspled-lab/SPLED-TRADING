@@ -61,7 +61,7 @@ jobs:
               required = [
                   'settings.gradle.kts', 'build.gradle.kts', 'app/build.gradle.kts',
                   'app/src/main/java/com/spledtrading/app/MainActivity.kt',
-                  'app/src/test/java/com/spledtrading/app/SweepReclaimEngineTest.kt'
+                  'app/src/test/java/com/spledtrading/app/HybridExitPolicyTest.kt'
               ]
               missing = [x for x in required if x not in names]
               assert not missing, f'missing source members: {missing}'
