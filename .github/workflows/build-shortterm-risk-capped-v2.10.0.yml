@@ -1,11 +1,11 @@
-name: SPLED TRADING v2.10.1 USD-M Live Feed Repair
+name: SPLED TRADING v2.10.2 USD-M Live Feed Repair
 
 on:
   workflow_dispatch:
   push:
     branches:
       - shortterm-risk-capped-sweep-v2.10.0
-      - fix-live-feed-v2.10.1
+      - fix-live-feed-v2.10.2
     paths:
       - 'SPLED_TRADING_V2_9_0_UNITTEST_FIXED_SOURCE.zip'
       - '.github/scripts/upgrade_live_signals_run70_fixed_entry.py'
@@ -13,6 +13,7 @@ on:
       - '.github/scripts/apply_shortterm_risk_capped_engine.py.gz.b64'
       - '.github/scripts/fix_live_scanner_and_feed.py.gz.b64'
       - '.github/scripts/fix_compose_feed_freshness.py'
+      - '.github/scripts/v2.10.2-patch-bundle.tar.gz.b64'
       - '.github/workflows/build-shortterm-risk-capped-v2.10.0.yml'
 
 permissions:
@@ -24,7 +25,7 @@ concurrency:
 
 jobs:
   build:
-    name: Test and build v2.10.1 APK
+    name: Test and build v2.10.2 APK
     runs-on: ubuntu-latest
     timeout-minutes: 55
     steps:
@@ -104,6 +105,19 @@ jobs:
           python3 .github/scripts/fix_live_scanner_and_feed.py
           python3 .github/scripts/fix_compose_feed_freshness.py
 
+      - name: Apply v2.10.2 one-second ticker and deep scan repairs
+        shell: bash
+        run: |
+          set -euo pipefail
+          base64 --decode .github/scripts/v2.10.2-patch-bundle.tar.gz.b64 > /tmp/spled-v2102-patches.tar.gz
+          tar -tzf /tmp/spled-v2102-patches.tar.gz
+          mkdir -p .github/scripts/v2.10.2
+          tar -xzf /tmp/spled-v2102-patches.tar.gz -C .github/scripts/v2.10.2
+          for script in fix_v2102_stream_scan_repo.py fix_v2102_aux_repo.py fix_v2102_finalize.py fix_v2102_parser_tests.py validate_v2102_patch.py; do
+            python3 -m py_compile ".github/scripts/v2.10.2/$script"
+            python3 ".github/scripts/v2.10.2/$script"
+          done
+
       - name: Run Android unit tests
         working-directory: .work/source
         shell: bash
@@ -130,10 +144,10 @@ jobs:
           AAPT="$SDK_ROOT/build-tools/35.0.0/aapt"
           "$AAPT" dump badging "$APK" | grep -E "package:|application-label:|launchable-activity:"
 
-      - name: Upload v2.10.1 debug APK
+      - name: Upload v2.10.2 debug APK
         uses: actions/upload-artifact@v4
         with:
-          name: SPLED-TRADING-V2.10.1-USDM-LIVE-FEED-FIX
+          name: SPLED-TRADING-V2.10.2-USDM-LIVE-FEED-FIX
           path: .work/source/app/build/outputs/apk/debug/app-debug.apk
           if-no-files-found: error
           retention-days: 14
@@ -143,15 +157,15 @@ jobs:
         shell: bash
         run: |
           cd .work/source
-          zip -qr ../../SPLED-TRADING-V2.10.1-SOURCE.zip .
+          zip -qr ../../SPLED-TRADING-V2.10.2-SOURCE.zip .
 
       - name: Save source and test diagnostics
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: SPLED-V2.10.1-SOURCE-AND-DIAGNOSTICS
+          name: SPLED-V2.10.2-SOURCE-AND-DIAGNOSTICS
           path: |
-            SPLED-TRADING-V2.10.1-SOURCE.zip
+            SPLED-TRADING-V2.10.2-SOURCE.zip
             unit-test.log
             assemble.log
             .work/source/app/build/reports/tests/**
