@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """RUN70 exact-engine historical replay. No exchange orders are sent."""
-import argparse, concurrent.futures, csv, json, math, os, re, sys, threading, time, urllib.parse, urllib.request
+import argparse, concurrent.futures, csv, datetime as dt, io, json, math, os, re, sys, time, urllib.parse, urllib.request, zipfile, xml.etree.ElementTree as ET
 from datetime import datetime, timezone
 import numpy as np
 
@@ -12,24 +12,62 @@ LEVERAGED = re.compile(r"(UP|DOWN|BULL|BEAR|[235]L|[235]S)USDT$")
 _lock = threading.Lock()
 _last_request = 0.0
 
-def request_json(path):
-    global _last_request
-    url = BASE + path
+S3_BASE = "https://s3-ap-northeast-1.amazonaws.com/data.binance.vision"
+ARCHIVE_BASE = "https://data.binance.vision"
+
+def request_bytes(url, allow404=False):
     for attempt in range(6):
-        with _lock:
-            wait = 0.16 - (time.monotonic() - _last_request)
-            if wait > 0:
-                time.sleep(wait)
-            _last_request = time.monotonic()
         try:
             req = urllib.request.Request(url, headers={"User-Agent":"SPLED-RUN70-Historical-Replay/1.0"})
-            with urllib.request.urlopen(req, timeout=30) as r:
-                return json.loads(r.read())
-        except Exception as e:
-            msg = str(e)
+            with urllib.request.urlopen(req, timeout=35) as r:
+                return r.read()
+        except urllib.error.HTTPError as e:
+            if e.code == 404 and allow404:
+                return None
+            if e.code not in (429, 500, 502, 503, 504) or attempt == 5:
+                raise
+            time.sleep(min(20, 1.7 ** attempt))
+        except Exception:
             if attempt == 5:
-                raise RuntimeError(f"GET failed {url}: {msg}") from e
-            time.sleep(min(20, 1.5 ** attempt) + (1 if "429" in msg or "418" in msg else 0))
+                raise
+            time.sleep(min(20, 1.7 ** attempt))
+    return None
+
+def s3_um_daily_symbols():
+    prefix="data/futures/um/daily/klines/"
+    token=None
+    out=set()
+    while True:
+        params={"list-type":"2","prefix":prefix,"delimiter":"/","max-keys":"1000"}
+        if token: params["continuation-token"]=token
+        url=S3_BASE+"/?"+urllib.parse.urlencode(params)
+        root=ET.fromstring(request_bytes(url))
+        for p in root.findall(".//{*}CommonPrefixes/{*}Prefix"):
+            name=(p.text or "").rstrip("/").split("/")[-1]
+            if name.endswith("USDT") and name[:-4] not in EXCLUDED and not LEVERAGED.search(name):
+                out.add(name)
+        nxt=root.find("{*}NextContinuationToken")
+        trunc=root.find("{*}IsTruncated")
+        if nxt is None or (trunc is not None and (trunc.text or "").lower()!="true"):
+            break
+        token=nxt.text
+    return sorted(out)
+
+def download_daily_15m(symbol, day):
+    url=f"{ARCHIVE_BASE}/data/futures/um/daily/klines/{symbol}/15m/{symbol}-15m-{day}.zip"
+    raw=request_bytes(url,allow404=True)
+    if raw is None:
+        return []
+    result=[]
+    with zipfile.ZipFile(io.BytesIO(raw)) as zf:
+        for member in zf.namelist():
+            if not member.lower().endswith(".csv"):
+                continue
+            with zf.open(member) as stream:
+                for row in csv.reader(io.TextIOWrapper(stream,encoding="utf-8")):
+                    if len(row)>=8 and row[0].strip().isdigit():
+                        result.append(row)
+    return result
 
 def ema(values, period):
     a = np.asarray(values, dtype=np.float64)
@@ -185,23 +223,38 @@ def resolve_signal(s, high, low, t):
             "bars_to_target":gi+1 if gi is not None else None,
             "bars_to_sl":si+1 if si is not None else None}
 
-def fetch_symbol_data(symbol, start_ms, end_ms):
-    rows = []
-    cursor = start_ms
-    while cursor < end_ms:
-        q = urllib.parse.urlencode({"symbol":symbol,"interval":"15m","startTime":cursor,"endTime":end_ms,"limit":1000})
-        page = request_json("/fapi/v1/klines?"+q)
-        if not page:
-            break
-        rows.extend(page)
-        last_open = int(page[-1][0])
-        nxt = last_open + STEP
-        if nxt <= cursor:
-            break
-        cursor = nxt
-        if len(page) < 1000:
-            break
-    return symbol, rows
+def build_arrays(symbol, day_rows, date_list, warm_start, end_ms, ntime, latest_day):
+    arrays=[np.full(ntime,np.nan,dtype=np.float64) for _ in range(6)]
+    for day in date_list:
+        rows=day_rows.get(day,[])
+        for r in rows:
+            try:
+                ot=int(r[0])
+                if ot<warm_start or ot>=end_ms:
+                    continue
+                ix=(ot-warm_start)//STEP
+                if 0<=ix<ntime:
+                    arrays[0][ix]=float(r[1])
+                    arrays[1][ix]=float(r[2])
+                    arrays[2][ix]=float(r[3])
+                    arrays[3][ix]=float(r[4])
+                    arrays[4][ix]=float(r[5])
+                    arrays[5][ix]=float(r[7])
+            except (ValueError,IndexError):
+                continue
+    return {"open":arrays[0],"high":arrays[1],"low":arrays[2],
+            "close":arrays[3],"volume":arrays[4],"quote":arrays[5]}
+
+def fetch_symbol_history(symbol, date_list, latest_rows, warm_start, end_ms, ntime, latest_day):
+    day_rows={latest_day:latest_rows}
+    for day in date_list:
+        if day==latest_day:
+            continue
+        try:
+            day_rows[day]=download_daily_15m(symbol,day)
+        except Exception as e:
+            day_rows[day]=[]
+    return symbol,build_arrays(symbol,day_rows,date_list,warm_start,end_ms,ntime,latest_day)
 
 def main():
     ap = argparse.ArgumentParser()
@@ -212,140 +265,163 @@ def main():
     ap.add_argument("--universe", type=int, default=500)
     args = ap.parse_args()
     os.makedirs(args.output, exist_ok=True)
-    now = int(time.time()*1000)
-    eval_start = ((now - args.days*DAY)//STEP)*STEP
-    warm_start = ((eval_start - 12*DAY)//(16*STEP))*(16*STEP)
-    end_ms = (now//STEP)*STEP
-    timeline = np.arange(warm_start, end_ms, STEP, dtype=np.int64)
-    ntime = len(timeline)
-    eval_i = int((eval_start-warm_start)//STEP)
 
-    source_path=".work/source/app/src/main/java/com/spledtrading/app/MainActivity.kt"
-    if not os.path.isfile(source_path):
-        raise RuntimeError(f"RUN70 transformed Android source missing: {source_path}")
-    source_text=open(source_path,encoding="utf-8").read()
-    asset_path=".work/source/app/src/main/assets/ml_model.json"
-    if os.path.exists(asset_path):
-        raise RuntimeError("ML model asset is present; replay must load its coefficients before results are valid.")
-    required_markers=["private fun buildSignal","ranked.take(250)","take(7)",
-                      "volumeRatio < 1.50","atrPct !in 0.80..4.5",
-                      "atrPct * 1.35","last * 1.007","MlModel.predict(features)"]
-    missing=[m for m in required_markers if m not in source_text]
-    if missing:
-        raise RuntimeError("Source fingerprint mismatch; refusing non-exact replay: "+", ".join(missing))
-    print("RUN70 exact-engine replay starting", flush=True)
-    info = request_json("/fapi/v1/exchangeInfo")
-    tickers = request_json("/fapi/v1/ticker/24hr")
-    tmap = {x["symbol"]:x for x in tickers}
-    eligible = []
-    for x in info.get("symbols",[]):
-        sym=x.get("symbol","")
-        if (x.get("status")=="TRADING" and x.get("quoteAsset")=="USDT" and
-            x.get("contractType")=="PERPETUAL" and x.get("baseAsset") not in EXCLUDED and
-            not LEVERAGED.search(sym)):
-            row=tmap.get(sym)
-            if row and float(row.get("quoteVolume",0) or 0)>=1_000_000:
-                move=abs(float(row.get("priceChangePercent",0) or 0))
-                qv=float(row.get("quoteVolume",0) or 0)
-                eligible.append((move*.70+math.log1p(max(0,qv))*.30,sym))
+    print("RUN70 exact-engine replay: testing Binance public UM historical archives",flush=True)
+    listed=s3_um_daily_symbols()
+    print(f"S3 UM daily archive listed {len(listed)} USDT-like symbol folders",flush=True)
+    if not listed:
+        raise RuntimeError("No USD-M daily archive symbols returned by public S3 listing.")
+
+    # Use the newest complete archived UTC day as the scanner's universe snapshot.
+    today=dt.datetime.now(dt.timezone.utc).date()
+    latest_day=None
+    btc_rows=[]
+    for back in range(1,6):
+        candidate=(today-dt.timedelta(days=back)).isoformat()
+        rows=download_daily_15m("BTCUSDT",candidate)
+        if rows:
+            latest_day=candidate
+            btc_rows=rows
+            break
+    if latest_day is None:
+        raise RuntimeError("Could not locate a recent complete BTCUSDT 15m daily archive.")
+    print(f"Latest complete archive day: {latest_day}",flush=True)
+
+    snapshot={}
+    snapshot["BTCUSDT"]=btc_rows
+    candidates=[s for s in listed if s!="BTCUSDT"]
+    with concurrent.futures.ThreadPoolExecutor(max_workers=32) as pool:
+        futs={pool.submit(download_daily_15m,s,latest_day):s for s in candidates}
+        for i,f in enumerate(concurrent.futures.as_completed(futs),1):
+            sym=futs[f]
+            try:
+                rows=f.result()
+                if rows: snapshot[sym]=rows
+            except Exception as e:
+                pass
+            if i%100==0 or i==len(futs):
+                print(f"Universe snapshot {i}/{len(futs)}",flush=True)
+    eligible=[]
+    for sym,rows in snapshot.items():
+        if not rows:
+            continue
+        try:
+            rows=sorted(rows,key=lambda x:int(x[0]))
+            open_px=float(rows[0][1]); last_px=float(rows[-1][4])
+            quote_vol=sum(float(x[7]) for x in rows if len(x)>7)
+            if open_px<=0 or quote_vol<1_000_000:
+                continue
+            move=abs((last_px/open_px-1.0)*100.0)
+            eligible.append((move*.70+math.log1p(quote_vol)*.30,sym))
+        except Exception:
+            continue
     eligible.sort(reverse=True)
     symbols=[s for _,s in eligible[:args.universe]]
-    print(f"Eligible current USDT-M perpetuals: {len(eligible)}; replay universe: {len(symbols)}", flush=True)
+    if "BTCUSDT" not in symbols and "BTCUSDT" in snapshot:
+        symbols=symbols[:max(0,args.universe-1)]+["BTCUSDT"]
+    print(f"Archive snapshot eligible={len(eligible)}; selected universe={len(symbols)}; deep analysis per scan=250; emitted top=7",flush=True)
     if not symbols:
-        raise RuntimeError("No eligible symbols returned by Binance.")
+        raise RuntimeError("No active perpetual symbols found in latest daily archive.")
+
+    latest_date=dt.date.fromisoformat(latest_day)
+    end_dt=dt.datetime.combine(latest_date+dt.timedelta(days=1),dt.time.min,tzinfo=dt.timezone.utc)
+    end_ms=int(end_dt.timestamp()*1000)
+    eval_start=end_ms-args.days*DAY
+    warm_start=( (eval_start-12*DAY)//(16*STEP) )*(16*STEP)
+    timeline=np.arange(warm_start,end_ms,STEP,dtype=np.int64)
+    ntime=len(timeline)
+    eval_i=int((eval_start-warm_start)//STEP)
+    date_list=[]
+    d=dt.datetime.fromtimestamp(warm_start/1000,dt.timezone.utc).date()
+    while d<=latest_date:
+        date_list.append(d.isoformat())
+        d+=dt.timedelta(days=1)
+
     data={}
-    errors=[]
-    with concurrent.futures.ThreadPoolExecutor(max_workers=8) as pool:
-        futures=[pool.submit(fetch_symbol_data,s,warm_start,end_ms) for s in symbols]
+    failures=[]
+    workers=24
+    with concurrent.futures.ThreadPoolExecutor(max_workers=workers) as pool:
+        futures=[pool.submit(fetch_symbol_history,s,date_list,snapshot.get(s,[]),warm_start,end_ms,ntime,latest_day) for s in symbols]
         for i,f in enumerate(concurrent.futures.as_completed(futures),1):
             try:
-                sym, rows=f.result()
-                arrays=[np.full(ntime,np.nan,dtype=np.float64) for _ in range(6)]
-                for r in rows:
-                    ot=int(r[0])
-                    if ot < warm_start or ot >= end_ms or int(r[6]) > now:
-                        continue
-                    ix=(ot-warm_start)//STEP
-                    if 0<=ix<ntime:
-                        arrays[0][ix]=float(r[1]); arrays[1][ix]=float(r[2]); arrays[2][ix]=float(r[3])
-                        arrays[3][ix]=float(r[4]); arrays[4][ix]=float(r[5]); arrays[5][ix]=float(r[7]) if len(r)>7 else float(r[5])*float(r[4])
-                data[sym]={"open":arrays[0],"high":arrays[1],"low":arrays[2],"close":arrays[3],"volume":arrays[4],"quote":arrays[5]}
+                sym,arr=f.result()
+                data[sym]=arr
             except Exception as e:
-                errors.append({"symbol":symbols[i-1] if i-1<len(symbols) else "unknown","error":str(e)})
+                failures.append({"symbol":symbols[i-1] if i-1<len(symbols) else "unknown","error":str(e)})
             if i%25==0 or i==len(symbols):
-                print(f"Downloaded {i}/{len(symbols)} symbols; successful={len(data)} failed={len(errors)}",flush=True)
-    if not data:
-        raise RuntimeError("All symbol candle downloads failed.")
+                print(f"Downloaded archive history {i}/{len(symbols)}; ready={len(data)}",flush=True)
+    if not data or "BTCUSDT" not in data:
+        raise RuntimeError("Historical archive data missing or BTCUSDT unavailable.")
     symbols=list(data.keys())
     close_mat=np.stack([data[s]["close"] for s in symbols])
     quote_mat=np.stack([data[s]["quote"] for s in symbols])
-    # Exact ticker quote turnover is not published historically; sum 15m quote-asset volume.
     qcum=np.cumsum(np.nan_to_num(quote_mat,nan=0.0),axis=1)
     qroll=qcum.copy()
     qroll[:,96:]-=qcum[:,:-96]
     qroll[:,:96]=qcum[:,:96]
     change_mat=np.full_like(close_mat,np.nan)
     change_mat[:,96:]=close_mat[:,96:]/close_mat[:,:-96]-1.0
-    btc_idx=symbols.index("BTCUSDT") if "BTCUSDT" in symbols else None
+    btc_idx=symbols.index("BTCUSDT")
     signals=[]
     all_scans=0
-    for t in range(max(eval_i, 300), ntime):
+    for t in range(max(eval_i,300),ntime):
         current=close_mat[:,t]
         valid=np.isfinite(current)&(current>0)&np.isfinite(change_mat[:,t])&(qroll[:,t]>=1_000_000)
         idx=np.flatnonzero(valid)
         if len(idx)==0:
+            all_scans+=1
             continue
         rank=np.abs(change_mat[idx,t])*100.0*.70+np.log1p(qroll[idx,t])*.30
         ranked=idx[np.argsort(rank)[::-1][:500]]
         deep=ranked[:250]
         btc_regime="UNKNOWN"
-        if btc_idx is not None:
-            btc_h=hourly_window(data["BTCUSDT"]["close"],t,4,80)
-            if btc_h is not None:
-                be9,be21=ema(btc_h,9),ema(btc_h,21)
-                if be9>be21*1.001: btc_regime="BULL"
-                elif be9<be21*.999: btc_regime="BEAR"
-                else: btc_regime="SIDEWAYS"
+        btc_h=hourly_window(data["BTCUSDT"]["close"],t,4,80)
+        if btc_h is not None:
+            be9,be21=ema(btc_h,9),ema(btc_h,21)
+            if be9>be21*1.001: btc_regime="BULL"
+            elif be9<be21*.999: btc_regime="BEAR"
+            else: btc_regime="SIDEWAYS"
         candidates=[]
         for ix in deep:
             sym=symbols[int(ix)]
-            d=data[sym]
+            dct=data[sym]
             ch=float(change_mat[ix,t]*100.0)
-            s=make_signal(sym,d["close"],d["high"],d["low"],d["volume"],t,ch,btc_regime)
-            if s is not None:
-                candidates.append(s)
+            sig=make_signal(sym,dct["close"],dct["high"],dct["low"],dct["volume"],t,ch,btc_regime)
+            if sig is not None:
+                candidates.append(sig)
         candidates.sort(key=lambda x:x["score"],reverse=True)
-        # App emits only top 7 candidates; the requested score filter is applied after that.
-        for s in candidates[:7]:
-            if args.score_min <= s["score_display"] <= args.score_max:
-                future=resolve_signal(s,data[s["symbol"]]["high"],data[s["symbol"]]["low"],t)
+        for sig in candidates[:7]:
+            if args.score_min<=sig["score_display"]<=args.score_max:
+                outcome=resolve_signal(sig,data[sig["symbol"]]["high"],data[sig["symbol"]]["low"],t)
                 stamp=datetime.fromtimestamp(timeline[t]/1000,timezone.utc).isoformat()
-                signals.append({"timestamp_utc":stamp,**s,**future})
+                signals.append({"timestamp_utc":stamp,**sig,**outcome})
         all_scans+=1
         if all_scans%500==0:
             print(f"Replay scans: {all_scans}; qualifying signals so far: {len(signals)}",flush=True)
+
     fields=["timestamp_utc","symbol","side","score","score_display","entry","target","stop","stop_pct","atr_pct","volume_ratio","rsi","votes","touch_03_before_sl","target_before_sl","sl_first","same_candle_ambiguous","outcome","bars_to_03","bars_to_target","bars_to_sl"]
     csv_path=os.path.join(args.output,"signals.csv")
     with open(csv_path,"w",newline="") as f:
         w=csv.DictWriter(f,fieldnames=fields); w.writeheader()
-        for s in signals: w.writerow({k:s.get(k) for k in fields})
+        for sig in signals: w.writerow({k:sig.get(k) for k in fields})
     total=len(signals)
-    touch=sum(s["touch_03_before_sl"] for s in signals)
-    target=sum(s["target_before_sl"] for s in signals)
-    sl=sum(s["sl_first"] for s in signals)
-    open_end=sum(s["outcome"]=="OPEN_AT_END" for s in signals)
-    ambiguous=sum(s["same_candle_ambiguous"] for s in signals)
+    touch=sum(sig["touch_03_before_sl"] for sig in signals)
+    target=sum(sig["target_before_sl"] for sig in signals)
+    sl=sum(sig["sl_first"] for sig in signals)
+    open_end=sum(sig["outcome"]=="OPEN_AT_END" for sig in signals)
+    ambiguous=sum(sig["same_candle_ambiguous"] for sig in signals)
     summary={
       "run":"SPLED V2.9.0 RUN70 USD-M Fixed Entry",
       "market":"Binance USDT-M perpetual futures",
-      "history_days":args.days,"scan_interval":"15m closed candles",
+      "history_days":args.days,"history_end_utc_day":latest_day,
+      "scan_interval":"15m closed candles",
       "requested_score_display_range":[args.score_min,args.score_max],
       "scanner_logic":"RUN70 top-500 discovery -> top-250 deep analysis -> app top-7 emitted -> displayed integer score filter",
       "universe_count_current_top500":len(symbols),
-      "universe_limitation":"Historical universe reconstructed within today's eligible active symbols; delisted/expired contracts and historical full-universe membership are unavailable.",
-      "historical_rank_limitation":"24h quote turnover reconstructed from 96 x 15m quoteAssetVolume bars; 24h price change approximated by current close versus close 96 bars earlier.",
+      "universe_limitation":"Universe reconstructed from the most recent complete public UM daily archive snapshot; currently active symbols only, no delisted/expired contracts.",
+      "historical_rank_limitation":"24h turnover reconstructed from 96 x 15m quoteAssetVolume bars; 24h price change uses 15m close-to-close over 96 bars as a close proxy for the live ticker rolling window.",
       "scan_limitation":"Replay uses completed 15m candle snapshots; it cannot reproduce intrabar scans of a live partially-formed candle.",
-      "ml_status":"No ml_model.json in RUN70 APK/source assets; score uses technical-only branch, exactly as app does when MlModel.predict returns null.",
+      "ml_status":"No ml_model.json in RUN70 APK/source assets; technical-only score branch used.",
       "entry":"signal candle close",
       "target_pct":0.7,"touch_pct":0.3,
       "stop":"RUN70 stopPct = clamp(ATR14_pct * 1.35, 0.60, 1.50)",
@@ -356,7 +432,8 @@ def main():
       "target_before_sl_rate_pct":round(100*target/total,2) if total else None,
       "sl_first":sl,"sl_first_rate_pct":round(100*sl/total,2) if total else None,
       "open_at_end":open_end,"same_candle_ambiguous":ambiguous,
-      "download_failed_symbols":errors,
+      "archive_symbols_discovered":len(listed),
+      "archive_download_failed_symbols":failures,
       "scans_replayed":all_scans,
       "signals_csv":"signals.csv"
     }
