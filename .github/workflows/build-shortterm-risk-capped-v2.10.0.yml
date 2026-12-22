@@ -14,6 +14,7 @@ on:
       - '.github/scripts/fix_live_scanner_and_feed.py.gz.b64'
       - '.github/scripts/fix_compose_feed_freshness.py'
       - '.github/scripts/v2.10.2-patch-bundle.tar.gz.b64'
+      - '.github/scripts/fix_v2102_background_scan_callback.py'
       - '.github/workflows/build-shortterm-risk-capped-v2.10.0.yml'
 
 permissions:
@@ -117,6 +118,8 @@ jobs:
             python3 -m py_compile ".github/scripts/v2.10.2/$script"
             python3 ".github/scripts/v2.10.2/$script"
           done
+          python3 -m py_compile .github/scripts/fix_v2102_background_scan_callback.py
+          python3 .github/scripts/fix_v2102_background_scan_callback.py
 
       - name: Run Android unit tests
         working-directory: .work/source
