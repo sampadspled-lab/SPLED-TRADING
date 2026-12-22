@@ -87,6 +87,7 @@ jobs:
           mkdir -p .work/source/app/src/main/java/com/spledtrading/app
           cp run70-enhancement/EnhancedSweepStrategy.kt .work/source/app/src/main/java/com/spledtrading/app/
           cp run70-enhancement/MarketDataManager.kt .work/source/app/src/main/java/com/spledtrading/app/
+          sed -i 's/val reconnections: Int = 0,/val reconnections: Long = 0,/' .work/source/app/src/main/java/com/spledtrading/app/MarketDataManager.kt
           mkdir -p .work/source/app/src/test/java/com/spledtrading/app
           cp run70-enhancement/EnhancedSweepStrategyTest.kt .work/source/app/src/test/java/com/spledtrading/app/
           echo 'PASS: exact run70 source artifact patched; new experimental source overlaid.'
