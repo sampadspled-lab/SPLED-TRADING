@@ -1,0 +1,68 @@
+name: SPLED Fresh 1m / Dynamic 45m Historical Replay
+run-name: Fresh45 90-day 1m replay
+on:
+  workflow_dispatch:
+  push:
+    branches:
+      - run70-v2.9.0-usdm-fixed-entry
+    paths:
+      - '.github/scripts/backtest_fresh_45m.py.gz'
+      - '.github/scripts/fresh45-rootcause-payload.b64.part*'
+      - '.github/workflows/fresh-45m-replay.yml'
+permissions:
+  contents: read
+concurrency:
+  group: spled-fresh45-replay-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  replay:
+    name: 90-day fresh 1m / 45m USD-M replay
+    runs-on: ubuntu-latest
+    timeout-minutes: 180
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+      - name: Restore diagnosed replay engine and validate payload
+        shell: bash
+        run: |
+          set -euo pipefail
+          cat .github/scripts/fresh45-rootcause-payload.b64.part* | base64 --decode > /tmp/spled-fresh45-rootcause.tar.gz
+          echo '6b150d7949ba17cabd365f2d886f0b561ae8ec7e4598492c3f1a79a69f10aa5c  /tmp/spled-fresh45-rootcause.tar.gz' | sha256sum -c -
+          mkdir -p .work/rootcause
+          tar -xzf /tmp/spled-fresh45-rootcause.tar.gz -C .work/rootcause
+          install -m 0644 .work/rootcause/backtest_fresh_45m.py .github/scripts/backtest_fresh_45m.py
+          test -s .github/scripts/backtest_fresh_45m.py
+          echo 'PASS: patched replay engine restored from checksum-verified payload.'
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - name: Install NumPy
+        run: python -m pip install --disable-pip-version-check --quiet numpy
+      - name: Validate corrected replay engine
+        shell: bash
+        run: |
+          set -euo pipefail
+          python -m py_compile .github/scripts/backtest_fresh_45m.py
+          grep -q 'latest_snapshot_count' .github/scripts/backtest_fresh_45m.py
+          grep -q 'NO_PROGRESS' .github/scripts/backtest_fresh_45m.py
+          echo 'PASS: corrected replay compiles; summary crash and no-progress exit logic present.'
+      - name: Run 90-day 1m historical replay
+        shell: bash
+        run: |
+          set -euo pipefail
+          python .github/scripts/backtest_fresh_45m.py \
+            --days 90 --universe 500 --deep 250 --max-signals 7 --workers 32 \
+            --output fresh-45m-results
+      - name: Upload fresh 45m replay results
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: SPLED-FRESH-1M-DYNAMIC-45M-90D-RESULTS
+          path: |
+            fresh-45m-results/summary.json
+            fresh-45m-results/summary.txt
+            fresh-45m-results/signals.csv
+            fresh-45m-results/paper_portfolio.csv
+          if-no-files-found: warn
+          retention-days: 14
