@@ -144,7 +144,7 @@ def load_universe(limit, rank_day):
     symbols = list_um_archive_symbols()
     print(f"Archive index contains {len(symbols)} USDT-M perpetual symbol folders", flush=True)
     scored = []
-    with concurrent.futures.ThreadPoolExecutor(max_workers=20) as pool:
+    with concurrent.futures.ThreadPoolExecutor(max_workers=64) as pool:
         futures = {pool.submit(quote_volume_on_day, s, rank_day): s for s in symbols}
         for future in concurrent.futures.as_completed(futures):
             symbol = futures[future]
@@ -239,7 +239,7 @@ def main():
     )
     results = {}
     errors = {}
-    with concurrent.futures.ThreadPoolExecutor(max_workers=12) as pool:
+    with concurrent.futures.ThreadPoolExecutor(max_workers=32) as pool:
         futures = {
             pool.submit(fetch_symbol, symbol, fetch_start, fetch_end): symbol
             for symbol in chosen
@@ -281,7 +281,7 @@ def main():
         "bars_by_symbol": {symbol: len(results.get(symbol, [])) for symbol in chosen},
         "total_bars": total,
         "download_errors": errors,
-        "ranked_archive_symbols": [{"symbol": s, "quote_volume_24h": q} for s, q in ranked[:limit]],
+        "ranked_archive_symbols": [{"symbol": s, "quote_volume_24h": q} for s, q in ranked[:args.symbols]],
         "output_file": str(output),
         "output_size_bytes": output.stat().st_size
     }
