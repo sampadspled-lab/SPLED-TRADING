@@ -70,6 +70,20 @@ jobs:
           unzip -q "$INNER" -d .work/source
           test -f .work/source/app/src/main/java/com/spledtrading/app/MainActivity.kt
           patch --batch --forward --fuzz=0 -p1 -d .work/source < run70-enhancement/MainActivity-and-Manifest.patch
+          # Preserve the legacy discovery list (up to 500) separately from the 250-symbol feed cap.
+          python3 - <<'PY'
+          from pathlib import Path
+          p = Path('.work/source/app/src/main/java/com/spledtrading/app/MainActivity.kt')
+          s = p.read_text()
+          s = s.replace('trackedSymbols = result.prices.keys.take(250)', 'trackedSymbols = result.prices.keys.toList()')
+          s = s.replace('trackedSymbols = snapshot.keys.take(250)', 'trackedSymbols = snapshot.keys.toList()')
+          old = '(if (selectedSymbol in trackedSymbols) trackedSymbols else trackedSymbols.take(249) + selectedSymbol).distinct().take(250)'
+          new = '(trackedSymbols.take(250).let { top -> if (selectedSymbol in top) top else top.take(249) + selectedSymbol }).distinct().take(250)'
+          if s.count(old) != 3:
+              raise SystemExit(f'Expected three feed-subscription call sites, found {s.count(old)}')
+          s = s.replace(old, new)
+          p.write_text(s)
+          PY
           mkdir -p .work/source/app/src/main/java/com/spledtrading/app
           cp run70-enhancement/EnhancedSweepStrategy.kt .work/source/app/src/main/java/com/spledtrading/app/
           cp run70-enhancement/MarketDataManager.kt .work/source/app/src/main/java/com/spledtrading/app/
