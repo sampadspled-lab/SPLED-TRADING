@@ -150,6 +150,15 @@ jobs:
             --output run70-score90-99-results
           cat run70-score90-99-results/summary.txt
 
+      - name: Upload RUN70 score 90-99 replay results
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: SPLED-RUN70-SCORE-90-99-168H-REPLAY
+          path: run70-score90-99-results/**
+          if-no-files-found: warn
+          retention-days: 14
+
       - name: Run unit tests
         working-directory: .work/source
         shell: bash
