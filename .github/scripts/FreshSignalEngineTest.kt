@@ -25,14 +25,14 @@ class FreshSignalEngineTest {
     }
 
     @Test
-    fun bullishBreakoutBuildsDynamicTargetAndStop*) {
+    fun bullishBreakoutBuildsDynamicTargetAndStop() {
         val bars = bullishBars()
         val plan = FreshSignalEngine.plan("LONG", bars.last().close, bars)
         assertNotNull("A clean 1m breakout should create a plan", plan)
         assertTrue(plan!!.targetPct > 0.50)
         assertTrue(plan.stopPct <= 1.50)
-        assertTrue(plan.targetPcct <= FreshSignalEngine.MAX_TARGET_PCT)
-        assertTrue(plan.targetPcct >= plan.stopPct)
+        assertTrue(plan.targetPct <= FreshSignalEngine.MAX_TARGET_PCT)
+        assertTrue(plan.targetPct >= plan.stopPct)
         assertTrue(plan.stop < bars.last().close)
         assertTrue(plan.target > bars.last().close)
     }
