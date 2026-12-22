@@ -1,9 +1,9 @@
 #!/usr/bin/env python3
-"""Build a 120-day historical Binance USD-M 1m universe for SPLED v2.10.
+"""Build a 120-day Binance USD-M 1m dataset using the public archive's symbol index.
 
-The universe is current active USDT-M perpetuals ranked by current 24h quote
-volume. This is a transparent broad-universe replay, not a point-in-time
-historical constituents database.
+Avoids the live futures exchangeInfo API (blocked from some hosted CI regions).
+The universe is discovered from the public USD-M monthly-kline S3 prefixes,
+then ranked by the last full test-day's 1m quote volume.
 """
 import argparse
 import concurrent.futures
@@ -14,13 +14,15 @@ import json
 import re
 import time
 import urllib.error
+import urllib.parse
 import urllib.request
+import xml.etree.ElementTree as ET
 import zipfile
 from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
 
 ROOT = "https://data.binance.vision/data/futures/um"
-FAPI = "https://fapi.binance.com"
+S3_LIST = "https://s3-ap-northeast-1.amazonaws.com/data.binance.vision"
 MINUTE_MS = 60_000
 EXCLUDED_BASES = {
     "USDC", "FDUSD", "TUSD", "USDP", "DAI", "BUSD", "USDE",
@@ -29,58 +31,7 @@ EXCLUDED_BASES = {
 LEVERAGED = re.compile(r"(UP|DOWN|BULL|BEAR|[235]L|[235]S)$")
 
 
-def http_json(url, attempts=6):
-    last = None
-    for attempt in range(attempts):
-        try:
-            req = urllib.request.Request(
-                url, headers={"User-Agent": "SPLED-v210-FalseBreakoutReplay/1.0"}
-            )
-            with urllib.request.urlopen(req, timeout=45) as response:
-                return json.loads(response.read().decode("utf-8"))
-        except Exception as exc:
-            last = exc
-            time.sleep(min(10.0, 1.5 ** attempt))
-    raise RuntimeError(f"Binance public API failed: {url}: {last}")
-
-
-def load_universe(limit):
-    exchange = http_json(f"{FAPI}/fapi/v1/exchangeInfo")
-    tickers = http_json(f"{FAPI}/fapi/v1/ticker/24hr")
-    quote_by_symbol = {
-        row.get("symbol"): float(row.get("quoteVolume", 0.0) or 0.0)
-        for row in tickers
-    }
-    candidates = []
-    for row in exchange.get("symbols", []):
-        symbol = row.get("symbol", "")
-        base = row.get("baseAsset", "")
-        if (
-            row.get("status") != "TRADING"
-            or row.get("contractType") != "PERPETUAL"
-            or row.get("quoteAsset") != "USDT"
-            or not symbol.endswith("USDT")
-            or base in EXCLUDED_BASES
-            or LEVERAGED.search(base)
-        ):
-            continue
-        quote_volume = quote_by_symbol.get(symbol, 0.0)
-        if quote_volume >= 1_000_000:
-            candidates.append((symbol, quote_volume))
-    candidates.sort(key=lambda x: x[1], reverse=True)
-
-    chosen = [symbol for symbol, _ in candidates[:limit]]
-    if "BTCUSDT" not in chosen:
-        chosen = (["BTCUSDT"] + chosen)[:limit]
-    if len(chosen) < min(limit, 200):
-        raise RuntimeError(
-            f"Only {len(chosen)} active USDT-M perpetuals passed the universe filters; "
-            f"need at least {min(limit, 200)}."
-        )
-    return chosen, candidates
-
-
-def download_zip(url, attempts=4):
+def download_bytes(url, attempts=4):
     last_error = None
     for attempt in range(attempts):
         try:
@@ -99,13 +50,48 @@ def download_zip(url, attempts=4):
     raise RuntimeError(f"download failed after retries: {url}: {last_error}")
 
 
-def month_iter(first, last):
-    current = date(first.year, first.month, 1)
-    while current <= last:
-        yield current
-        year = current.year + (1 if current.month == 12 else 0)
-        month = 1 if current.month == 12 else current.month + 1
-        current = date(year, month, 1)
+def list_um_archive_symbols():
+    """List archived USD-M symbol directories through the public S3 ListObjects API."""
+    prefix = "data/futures/um/monthly/klines/"
+    marker = None
+    symbols = set()
+    while True:
+        params = {"delimiter": "/", "prefix": prefix}
+        if marker:
+            params["marker"] = marker
+        url = S3_LIST + "?" + urllib.parse.urlencode(params)
+        payload = download_bytes(url, attempts=5)
+        if not payload:
+            raise RuntimeError("Binance public archive symbol index is unavailable")
+        root = ET.fromstring(payload)
+        for node in root.iter():
+            if node.tag.endswith("CommonPrefixes"):
+                child = next((x for x in node if x.tag.endswith("Prefix")), None)
+                if child is None or not child.text:
+                    continue
+                symbol = child.text.rstrip("/").split("/")[-1]
+                if (
+                    symbol.endswith("USDT")
+                    and symbol[:-4] not in EXCLUDED_BASES
+                    and not LEVERAGED.search(symbol[:-4])
+                    and "_" not in symbol
+                ):
+                    symbols.add(symbol)
+        truncated = False
+        next_marker = None
+        for node in root.iter():
+            if node.tag.endswith("IsTruncated"):
+                truncated = (node.text or "").lower() == "true"
+            elif node.tag.endswith("NextMarker"):
+                next_marker = node.text
+        if not truncated:
+            break
+        if not next_marker:
+            raise RuntimeError("S3 symbol listing is truncated without a continuation marker")
+        marker = next_marker
+    if not symbols:
+        raise RuntimeError("No USD-M USDT perpetual symbol folders found in archive index")
+    return sorted(symbols)
 
 
 def parse_kline_zip(payload, start_ms, end_ms):
@@ -140,6 +126,54 @@ def parse_kline_zip(payload, start_ms, end_ms):
     return output
 
 
+def quote_volume_on_day(symbol, day):
+    url = (
+        f"{ROOT}/daily/klines/{symbol}/1m/"
+        f"{symbol}-1m-{day.isoformat()}.zip"
+    )
+    payload = download_bytes(url)
+    start_ms = int(datetime(day.year, day.month, day.day, tzinfo=timezone.utc).timestamp() * 1000)
+    end_ms = start_ms + 24 * 60 * MINUTE_MS - 1
+    rows = parse_kline_zip(payload, start_ms, end_ms)
+    if not rows:
+        return symbol, 0.0
+    return symbol, sum(row[7] for row in rows)
+
+
+def load_universe(limit, rank_day):
+    symbols = list_um_archive_symbols()
+    print(f"Archive index contains {len(symbols)} USDT-M perpetual symbol folders", flush=True)
+    scored = []
+    with concurrent.futures.ThreadPoolExecutor(max_workers=20) as pool:
+        futures = {pool.submit(quote_volume_on_day, s, rank_day): s for s in symbols}
+        for future in concurrent.futures.as_completed(futures):
+            symbol = futures[future]
+            try:
+                item = future.result()
+                if item[1] > 0.0:
+                    scored.append(item)
+            except Exception as exc:
+                print(f"Universe rank skipped {symbol}: {exc}", flush=True)
+    scored.sort(key=lambda x: x[1], reverse=True)
+    chosen = [symbol for symbol, _ in scored[:limit]]
+    if "BTCUSDT" not in chosen:
+        chosen = (["BTCUSDT"] + chosen)[:limit]
+    if len(chosen) < min(limit, 200):
+        raise RuntimeError(
+            f"Only {len(chosen)} perpetuals have {rank_day} history; need at least {min(limit, 200)}"
+        )
+    return chosen, scored
+
+
+def month_iter(first, last):
+    current = date(first.year, first.month, 1)
+    while current <= last:
+        yield current
+        year = current.year + (1 if current.month == 12 else 0)
+        month = 1 if current.month == 12 else current.month + 1
+        current = date(year, month, 1)
+
+
 def fetch_symbol(symbol, start_ms, end_ms):
     first = datetime.fromtimestamp(start_ms / 1000, timezone.utc).date()
     last = datetime.fromtimestamp(end_ms / 1000, timezone.utc).date()
@@ -149,7 +183,7 @@ def fetch_symbol(symbol, start_ms, end_ms):
             f"{ROOT}/monthly/klines/{symbol}/1m/"
             f"{symbol}-1m-{month.year}-{month.month:02d}.zip"
         )
-        payload = download_zip(monthly_url)
+        payload = download_bytes(monthly_url)
         next_month = date(
             month.year + (1 if month.month == 12 else 0),
             1 if month.month == 12 else month.month + 1,
@@ -170,13 +204,12 @@ def fetch_symbol(symbol, start_ms, end_ms):
                     f"{ROOT}/daily/klines/{symbol}/1m/"
                     f"{symbol}-1m-{day.isoformat()}.zip"
                 )
-                daily_payload = download_zip(daily_url)
+                daily_payload = download_bytes(daily_url)
                 if daily_payload:
                     all_rows.extend(parse_kline_zip(daily_payload, start_ms, end_ms))
                 day += timedelta(days=1)
     dedup = {row[0]: row for row in all_rows}
-    rows = [dedup[key] for key in sorted(dedup)]
-    return symbol, rows
+    return symbol, [dedup[key] for key in sorted(dedup)]
 
 
 def main():
@@ -192,15 +225,16 @@ def main():
     end = datetime.fromisoformat(args.end_utc.replace("Z", "+00:00")).astimezone(timezone.utc)
     start_ms = int(start.timestamp() * 1000)
     end_ms = int(end.timestamp() * 1000)
+    rank_day = end.date()
 
     # Warm-up for 24h ticker ranking + 250-bar detector, plus 61m exit coverage.
     fetch_start = start_ms - (24 * 60 + 260) * MINUTE_MS
     fetch_end = end_ms + 61 * MINUTE_MS
 
-    chosen, ranked = load_universe(args.symbols)
+    chosen, ranked = load_universe(args.symbols, rank_day)
     print(
-        f"Current active USD-M universe: {len(ranked)} eligible contracts; "
-        f"downloading top {len(chosen)} by 24h quote turnover",
+        f"Ranked on archived 1m quote volume for {rank_day}; "
+        f"downloading {len(chosen)} top USD-M USDT perpetuals",
         flush=True
     )
     results = {}
@@ -235,18 +269,19 @@ def main():
                 total += 1
 
     manifest = {
-        "source": "Binance public USD-M monthly/daily 1m kline archives",
+        "source": "Binance public USD-M historical monthly/daily 1m kline archives",
+        "universe_selection": f"Archive-listed USDT-M perpetuals ranked by {rank_day} historical 1m quote volume",
+        "rank_day_utc": rank_day.isoformat(),
         "signal_window_start_utc": start.isoformat(),
         "signal_window_end_utc": end.isoformat(),
         "download_start_utc": datetime.fromtimestamp(fetch_start / 1000, timezone.utc).isoformat(),
         "download_end_utc": datetime.fromtimestamp(fetch_end / 1000, timezone.utc).isoformat(),
-        "universe_selection": "Current TRADING USDT perpetuals, top by current 24h quote volume",
-        "eligible_current_contracts": len(ranked),
         "configured_symbols": chosen,
         "loaded_symbols": [symbol for symbol in chosen if results.get(symbol)],
         "bars_by_symbol": {symbol: len(results.get(symbol, [])) for symbol in chosen},
         "total_bars": total,
-        "errors": errors,
+        "download_errors": errors,
+        "ranked_archive_symbols": [{"symbol": s, "quote_volume_24h": q} for s, q in ranked[:limit]],
         "output_file": str(output),
         "output_size_bytes": output.stat().st_size
     }
@@ -258,7 +293,7 @@ def main():
         "loaded_symbols": len(manifest["loaded_symbols"]),
         "total_bars": total,
         "output_size_bytes": manifest["output_size_bytes"],
-        "error_count": len(errors)
+        "download_error_count": len(errors)
     }, indent=2), flush=True)
 
     if total == 0 or "BTCUSDT" not in results or not results["BTCUSDT"]:
