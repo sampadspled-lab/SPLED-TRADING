@@ -216,3 +216,5 @@ jobs:
           retention-days: 7
 
 # Rebuild trigger: fresh 1m entry / dynamic 45m exit pipeline.
+
+# CI retry: corrected helper and test identifiers.
