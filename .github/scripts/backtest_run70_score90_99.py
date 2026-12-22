@@ -197,17 +197,20 @@ def make_signal(sym, close, high, low, vol, t, change, btc_regime):
             "atr_pct":atr_pct,"volume_ratio":volume_ratio,"rsi":rsi,"votes":votes}
 
 def resolve_signal(s, high, low, t):
+    # Enforce the project maximum holding period: 168 hours = 672 x 15m bars.
     entry, side = s["entry"], s["side"]
+    end = min(len(high), t + 1 + 672)
+    future_high, future_low = high[t+1:end], low[t+1:end]
     if side == "LONG":
         touch_level, target_level, stop_level = entry*1.003, entry*1.007, s["stop"]
-        stop_idx = np.flatnonzero(low[t+1:] <= stop_level)
-        touch_idx = np.flatnonzero(high[t+1:] >= touch_level)
-        target_idx = np.flatnonzero(high[t+1:] >= target_level)
+        stop_idx = np.flatnonzero(future_low <= stop_level)
+        touch_idx = np.flatnonzero(future_high >= touch_level)
+        target_idx = np.flatnonzero(future_high >= target_level)
     else:
         touch_level, target_level, stop_level = entry*0.997, entry*0.993, s["stop"]
-        stop_idx = np.flatnonzero(high[t+1:] >= stop_level)
-        touch_idx = np.flatnonzero(low[t+1:] <= touch_level)
-        target_idx = np.flatnonzero(low[t+1:] <= target_level)
+        stop_idx = np.flatnonzero(future_high >= stop_level)
+        touch_idx = np.flatnonzero(future_low <= touch_level)
+        target_idx = np.flatnonzero(future_low <= target_level)
     si = int(stop_idx[0]) if len(stop_idx) else None
     ti = int(touch_idx[0]) if len(touch_idx) else None
     gi = int(target_idx[0]) if len(target_idx) else None
@@ -215,7 +218,7 @@ def resolve_signal(s, high, low, t):
     target_before = gi is not None and (si is None or gi < si)
     sl_first = si is not None and (gi is None or si <= gi)
     ambiguous = si is not None and ((ti == si) or (gi == si))
-    outcome = "TARGET_FIRST" if target_before else ("SL_FIRST" if sl_first else "OPEN_AT_END")
+    outcome = "TARGET_FIRST" if target_before else ("SL_FIRST" if sl_first else "TIMEOUT_168H")
     return {"touch_03_before_sl":bool(touch_before),
             "target_before_sl":bool(target_before),"sl_first":bool(sl_first),
             "same_candle_ambiguous":bool(ambiguous),"outcome":outcome,
@@ -424,14 +427,14 @@ def main():
       "ml_status":"No ml_model.json in RUN70 APK/source assets; technical-only score branch used.",
       "entry":"signal candle close",
       "target_pct":0.7,"touch_pct":0.3,
-      "stop":"RUN70 stopPct = clamp(ATR14_pct * 1.35, 0.60, 1.50)",
+      "stop":"RUN70 stopPct = clamp(ATR14_pct * 1.35, 0.60, 1.50)",\n      "max_holding_period_hours":168,\n      "max_holding_period_bars":672,
       "same_candle_rule":"Conservative: when stop and target/touch are both inside one 15m OHLC candle, classify stop first.",
       "signals":total,"touch_0_3_before_sl":touch,
       "touch_0_3_rate_pct":round(100*touch/total,2) if total else None,
       "target_0_7_before_sl":target,
       "target_before_sl_rate_pct":round(100*target/total,2) if total else None,
       "sl_first":sl,"sl_first_rate_pct":round(100*sl/total,2) if total else None,
-      "open_at_end":open_end,"same_candle_ambiguous":ambiguous,
+      "timeout_168h":open_end,"same_candle_ambiguous":ambiguous,
       "archive_symbols_discovered":len(listed),
       "archive_download_failed_symbols":failures,
       "scans_replayed":all_scans,
