@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """RUN70 exact-engine historical replay. No exchange orders are sent."""
-import argparse, concurrent.futures, csv, datetime as dt, io, json, math, os, re, sys, time, urllib.parse, urllib.request, zipfile, xml.etree.ElementTree as ET
+import argparse, concurrent.futures, csv, datetime as dt, io, json, math, os, re, sys, threading, time, urllib.error, urllib.parse, urllib.request, zipfile, xml.etree.ElementTree as ET
 from datetime import datetime, timezone
 import numpy as np
 
