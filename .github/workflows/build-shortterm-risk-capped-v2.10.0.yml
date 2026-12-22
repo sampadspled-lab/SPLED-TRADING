@@ -1,4 +1,4 @@
-name: SPLED TRADING v2.10.2 USD-M Live Feed Repair
+name: SPLED TRADING v2.10.3 USD-M Continuous Market Scanner
 
 on:
   workflow_dispatch:
@@ -108,7 +108,7 @@ jobs:
           python3 .github/scripts/fix_live_scanner_and_feed.py
           python3 .github/scripts/fix_compose_feed_freshness.py
 
-      - name: Apply v2.10.2 one-second ticker and deep scan repairs
+      - name: Apply v2.10.2 base live-feed repairs
         shell: bash
         run: |
           set -euo pipefail
@@ -158,7 +158,7 @@ jobs:
           AAPT="$SDK_ROOT/build-tools/35.0.0/aapt"
           "$AAPT" dump badging "$APK" | grep -E "package:|application-label:|launchable-activity:"
 
-      - name: Upload v2.10.2 debug APK
+      - name: Upload v2.10.3 debug APK
         uses: actions/upload-artifact@v4
         with:
           name: SPLED-TRADING-V2.10.3-USDM-CONTINUOUS-SCANNER
@@ -179,7 +179,7 @@ jobs:
         with:
           name: SPLED-V2.10.2-SOURCE-AND-DIAGNOSTICS
           path: |
-            SPLED-TRADING-V2.10.2-SOURCE.zip
+            SPLED-TRADING-V2.10.3-SOURCE.zip
             unit-test.log
             assemble.log
             .work/source/app/build/reports/tests/**
