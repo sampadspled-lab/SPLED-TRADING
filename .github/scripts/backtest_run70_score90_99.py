@@ -214,7 +214,7 @@ def main():
     os.makedirs(args.output, exist_ok=True)
     now = int(time.time()*1000)
     eval_start = ((now - args.days*DAY)//STEP)*STEP
-    warm_start = ((eval_start - 12*DAY)//STEP)*STEP
+    warm_start = ((eval_start - 12*DAY)//(16*STEP))*(16*STEP)
     end_ms = (now//STEP)*STEP
     timeline = np.arange(warm_start, end_ms, STEP, dtype=np.int64)
     ntime = len(timeline)
@@ -224,6 +224,9 @@ def main():
     if not os.path.isfile(source_path):
         raise RuntimeError(f"RUN70 transformed Android source missing: {source_path}")
     source_text=open(source_path,encoding="utf-8").read()
+    asset_path=".work/source/app/src/main/assets/ml_model.json"
+    if os.path.exists(asset_path):
+        raise RuntimeError("ML model asset is present; replay must load its coefficients before results are valid.")
     required_markers=["private fun buildSignal","ranked.take(250)","take(7)",
                       "volumeRatio < 1.50","atrPct !in 0.80..4.5",
                       "atrPct * 1.35","last * 1.007","MlModel.predict(features)"]
