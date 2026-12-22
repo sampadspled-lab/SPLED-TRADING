@@ -100,14 +100,14 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          gradle --no-daemon --stacktrace :app:testDebugUnitTest
+          gradle --no-daemon --stacktrace :app:testDebugUnitTest 2>&1 | tee ../../unit-test.log
 
       - name: Assemble experimental debug APK
         working-directory: .work/source
         shell: bash
         run: |
           set -euo pipefail
-          gradle --no-daemon --stacktrace :app:assembleDebug
+          gradle --no-daemon --stacktrace :app:assembleDebug 2>&1 | tee ../../assemble.log
           test -s app/build/outputs/apk/debug/app-debug.apk
 
       - name: Package patched exact source
@@ -128,3 +128,18 @@ jobs:
             SPLED-V2.9.0-USDM-RUN70-ENHANCED-SOURCE.zip
           if-no-files-found: error
           retention-days: 14
+
+
+      - name: Upload build and test diagnostics
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: SPLED-V2.9.0-RUN70-ENHANCED-DIAGNOSTICS
+          path: |
+            unit-test.log
+            assemble.log
+            .work/source/app/build/reports/tests/**
+            .work/source/app/build/test-results/**
+            .work/source/build/reports/**
+          if-no-files-found: warn
+          retention-days: 7
