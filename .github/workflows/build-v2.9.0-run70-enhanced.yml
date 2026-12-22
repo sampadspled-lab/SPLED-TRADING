@@ -36,6 +36,19 @@ jobs:
           echo "PASS: HEAD is descended from exact #70 base $BASE"
           echo "HEAD=$(git rev-parse HEAD)"
 
+      - name: Decode source patch and Kotlin payloads
+        shell: bash
+        run: |
+          set -euo pipefail
+          for encoded in run70-enhancement/*.gz.b64; do
+            decoded="${encoded%.gz.b64}"
+            base64 --decode "$encoded" | gzip --decompress > "$decoded"
+          done
+          test -s run70-enhancement/MainActivity-and-Manifest.patch
+          test -s run70-enhancement/EnhancedSweepStrategy.kt
+          test -s run70-enhancement/MarketDataManager.kt
+          test -s run70-enhancement/EnhancedSweepStrategyTest.kt
+
       - name: Download exact #70 USD-M source artifact
         uses: actions/download-artifact@v4
         with:
