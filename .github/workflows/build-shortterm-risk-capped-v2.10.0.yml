@@ -1,27 +1,29 @@
-name: SPLED TRADING v2.10.0 USD-M Sweep Risk-Capped
+name: SPLED TRADING v2.10.1 USD-M Live Feed Repair
 
 on:
   workflow_dispatch:
   push:
     branches:
       - shortterm-risk-capped-sweep-v2.10.0
+      - fix-live-feed-v2.10.1
     paths:
       - 'SPLED_TRADING_V2_9_0_UNITTEST_FIXED_SOURCE.zip'
       - '.github/scripts/upgrade_live_signals_run70_fixed_entry.py'
       - '.github/scripts/port_usdm_run70_fixed_entry.py'
       - '.github/scripts/apply_shortterm_risk_capped_engine.py.gz.b64'
+      - '.github/scripts/fix_live_scanner_and_feed.py.gz.b64'
       - '.github/workflows/build-shortterm-risk-capped-v2.10.0.yml'
 
 permissions:
   contents: read
 
 concurrency:
-  group: spled-v2-10-sweep-risk-capped
+  group: spled-v2-10-1-live-feed-repair
   cancel-in-progress: true
 
 jobs:
   build:
-    name: Test and build v2.10.0 APK
+    name: Test and build v2.10.1 APK
     runs-on: ubuntu-latest
     timeout-minutes: 55
     steps:
@@ -91,6 +93,15 @@ jobs:
           python3 -m py_compile .github/scripts/apply_shortterm_risk_capped_engine.py
           python3 .github/scripts/apply_shortterm_risk_capped_engine.py
 
+      - name: Repair scanner and live ticker feed
+        shell: bash
+        run: |
+          set -euo pipefail
+          base64 --decode .github/scripts/fix_live_scanner_and_feed.py.gz.b64 > /tmp/spled-v2101-feed.py.gz
+          gzip --decompress --stdout /tmp/spled-v2101-feed.py.gz > .github/scripts/fix_live_scanner_and_feed.py
+          python3 -m py_compile .github/scripts/fix_live_scanner_and_feed.py
+          python3 .github/scripts/fix_live_scanner_and_feed.py
+
       - name: Run Android unit tests
         working-directory: .work/source
         shell: bash
@@ -117,10 +128,10 @@ jobs:
           AAPT="$SDK_ROOT/build-tools/35.0.0/aapt"
           "$AAPT" dump badging "$APK" | grep -E "package:|application-label:|launchable-activity:"
 
-      - name: Upload v2.10.0 debug APK
+      - name: Upload v2.10.1 debug APK
         uses: actions/upload-artifact@v4
         with:
-          name: SPLED-TRADING-V2.10.0-USDM-SWEEP-RISKCAPPED
+          name: SPLED-TRADING-V2.10.1-USDM-LIVE-FEED-FIX
           path: .work/source/app/build/outputs/apk/debug/app-debug.apk
           if-no-files-found: error
           retention-days: 14
@@ -130,14 +141,15 @@ jobs:
         shell: bash
         run: |
           cd .work/source
-          zip -qr ../../SPLED-TRADING-V2.10.0-SOURCE.zip .
+          zip -qr ../../SPLED-TRADING-V2.10.1-SOURCE.zip .
+
       - name: Save source and test diagnostics
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: SPLED-V2.10.0-SOURCE-AND-DIAGNOSTICS
+          name: SPLED-V2.10.1-SOURCE-AND-DIAGNOSTICS
           path: |
-            SPLED-TRADING-V2.10.0-SOURCE.zip
+            SPLED-TRADING-V2.10.1-SOURCE.zip
             unit-test.log
             assemble.log
             .work/source/app/build/reports/tests/**
