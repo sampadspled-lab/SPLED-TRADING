@@ -12,6 +12,7 @@ on:
       - '.github/scripts/port_usdm_run70_fixed_entry.py'
       - '.github/scripts/apply_shortterm_risk_capped_engine.py.gz.b64'
       - '.github/scripts/fix_live_scanner_and_feed.py.gz.b64'
+      - '.github/scripts/fix_compose_feed_freshness.py'
       - '.github/workflows/build-shortterm-risk-capped-v2.10.0.yml'
 
 permissions:
@@ -101,6 +102,7 @@ jobs:
           gzip --decompress --stdout /tmp/spled-v2101-feed.py.gz > .github/scripts/fix_live_scanner_and_feed.py
           python3 -m py_compile .github/scripts/fix_live_scanner_and_feed.py
           python3 .github/scripts/fix_live_scanner_and_feed.py
+          python3 .github/scripts/fix_compose_feed_freshness.py
 
       - name: Run Android unit tests
         working-directory: .work/source
