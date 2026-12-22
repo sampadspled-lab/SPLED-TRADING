@@ -15,6 +15,7 @@ on:
       - '.github/scripts/FreshSignalEngine.kt'
       - '.github/scripts/FreshSignalEngineTest.kt'
       - '.github/scripts/upgrade_fresh_45m_engine.py.gz.b64.part*'
+      - '.github/scripts/fresh45-rootcause-payload.b64.part*'
 
 permissions:
   contents: read
