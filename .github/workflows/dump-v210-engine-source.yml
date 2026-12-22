@@ -1,0 +1,59 @@
+name: SPLED v2.10 Engine Source Inspection
+
+on:
+  push:
+    branches: [v2.10-false-breakout-intelligence-research]
+    paths:
+      - .github/workflows/dump-v210-engine-source.yml
+
+permissions:
+  contents: read
+
+jobs:
+  inspect:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Restore exact v2.10 source patch
+        shell: bash
+        run: |
+          set -euo pipefail
+          python3 - <<'PY'
+          import zipfile
+          p = 'SPLED_TRADING_V2_9_0_UNITTEST_FIXED_SOURCE.zip'
+          with zipfile.ZipFile(p) as z:
+              assert z.testzip() is None
+          PY
+          rm -rf .work
+          mkdir -p .work/source
+          unzip -q SPLED_TRADING_V2_9_0_UNITTEST_FIXED_SOURCE.zip -d .work/source
+          python3 .github/scripts/upgrade_live_signals_run70_fixed_entry.py
+          python3 .github/scripts/port_usdm_run70_fixed_entry.py
+          base64 --decode .github/scripts/apply_shortterm_risk_capped_engine.py.gz.b64 > /tmp/v210.patch.gz
+          gzip --decompress --stdout /tmp/v210.patch.gz > .github/scripts/apply_shortterm_risk_capped_engine.py
+          python3 .github/scripts/apply_shortterm_risk_capped_engine.py
+      - name: Print exact engine and stop code
+        shell: bash
+        run: |
+          python3 - <<'PY'
+          from pathlib import Path
+          p = Path('.work/source/app/src/main/java/com/spledtrading/app/MainActivity.kt')
+          s = p.read_text(encoding='utf-8')
+          keys = [
+            'data class SweepSetup',
+            'object SweepReclaimEngine',
+            'fun evaluate(',
+            'stopPct',
+            'riskPct',
+            'SweepReclaimEngine.evaluate'
+          ]
+          for key in keys:
+              i = s.find(key)
+              print(f'\\n===== {key} at {i} =====', flush=True)
+              if i >= 0:
+                  print(s[max(0, i-1800):min(len(s), i+9000)], flush=True)
+          print(f'\\nSOURCE LENGTH: {len(s)}', flush=True)
+          PY
