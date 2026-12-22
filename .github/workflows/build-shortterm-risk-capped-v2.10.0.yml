@@ -5,11 +5,16 @@ on:
   push:
     branches:
       - shortterm-risk-capped-sweep-v2.10.0
+      - scanner-live-feed-fix-v2.10.1
     paths:
       - 'SPLED_TRADING_V2_9_0_UNITTEST_FIXED_SOURCE.zip'
       - '.github/scripts/upgrade_live_signals_run70_fixed_entry.py'
       - '.github/scripts/port_usdm_run70_fixed_entry.py'
       - '.github/scripts/apply_shortterm_risk_capped_engine.py.gz.b64'
+      - '.github/scripts/fix_scanner_live_feed_v2_10.py.gz.b64'
+      - '.github/scripts/continuous_deep_scanner_v2_10_2.py.gz.b64'
+      - '.github/scripts/deep_scan_service_dedupe_v2_10_2.py.gz.b64'
+      - '.github/scripts/deep_scan_ui_price_batch_v2_10_2.py.gz.b64'
       - '.github/workflows/build-shortterm-risk-capped-v2.10.0.yml'
 
 permissions:
@@ -90,6 +95,42 @@ jobs:
           gzip --decompress --stdout /tmp/spled-v210-patch.py.gz > .github/scripts/apply_shortterm_risk_capped_engine.py
           python3 -m py_compile .github/scripts/apply_shortterm_risk_capped_engine.py
           python3 .github/scripts/apply_shortterm_risk_capped_engine.py
+
+      - name: Fix continuous scanner and USD-M live feed
+        shell: bash
+        run: |
+          set -euo pipefail
+          base64 --decode .github/scripts/fix_scanner_live_feed_v2_10.py.gz.b64 > /tmp/spled-scanner-live-feed-fix.py.gz
+          gzip --decompress --stdout /tmp/spled-scanner-live-feed-fix.py.gz > .github/scripts/fix_scanner_live_feed_v2_10.py
+          python3 -m py_compile .github/scripts/fix_scanner_live_feed_v2_10.py
+          python3 .github/scripts/fix_scanner_live_feed_v2_10.py
+
+      - name: Activate continuous deep USD-M kline scanner
+        shell: bash
+        run: |
+          set -euo pipefail
+          base64 --decode .github/scripts/continuous_deep_scanner_v2_10_2.py.gz.b64 > /tmp/spled-continuous-deep-scanner.py.gz
+          gzip --decompress --stdout /tmp/spled-continuous-deep-scanner.py.gz > .github/scripts/continuous_deep_scanner_v2_10_2.py
+          python3 -m py_compile .github/scripts/continuous_deep_scanner_v2_10_2.py
+          python3 .github/scripts/continuous_deep_scanner_v2_10_2.py
+
+      - name: Batch all deep-pair prices into once-per-second UI snapshots
+        shell: bash
+        run: |
+          set -euo pipefail
+          base64 --decode .github/scripts/deep_scan_ui_price_batch_v2_10_2.py.gz.b64 > /tmp/spled-deep-ui-price-batch.py.gz
+          gzip --decompress --stdout /tmp/spled-deep-ui-price-batch.py.gz > .github/scripts/deep_scan_ui_price_batch_v2_10_2.py
+          python3 -m py_compile .github/scripts/deep_scan_ui_price_batch_v2_10_2.py
+          python3 .github/scripts/deep_scan_ui_price_batch_v2_10_2.py
+
+      - name: Deduplicate background paper signal entries
+        shell: bash
+        run: |
+          set -euo pipefail
+          base64 --decode .github/scripts/deep_scan_service_dedupe_v2_10_2.py.gz.b64 > /tmp/spled-paper-signal-dedupe.py.gz
+          gzip --decompress --stdout /tmp/spled-paper-signal-dedupe.py.gz > .github/scripts/deep_scan_service_dedupe_v2_10_2.py
+          python3 -m py_compile .github/scripts/deep_scan_service_dedupe_v2_10_2.py
+          python3 .github/scripts/deep_scan_service_dedupe_v2_10_2.py
 
       - name: Run Android unit tests
         working-directory: .work/source
