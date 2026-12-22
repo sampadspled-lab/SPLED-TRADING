@@ -214,3 +214,5 @@ jobs:
             .work/source/build/reports/**
           if-no-files-found: warn
           retention-days: 7
+
+# Rebuild trigger: fresh 1m entry / dynamic 45m exit pipeline.
