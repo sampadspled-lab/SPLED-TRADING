@@ -152,6 +152,19 @@ jobs:
           python3 .github/scripts/upgrade_fresh_45m_engine.py
           echo 'PASS: closed 1m trigger, fresh exchange quote, dynamic target >0.50%, structural SL <=1.50%, 45m max hold.'
 
+      - name: Restore diagnosed root-cause app and replay patch
+        shell: bash
+        run: |
+          set -euo pipefail
+          cat .github/scripts/fresh45-rootcause-payload.b64.part* | base64 --decode > /tmp/spled-fresh45-rootcause.tar.gz
+          echo '6b150d7949ba17cabd365f2d886f0b561ae8ec7e4598492c3f1a79a69f10aa5c  /tmp/spled-fresh45-rootcause.tar.gz' | sha256sum -c -
+          tar -xzf /tmp/spled-fresh45-rootcause.tar.gz -C .work/source
+          test -s .work/source/app/src/main/java/com/spledtrading/app/MainActivity.kt
+          test -s .work/source/app/src/main/java/com/spledtrading/app/FreshSignalEngine.kt
+          test -s .work/source/app/src/test/java/com/spledtrading/app/FreshSignalEngineTest.kt
+          test -s .work/source/app/src/test/java/com/spledtrading/app/HybridExitPolicyTest.kt
+          echo 'PASS: root-cause patch restored; SHA-256 verified before unit tests/build.'
+    
       - name: Run unit tests
         working-directory: .work/source
         shell: bash
