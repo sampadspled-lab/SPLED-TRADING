@@ -133,8 +133,15 @@ new_stop = '''        // Structural invalidation sits beyond the actual 15m swee
         val breakoutDepthPct = abs(reference - sweepExtreme) / entry * 100.0
         // Hard reject: never accept a false-breakout excursion or required
         // structural stop beyond 1.50%, regardless of score.
-        if (!riskPct.isFinite() || riskPct <= 0.0 || riskPct > MAX_STOP_PCT) return null
-        if (!breakoutDepthPct.isFinite() || breakoutDepthPct > MAX_STOP_PCT) return null
+        if (!riskPct.isFinite() || riskPct <= 0.0) return null
+        if (riskPct > MAX_STOP_PCT) {
+            rejectedByStructuralCap++
+            return null
+        }
+        if (!breakoutDepthPct.isFinite() || breakoutDepthPct > MAX_STOP_PCT) {
+            rejectedBySweepDepthCap++
+            return null
+        }
 '''
 replace_exact(old_stop, new_stop, "sweep-extreme structural stop")
 
@@ -272,9 +279,15 @@ replace_exact(
 
     fun evaluate(''',
 '''    private val lastSignalBySide = java.util.concurrent.ConcurrentHashMap<String, Long>()
+    internal var rejectedByStructuralCap: Long = 0L
+        private set
+    internal var rejectedBySweepDepthCap: Long = 0L
+        private set
 
     fun resetReplayState() {
         lastSignalBySide.clear()
+        rejectedByStructuralCap = 0L
+        rejectedBySweepDepthCap = 0L
     }
 
     fun evaluate(''',
@@ -286,6 +299,8 @@ required = [
     "sweepExtreme - stopBuffer",
     "sweepExtreme + stopBuffer",
     "breakoutDepthPct > MAX_STOP_PCT",
+    "rejectedByStructuralCap++",
+    "rejectedBySweepDepthCap++",
     "wickRejectionRatio",
     "trendAligned",
     "FalseBreakoutProfile.BALANCED"
