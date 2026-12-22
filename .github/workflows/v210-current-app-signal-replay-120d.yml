@@ -99,6 +99,14 @@ jobs:
           set -euo pipefail
           mkdir -p .work/source/app/src/test/java/com/spledtrading/app
           cp tools/CurrentAppSignalReplay120DTest.kt .work/source/app/src/test/java/com/spledtrading/app/CurrentAppSignalReplay120DTest.kt
+          # Large 120-day Kotlin replay requires more heap than the default unit-test worker.
+          cat >> .work/source/app/build.gradle.kts <<'GRADLE'
+
+          tasks.withType<org.gradle.api.tasks.testing.Test>().configureEach {
+              maxHeapSize = "4g"
+              maxParallelForks = 1
+          }
+          GRADLE
 
       - name: Run the actual v2.10 Kotlin engine over historical candles
         working-directory: .work/source
