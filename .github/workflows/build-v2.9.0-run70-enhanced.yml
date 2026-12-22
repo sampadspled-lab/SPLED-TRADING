@@ -1,0 +1,115 @@
+name: SPLED V2.9.0 USD-M #70 Enhanced Experimental
+
+on:
+  push:
+    branches:
+      - sp-led-v2.9.0-run70-enhanced-experimental
+    paths:
+      - 'run70-enhancement/**'
+      - '.github/workflows/build-v2.9.0-run70-enhanced.yml'
+  workflow_dispatch:
+
+permissions:
+  actions: read
+  contents: read
+
+concurrency:
+  group: spled-v2-9-run70-enhanced-experimental
+  cancel-in-progress: false
+
+jobs:
+  build-test:
+    name: Verify exact #70 source, tests and experimental debug APK
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - name: Checkout development branch
+        uses: actions/checkout@v4
+
+      - name: Verify exact base lineage
+        shell: bash
+        run: |
+          set -euo pipefail
+          BASE='a6f69d039630103f0b447090674a305ca7ea4c56'
+          git cat-file -e "$BASE^{commit}"
+          git merge-base --is-ancestor "$BASE" HEAD
+          echo "PASS: HEAD is descended from exact #70 base $BASE"
+          echo "HEAD=$(git rev-parse HEAD)"
+
+      - name: Download exact #70 USD-M source artifact
+        uses: actions/download-artifact@v4
+        with:
+          name: SPLED-TRADING-V2.9.0-USDM-RUN70-SOURCE
+          repository: ${{ github.repository }}
+          run-id: 50805320022
+          github-token: ${{ secrets.GITHUB_TOKEN }}
+          path: artifacts/run70-source
+
+      - name: Extract exact source and apply experimental patch
+        shell: bash
+        run: |
+          set -euo pipefail
+          INNER='artifacts/run70-source/spled-trading-extracted-source.zip'
+          test -s "$INNER"
+          mkdir -p .work/source
+          unzip -q "$INNER" -d .work/source
+          test -f .work/source/app/src/main/java/com/spledtrading/app/MainActivity.kt
+          patch --batch --forward --fuzz=0 -p1 -d .work/source < run70-enhancement/MainActivity-and-Manifest.patch
+          mkdir -p .work/source/app/src/main/java/com/spledtrading/app
+          cp run70-enhancement/EnhancedSweepStrategy.kt .work/source/app/src/main/java/com/spledtrading/app/
+          cp run70-enhancement/MarketDataManager.kt .work/source/app/src/main/java/com/spledtrading/app/
+          mkdir -p .work/source/app/src/test/java/com/spledtrading/app
+          cp run70-enhancement/EnhancedSweepStrategyTest.kt .work/source/app/src/test/java/com/spledtrading/app/
+          echo 'PASS: exact run70 source artifact patched; new experimental source overlaid.'
+
+      - name: Set up JDK 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - name: Set up Android SDK
+        uses: android-actions/setup-android@v4
+        with:
+          packages: 'platform-tools platforms;android-35 build-tools;35.0.0'
+          accept-android-sdk-licenses: true
+          log-accepted-android-sdk-licenses: false
+
+      - name: Set up Gradle 8.9
+        uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.9'
+
+      - name: Compile and run unit tests
+        working-directory: .work/source
+        shell: bash
+        run: |
+          set -euo pipefail
+          gradle --no-daemon --stacktrace :app:testDebugUnitTest
+
+      - name: Assemble experimental debug APK
+        working-directory: .work/source
+        shell: bash
+        run: |
+          set -euo pipefail
+          gradle --no-daemon --stacktrace :app:assembleDebug
+          test -s app/build/outputs/apk/debug/app-debug.apk
+
+      - name: Package patched exact source
+        shell: bash
+        run: |
+          set -euo pipefail
+          cd .work/source
+          zip -qr ../../SPLED-V2.9.0-USDM-RUN70-ENHANCED-SOURCE.zip . -x '.gradle/*' '.kotlin/*' 'app/build/*'
+          cd ../..
+          cp .work/source/app/build/outputs/apk/debug/app-debug.apk SPLED-V2.9.0-USDM-RUN70-ENHANCED-EXPERIMENTAL-debug.apk
+
+      - name: Upload experimental APK and source
+        uses: actions/upload-artifact@v4
+        with:
+          name: SPLED-V2.9.0-USDM-RUN70-ENHANCED-EXPERIMENTAL
+          path: |
+            SPLED-V2.9.0-USDM-RUN70-ENHANCED-EXPERIMENTAL-debug.apk
+            SPLED-V2.9.0-USDM-RUN70-ENHANCED-SOURCE.zip
+          if-no-files-found: error
+          retention-days: 14
