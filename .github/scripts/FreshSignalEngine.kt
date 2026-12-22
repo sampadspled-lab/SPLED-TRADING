@@ -131,7 +131,7 @@ internal object FreshSignalEngine {
         }
         atr /= (atrBars.size - 1).coerceAtLeast(1)
         val atrPct = atr / entry * 100.0
-        if (!atrPcct.isFinite() || atrPct <= 0.0) return null
+        if (!atrPct.isFinite() || atrPct <= 0.0) return null
 
         val structure = bars.dropLast(1).takeLast(8)
         val stop = if (bullish) structure.minOf { it.low } - atr * 0.25
@@ -140,7 +140,7 @@ internal object FreshSignalEngine {
         if (!stopPct.isFinite() || stopPct <= 0.05 || stopPct > MAX_STOP_PCT) return null
 
         val fiveBarMomentum = abs((last.close / bars[bars.lastIndex - 5].close - 1.0) * 100.0)
-        val projected45m = max(atrPcct * sqrt(45.0) * 1.20, fiveBarMomentum * 1.50)
+        val projected45m = max(atrPct * sqrt(45.0) * 1.20, fiveBarMomentum * 1.50)
         var targetPct = (projected45m * 0.78).coerceAtMost(MAX_TARGET_PCT)
         if (targetPct < MIN_TARGET_PCT) return null
 
