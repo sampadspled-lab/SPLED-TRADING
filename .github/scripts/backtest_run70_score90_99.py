@@ -411,7 +411,7 @@ def main():
     touch=sum(sig["touch_03_before_sl"] for sig in signals)
     target=sum(sig["target_before_sl"] for sig in signals)
     sl=sum(sig["sl_first"] for sig in signals)
-    open_end=sum(sig["outcome"]=="OPEN_AT_END" for sig in signals)
+    open_end=sum(sig["outcome"]=="TIMEOUT_168H" for sig in signals)
     ambiguous=sum(sig["same_candle_ambiguous"] for sig in signals)
     summary={
       "run":"SPLED V2.9.0 RUN70 USD-M Fixed Entry",
