@@ -247,7 +247,7 @@ def main():
         for i,f in enumerate(concurrent.futures.as_completed(futures),1):
             try:
                 sym, rows=f.result()
-                arrays=[np.full(ntime,np.nan,dtype=np.float64) for _ in range(5)]
+                arrays=[np.full(ntime,np.nan,dtype=np.float64) for _ in range(6)]
                 for r in rows:
                     ot=int(r[0])
                     if ot < warm_start or ot >= end_ms or int(r[6]) > now:
@@ -255,8 +255,8 @@ def main():
                     ix=(ot-warm_start)//STEP
                     if 0<=ix<ntime:
                         arrays[0][ix]=float(r[1]); arrays[1][ix]=float(r[2]); arrays[2][ix]=float(r[3])
-                        arrays[3][ix]=float(r[4]); arrays[4][ix]=float(r[7]) if len(r)>7 else float(r[5])*float(r[4])
-                data[sym]={"open":arrays[0],"high":arrays[1],"low":arrays[2],"close":arrays[3],"quote":arrays[4]}
+                        arrays[3][ix]=float(r[4]); arrays[4][ix]=float(r[5]); arrays[5][ix]=float(r[7]) if len(r)>7 else float(r[5])*float(r[4])
+                data[sym]={"open":arrays[0],"high":arrays[1],"low":arrays[2],"close":arrays[3],"volume":arrays[4],"quote":arrays[5]}
             except Exception as e:
                 errors.append({"symbol":symbols[i-1] if i-1<len(symbols) else "unknown","error":str(e)})
             if i%25==0 or i==len(symbols):
@@ -298,7 +298,7 @@ def main():
             sym=symbols[int(ix)]
             d=data[sym]
             ch=float(change_mat[ix,t]*100.0)
-            s=make_signal(sym,d["close"],d["high"],d["low"],d["quote"],t,ch,btc_regime)
+            s=make_signal(sym,d["close"],d["high"],d["low"],d["volume"],t,ch,btc_regime)
             if s is not None:
                 candidates.append(s)
         candidates.sort(key=lambda x:x["score"],reverse=True)
