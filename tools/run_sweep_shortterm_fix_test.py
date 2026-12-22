@@ -162,7 +162,7 @@ def summarize(records, target, horizon):
     return {
         "n": n,
         "target_n": states["TARGET"],
-        "target_pct": round(states["TARGET"] / n * 100.0, 2),
+        "target_hit_pct": round(states["TARGET"] / n * 100.0, 2),
         "sl_n": states["STOP"],
         "sl_pct": round(states["STOP"] / n * 100.0, 2),
         "time_exit_n": states["TIME_EXIT"],
@@ -342,8 +342,8 @@ def main():
         def fmt(x, k):
             return "n/a" if x.get(k) is None else str(x.get(k))
         report.append(
-            f"| {r['filter']} | {r['entry_mode']} | {r['stop_mode']} | {r['n']} | {fmt(r,'target_pct')} | "
-            f"{fmt(r,'sl_pct')} | {fmt(r,'net_mean_pct')} | {fmt(h,'n')} | {fmt(h,'target_pct')} | "
+            f"| {r['filter']} | {r['entry_mode']} | {r['stop_mode']} | {r['n']} | {fmt(r,'target_hit_pct')} | "
+            f"{fmt(r,'sl_pct')} | {fmt(r,'net_mean_pct')} | {fmt(h,'n')} | {fmt(h,'target_hit_pct')} | "
             f"{fmt(h,'sl_pct')} | {fmt(h,'net_mean_pct')} |"
         )
     report += ["", "## Full scenario metrics", "",
