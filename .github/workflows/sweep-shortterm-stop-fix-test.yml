@@ -1,0 +1,50 @@
+name: Short-term Sweep Entry and Stop Fix Experiment
+
+on:
+  push:
+    branches: [sweep-shortterm-stop-fix-test]
+    paths:
+      - tools/run_sweep_shortterm_fix_test.py
+      - tools/run_liquidity_sweep_scale_test.py
+      - tools/run70_liquidity_intelligence.py
+      - .github/workflows/sweep-shortterm-stop-fix-test.yml
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: sweep-shortterm-stop-fix-test
+  cancel-in-progress: false
+
+jobs:
+  replay:
+    name: Re-download same 120-day USD-M 1m window and test short-term variants
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    steps:
+      - name: Checkout isolated research branch
+        uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Replay ATR and volume gated short-term variants
+        shell: bash
+        run: |
+          set -euo pipefail
+          python -u tools/run_sweep_shortterm_fix_test.py \
+            --start-utc 2026-08-22T23:59:59.999Z \
+            --end-utc 2026-12-20T23:59:59.999Z \
+            --symbols 60 \
+            --output shortterm_sweep_report
+
+      - name: Upload report and event-level diagnostics
+        uses: actions/upload-artifact@v4
+        with:
+          name: SPLED-Short-Term-Sweep-Stop-Fix-120D
+          path: shortterm_sweep_report/
+          if-no-files-found: error
+          retention-days: 14
