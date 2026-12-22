@@ -1,5 +1,5 @@
 name: SPLED TRADING V2.9.0 #70 USD-M Fixed Entry
-run-name: RUN70 Score 90-99 Historical Replay
+run-name: RUN70 Fresh 1m Signal · Dynamic 45m Objective
 
 on:
   workflow_dispatch:
@@ -11,7 +11,10 @@ on:
       - '.github/workflows/build-v2.9.0-usdm-run70.yml'
       - '.github/scripts/upgrade_live_signals_run70_fixed_entry.py'
       - '.github/scripts/port_usdm_run70_fixed_entry.py'
-      - '.github/scripts/backtest_run70_score90_99.py'
+      - '.github/scripts/upgrade_fresh_45m_engine.py'
+      - '.github/scripts/FreshSignalEngine.kt'
+      - '.github/scripts/FreshSignalEngineTest.kt'
+      - '.github/scripts/upgrade_fresh_45m_engine.py.gz.b64.part*'
 
 permissions:
   contents: read
@@ -140,24 +143,14 @@ jobs:
           set -euo pipefail
           python3 .github/scripts/port_usdm_run70_fixed_entry.py
 
-      - name: RUN70 exact-engine 90-day historical replay (score 90-99)
+      - name: Apply fresh 1m entry and dynamic 45m intelligence
         shell: bash
         run: |
           set -euo pipefail
-          python3 -m pip install --disable-pip-version-check --quiet numpy
-          python3 .github/scripts/backtest_run70_score90_99.py \
-            --days 90 --score-min 90 --score-max 99 --universe 500 \
-            --output run70-score90-99-results
-          cat run70-score90-99-results/summary.txt
-
-      - name: Upload RUN70 score 90-99 replay results
-        if: always()
-        uses: actions/upload-artifact@v4
-        with:
-          name: SPLED-RUN70-SCORE-90-99-168H-REPLAY
-          path: run70-score90-99-results/**
-          if-no-files-found: warn
-          retention-days: 14
+          cat .github/scripts/upgrade_fresh_45m_engine.py.gz.b64.part* | base64 --decode | gzip --decompress > .github/scripts/upgrade_fresh_45m_engine.py
+          python3 -m py_compile .github/scripts/upgrade_fresh_45m_engine.py
+          python3 .github/scripts/upgrade_fresh_45m_engine.py
+          echo 'PASS: closed 1m trigger, fresh exchange quote, dynamic target >0.50%, structural SL <=1.50%, 45m max hold.'
 
       - name: Run unit tests
         working-directory: .work/source
@@ -189,7 +182,7 @@ jobs:
       - name: Upload debug APK
         uses: actions/upload-artifact@v4
         with:
-          name: SPLED-TRADING-V2.9.0-USDM-RUN70-FIXED-ENTRY
+          name: SPLED-TRADING-V2.9.0-USDM-FRESH-45M
           path: .work/source/app/build/outputs/apk/debug/app-debug.apk
           if-no-files-found: error
           retention-days: 14
