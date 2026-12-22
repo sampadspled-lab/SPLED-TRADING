@@ -2,7 +2,7 @@ name: SPLED v2.10 Current App Signal Replay 120D
 
 on:
   push:
-    branches: [v2.10-current-app-signal-replay-120d]
+    branches: [v2.10-false-breakout-intelligence-research]
     paths:
       - tools/run_v210_app_signal_replay.py
       - tools/CurrentAppSignalReplay120DTest.kt
@@ -81,6 +81,21 @@ jobs:
           gzip --decompress --stdout /tmp/spled-v210-patch.py.gz > .github/scripts/apply_shortterm_risk_capped_engine.py
           python3 -m py_compile .github/scripts/apply_shortterm_risk_capped_engine.py
           python3 .github/scripts/apply_shortterm_risk_capped_engine.py
+
+      - name: Dump restored engine source for false-breakout integration review
+        shell: bash
+        run: |
+          python3 - <<'PY'
+          from pathlib import Path
+          p = Path('.work/source/app/src/main/java/com/spledtrading/app/MainActivity.kt')
+          s = p.read_text(encoding='utf-8')
+          keys = ['data class SweepSetup', 'object SweepReclaimEngine', 'fun evaluate(', 'stopPct', 'riskPct']
+          for key in keys:
+              i = s.find(key)
+              print(f'\\n===== {key} at {i} =====')
+              if i >= 0:
+                  print(s[max(0, i-1800):min(len(s), i+7000)])
+          PY
 
       - name: Download the 120-day Binance USD-M 1m history
         shell: bash
