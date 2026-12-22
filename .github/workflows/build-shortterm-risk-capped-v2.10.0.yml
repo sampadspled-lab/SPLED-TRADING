@@ -13,6 +13,7 @@ on:
       - '.github/scripts/apply_shortterm_risk_capped_engine.py.gz.b64'
       - '.github/scripts/fix_scanner_live_feed_v2_10.py.gz.b64'
       - '.github/scripts/continuous_deep_scanner_v2_10_2.py.gz.b64'
+      - '.github/scripts/deep_scan_service_dedupe_v2_10_2.py.gz.b64'
       - '.github/workflows/build-shortterm-risk-capped-v2.10.0.yml'
 
 permissions:
@@ -111,6 +112,15 @@ jobs:
           gzip --decompress --stdout /tmp/spled-continuous-deep-scanner.py.gz > .github/scripts/continuous_deep_scanner_v2_10_2.py
           python3 -m py_compile .github/scripts/continuous_deep_scanner_v2_10_2.py
           python3 .github/scripts/continuous_deep_scanner_v2_10_2.py
+
+      - name: Deduplicate background paper signal entries
+        shell: bash
+        run: |
+          set -euo pipefail
+          base64 --decode .github/scripts/deep_scan_service_dedupe_v2_10_2.py.gz.b64 > /tmp/spled-paper-signal-dedupe.py.gz
+          gzip --decompress --stdout /tmp/spled-paper-signal-dedupe.py.gz > .github/scripts/deep_scan_service_dedupe_v2_10_2.py
+          python3 -m py_compile .github/scripts/deep_scan_service_dedupe_v2_10_2.py
+          python3 .github/scripts/deep_scan_service_dedupe_v2_10_2.py
 
       - name: Run Android unit tests
         working-directory: .work/source
