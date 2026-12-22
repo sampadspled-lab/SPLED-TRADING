@@ -168,9 +168,9 @@ new_tail = '''        val poc = pocBin * step
         val rawCloseLocation = (reclaim.close - reclaim.low) / candleRange
         val closeLocation = if (longSignal) rawCloseLocation else 1.0 - rawCloseLocation
         val wickRejectionRatio = if (longSignal) {
-            (min(reclaim.open, reclaim.close) - reclaim.low).coerceAtLeast(0.0) / candleRange
+            (kotlin.math.min(reclaim.open, reclaim.close) - reclaim.low).coerceAtLeast(0.0) / candleRange
         } else {
-            (reclaim.high - max(reclaim.open, reclaim.close)).coerceAtLeast(0.0) / candleRange
+            (reclaim.high - kotlin.math.max(reclaim.open, reclaim.close)).coerceAtLeast(0.0) / candleRange
         }
 
         // EMA20/EMA50 trend from the last closed confirmation candle (i+2);
