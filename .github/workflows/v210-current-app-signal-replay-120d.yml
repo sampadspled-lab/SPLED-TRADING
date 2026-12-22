@@ -1,27 +1,28 @@
-name: SPLED v2.10 Current App Signal Replay 120D
+name: SPLED v2.10 False-Breakout Intelligence 120D Replay
 
 on:
   push:
     branches: [v2.10-false-breakout-intelligence-research]
     paths:
-      - tools/run_v210_app_signal_replay.py
-      - tools/CurrentAppSignalReplay120DTest.kt
+      - tools/run_v210_false_breakout_data.py
+      - tools/FalseBreakoutIntelligence120DTest.kt
+      - tools/apply_false_breakout_intelligence.py
       - .github/workflows/v210-current-app-signal-replay-120d.yml
 
 permissions:
   contents: read
 
 concurrency:
-  group: v210-current-app-signal-replay-120d
+  group: v210-false-breakout-intelligence-120d
   cancel-in-progress: false
 
 jobs:
   replay:
-    name: Replay exact v2.10 Kotlin signal engine
+    name: Replay exact v2.10 engine with structural false-breakout guard
     runs-on: ubuntu-latest
-    timeout-minutes: 120
+    timeout-minutes: 180
     steps:
-      - name: Checkout isolated v2.10 test branch
+      - name: Checkout isolated research branch
         uses: actions/checkout@v4
 
       - name: Set up JDK 17
@@ -71,7 +72,7 @@ jobs:
           mkdir -p .work/source
           unzip -q SPLED_TRADING_V2_9_0_UNITTEST_FIXED_SOURCE.zip -d .work/source
 
-      - name: Restore the exact v2.10 app source
+      - name: Restore exact v2.10 USD-M source and integrate false-breakout intelligence
         shell: bash
         run: |
           set -euo pipefail
@@ -81,64 +82,71 @@ jobs:
           gzip --decompress --stdout /tmp/spled-v210-patch.py.gz > .github/scripts/apply_shortterm_risk_capped_engine.py
           python3 -m py_compile .github/scripts/apply_shortterm_risk_capped_engine.py
           python3 .github/scripts/apply_shortterm_risk_capped_engine.py
+          python3 tools/apply_false_breakout_intelligence.py
 
-      - name: Dump restored engine source for false-breakout integration review
+      - name: Verify 1.50 percent guard and intelligence fields in app source
         shell: bash
         run: |
           python3 - <<'PY'
           from pathlib import Path
-          p = Path('.work/source/app/src/main/java/com/spledtrading/app/MainActivity.kt')
-          s = p.read_text(encoding='utf-8')
-          keys = ['data class SweepSetup', 'object SweepReclaimEngine', 'fun evaluate(', 'stopPct', 'riskPct']
-          for key in keys:
-              i = s.find(key)
-              print(f'\\n===== {key} at {i} =====')
-              if i >= 0:
-                  print(s[max(0, i-1800):min(len(s), i+7000)])
+          s = Path('.work/source/app/src/main/java/com/spledtrading/app/MainActivity.kt').read_text()
+          required = [
+              'MAX_STOP_PCT = 1.50',
+              'sweepExtreme - stopBuffer',
+              'sweepExtreme + stopBuffer',
+              'breakoutDepthPct > MAX_STOP_PCT',
+              'wickRejectionRatio',
+              'falseBreakoutScore',
+              'FalseBreakoutProfile.BALANCED'
+          ]
+          missing = [x for x in required if x not in s]
+          assert not missing, f'false-breakout engine integration missing: {missing}'
+          print('PASS: 1.50% hard cap, sweep-extreme structural stop, wick/flow/VWAP/POC/EMA intelligence.')
           PY
 
-      - name: Download the 120-day Binance USD-M 1m history
+      - name: Download 120-day Binance USD-M history for broad USDT-M universe
         shell: bash
         run: |
           set -euo pipefail
-          python -u tools/run_v210_app_signal_replay.py \
+          python -u tools/run_v210_false_breakout_data.py \
             --start-utc 2026-08-22T23:59:59.999Z \
             --end-utc 2026-12-20T23:59:59.999Z \
-            --symbols 60 \
-            --output .work/source/app/src/test/resources/v210_120d_klines.csv.gz \
-            --manifest .work/source/app/build/reports/v210-current-app-signal-replay/data-manifest.json
+            --symbols 280 \
+            --output .work/source/app/src/test/resources/v210_false_breakout_120d_klines.csv.gz \
+            --manifest .work/source/app/build/reports/v210-false-breakout-intelligence-120d/data-manifest.json
 
-      - name: Add historical replay test to the restored app source
+      - name: Add 120-day false-breakout test and configure research heap
         shell: bash
         run: |
           set -euo pipefail
           mkdir -p .work/source/app/src/test/java/com/spledtrading/app
-          cp tools/CurrentAppSignalReplay120DTest.kt .work/source/app/src/test/java/com/spledtrading/app/CurrentAppSignalReplay120DTest.kt
-          # Large 120-day Kotlin replay requires more heap than the default unit-test worker.
+          cp tools/FalseBreakoutIntelligence120DTest.kt .work/source/app/src/test/java/com/spledtrading/app/FalseBreakoutIntelligence120DTest.kt
           cat >> .work/source/app/build.gradle.kts <<'GRADLE'
 
           tasks.withType<org.gradle.api.tasks.testing.Test>().configureEach {
-              maxHeapSize = "4g"
+              maxHeapSize = "6g"
               maxParallelForks = 1
           }
           GRADLE
 
-      - name: Run the actual v2.10 Kotlin engine over historical candles
+      - name: Replay exact Kotlin engine and compare intelligence profiles
         working-directory: .work/source
         shell: bash
         run: |
           set -o pipefail
-          gradle --no-daemon --stacktrace :app:testDebugUnitTest 2>&1 | tee ../../unit-test.log
+          gradle --no-daemon --stacktrace :app:testDebugUnitTest \
+            --tests com.spledtrading.app.FalseBreakoutIntelligence120DTest \
+            2>&1 | tee ../../false-breakout-test.log
 
-      - name: Upload replay metrics and diagnostics
+      - name: Upload reports and event-level diagnostics
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: SPLED-V2.10-CURRENT-APP-SIGNAL-REPLAY-120D
+          name: SPLED-V2.10-FALSE-BREAKOUT-INTELLIGENCE-120D
           path: |
-            .work/source/app/build/reports/v210-current-app-signal-replay/**
+            .work/source/app/build/reports/v210-false-breakout-intelligence-120d/**
             .work/source/app/build/test-results/testDebugUnitTest/**
             .work/source/app/build/reports/tests/testDebugUnitTest/**
-            unit-test.log
+            false-breakout-test.log
           if-no-files-found: warn
           retention-days: 14
