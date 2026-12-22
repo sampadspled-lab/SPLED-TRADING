@@ -25,6 +25,8 @@ jobs:
     steps:
       - name: Checkout development branch
         uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
 
       - name: Verify exact base lineage
         shell: bash
