@@ -220,6 +220,16 @@ def main():
     ntime = len(timeline)
     eval_i = int((eval_start-warm_start)//STEP)
 
+    source_path=".work/source/app/src/main/java/com/spledtrading/app/MainActivity.kt"
+    if not os.path.isfile(source_path):
+        raise RuntimeError(f"RUN70 transformed Android source missing: {source_path}")
+    source_text=open(source_path,encoding="utf-8").read()
+    required_markers=["private fun buildSignal","ranked.take(250)","take(7)",
+                      "volumeRatio < 1.50","atrPct !in 0.80..4.5",
+                      "atrPct * 1.35","last * 1.007","MlModel.predict(features)"]
+    missing=[m for m in required_markers if m not in source_text]
+    if missing:
+        raise RuntimeError("Source fingerprint mismatch; refusing non-exact replay: "+", ".join(missing))
     print("RUN70 exact-engine replay starting", flush=True)
     info = request_json("/fapi/v1/exchangeInfo")
     tickers = request_json("/fapi/v1/ticker/24hr")
