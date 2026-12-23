@@ -184,6 +184,32 @@ jobs:
           python -m py_compile tools/scan_button_replay.py
           python -m pip install --disable-pip-version-check numpy
 
+      - name: Probe alternate public Binance data routes
+        shell: bash
+        run: |
+          python - <<'PY'
+          import urllib.request, urllib.parse
+          base='https://fapi.binance.com/fapi/v1/exchangeInfo'
+          urls=[
+            ('fapi-primary',base),
+            ('fapi1','https://fapi1.binance.com/fapi/v1/exchangeInfo'),
+            ('allorigins','https://api.allorigins.win/raw?url='+urllib.parse.quote(base,safe='')),
+            ('corsproxy','https://corsproxy.io/?url='+urllib.parse.quote(base,safe='')),
+            ('codetabs','https://api.codetabs.com/v1/proxy?quest='+urllib.parse.quote(base,safe='')),
+            ('isomorphic','https://cors.isomorphic-git.org/'+base),
+            ('vision-btc-archive','https://data.binance.vision/data/futures/um/monthly/klines/BTCUSDT/15m/BTCUSDT-15m-2026-09.zip'),
+            ('vision-s3-list','https://s3.amazonaws.com/data.binance.vision/?list-type=2&prefix=data/futures/um/monthly/klines/&delimiter=%2F'),
+          ]
+          for name,url in urls:
+            try:
+              req=urllib.request.Request(url,headers={'User-Agent':'SPLED-data-route-probe/1.0'})
+              with urllib.request.urlopen(req,timeout=12) as r:
+                body=r.read(128)
+                print(f'{name}: HTTP {r.status}; prefix={body[:48]!r}')
+            except Exception as e:
+              print(f'{name}: FAIL {type(e).__name__}: {str(e)[:180]}')
+          PY
+
       - name: Run Scan-button historical replay
         shell: bash
         env:
