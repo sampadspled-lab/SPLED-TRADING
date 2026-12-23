@@ -1,0 +1,53 @@
+name: SPLED Run70 Fixed 1.50% SL Counterfactual Replay
+
+on:
+  push:
+    branches:
+      - sp-led-v2.9.0-run70-fixed-150-sl-replay
+    paths:
+      - 'tools/scan_button_replay.py.gz.b64'
+      - '.github/workflows/replay-fixed-150-sl.yml'
+
+permissions:
+  contents: read
+
+jobs:
+  replay:
+    name: Replay exact #70 signal logic with fixed 1.50% stop
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    steps:
+      - name: Checkout isolated research branch
+        uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+
+      - name: Decode and validate replay harness
+        shell: bash
+        run: |
+          set -euo pipefail
+          base64 --decode tools/scan_button_replay.py.gz.b64 | gzip --decompress > tools/scan_button_replay.py
+          python -m py_compile tools/scan_button_replay.py
+          python -m pip install --disable-pip-version-check numpy
+
+      - name: Run fixed 1.50% SL historical replay
+        shell: bash
+        env:
+          PYTHONUNBUFFERED: '1'
+        run: |
+          set -o pipefail
+          python tools/scan_button_replay.py 2>&1 | tee fixed-150-sl-replay.log
+
+      - name: Upload fixed-stop ledger and report
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: SPLED-RUN70-FIXED-150-SL-REPLAY
+          path: |
+            scan-button-replay-output/**
+            fixed-150-sl-replay.log
+          if-no-files-found: warn
+          retention-days: 14
