@@ -4,8 +4,10 @@ on:
   push:
     branches:
       - sp-led-v2.9.0-run70-enhanced-experimental
+      - sp-led-v2.9.0-run70-scan-button-replay
     paths:
       - 'run70-enhancement/**'
+      - 'tools/scan_button_replay.py.gz.b64'
       - '.github/workflows/build-v2.9.0-run70-enhanced.yml'
   workflow_dispatch:
 
@@ -158,3 +160,45 @@ jobs:
             .work/source/build/reports/**
           if-no-files-found: warn
           retention-days: 7
+
+  scan-button-replay:
+    name: Replay exact Scan market button logic over historical USD-M data
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    steps:
+      - name: Checkout isolated replay branch
+        uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+          cache: 'pip'
+
+      - name: Decode and validate replay harness
+        shell: bash
+        run: |
+          set -euo pipefail
+          test -s tools/scan_button_replay.py.gz.b64
+          base64 --decode tools/scan_button_replay.py.gz.b64 | gzip --decompress > tools/scan_button_replay.py
+          python -m py_compile tools/scan_button_replay.py
+          python -m pip install --disable-pip-version-check numpy
+
+      - name: Run Scan-button historical replay
+        shell: bash
+        env:
+          PYTHONUNBUFFERED: '1'
+        run: |
+          set -o pipefail
+          python tools/scan_button_replay.py 2>&1 | tee scan-button-replay.log
+
+      - name: Upload replay ledger and report
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: SPLED-V2.9.0-RUN70-SCAN-BUTTON-REPLAY
+          path: |
+            scan-button-replay-output/**
+            scan-button-replay.log
+          if-no-files-found: warn
+          retention-days: 14
