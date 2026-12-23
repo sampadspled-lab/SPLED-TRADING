@@ -16,11 +16,12 @@ permissions:
   contents: read
 
 concurrency:
-  group: spled-v2-9-run70-enhanced-experimental
+  group: spled-v2-9-run70-${{ github.ref }}
   cancel-in-progress: false
 
 jobs:
   build-test:
+    if: github.ref != 'refs/heads/sp-led-v2.9.0-run70-scan-button-replay'
     name: Verify exact #70 source, tests and experimental debug APK
     runs-on: ubuntu-latest
     timeout-minutes: 60
