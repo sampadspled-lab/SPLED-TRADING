@@ -1,0 +1,66 @@
+--- a/app/src/main/java/com/spledtrading/app/MainActivity.kt
++++ b/app/src/main/java/com/spledtrading/app/MainActivity.kt
+@@ -89,7 +89,10 @@
+     val target: Double, val stop: Double, val stopPct: Double, val reason: String,
+     val mlSide: String, val mlConfidence: Double,
+     val rangeLow: Double = entry, val rangeHigh: Double = entry,
+-    val rangeHorizonMinutes: Int = 15
++    val rangeHorizonMinutes: Int = 15,
++    val atrPct: Double = 0.0, val volumeRatio: Double = 0.0, val rsiValue: Double = 50.0,
++    val falseSignalRiskScore: Int = 0, val falseSignalRiskLevel: String = "LOW",
++    val falseSignalRiskReasons: List<String> = emptyList()
+ )
+ data class PaperPosition(
+     val id: String, val slot: Int, val symbol: String, val side: String,
+@@ -337,11 +340,24 @@
+                     rejectionReasons["Insufficient directional evidence / liquidity / volatility"] =
+                         (rejectionReasons["Insufficient directional evidence / liquidity / volatility"] ?: 0) + 1
+                 } else {
+-                    // BTC regime is a ranking penalty, not a hard rejection: counter-trend setups remain visible.
++                    // Deterministic, historical-data-derived risk guard. HIGH stays visible but cannot enter paper.
++                    val guard = FalseSignalGuard.assess(sig.side, sig.atrPct, sig.volumeRatio, sig.rsiValue, btcTrend)
+                     val regimePenalty = if ((btcTrend == "BULL" && sig.side == "SHORT") ||
+                         (btcTrend == "BEAR" && sig.side == "LONG")) 7.0 else 0.0
+-                    signals.add(sig.copy(score = (sig.score - regimePenalty).coerceIn(0.0, 99.0),
+-                        reason = sig.reason + if (regimePenalty > 0) " · BTC counter-trend (-7)" else " · BTC $btcTrend"))
++                    if (guard.shouldBlockPaperEntry) {
++                        rejectionReasons["False-signal guard HIGH: paper entry blocked"] =
++                            (rejectionReasons["False-signal guard HIGH: paper entry blocked"] ?: 0) + 1
++                    }
++                    guard.reasons.filter { it.startsWith("ATR above") || it.startsWith("Volume above") ||
++                        it.startsWith("LONG RSI") || it.startsWith("SHORT RSI") || it.startsWith("Signal opposes") }
++                        .forEach { reason -> rejectionReasons["Risk flag: $reason"] = (rejectionReasons["Risk flag: $reason"] ?: 0) + 1 }
++                    signals.add(sig.copy(
++                        score = (sig.score - regimePenalty).coerceIn(0.0, 99.0),
++                        falseSignalRiskScore = guard.score,
++                        falseSignalRiskLevel = guard.level,
++                        falseSignalRiskReasons = guard.reasons,
++                        reason = sig.reason + (if (regimePenalty > 0) " · BTC counter-trend (-7)" else " · BTC $btcTrend")
++                    ))
+                 }
+@@ -436,7 +452,7 @@
+         return Signal(symbol, side, combinedScore, last, target, review, stopPct,
+             "$mlText · votes $directionalVotes/6 · RSI ${"%.0f".format(rsi)} · volume ${"%.1f".format(volumeRatio)}x · ATR ${"%.2f".format(atrPct)}%",
+             ml?.side ?: "UNAVAILABLE", ml?.confidence ?: 0.0,
+-            rangeLow, rangeHigh, 15)
++            rangeLow, rangeHigh, 15, atrPct, volumeRatio, rsi)
+@@ -531,7 +547,7 @@
+         var current = positions.toMutableList()
+         for (s in signals) {
+             if (current.size >= 7) break
+-            if (s.score < 60.0 || s.symbol in used) continue
++            if (s.score < 60.0 || s.symbol in used || s.falseSignalRiskScore >= 2) continue
+@@ -1057,12 +1073,18 @@
+ @Composable
+ private fun SignalPanel(signals: List<Signal>) {
+-    PremiumCard("LIVE SIGNALS", "ML-assisted ranking · ATR ≥ 0.8% · volume ≥ 1.5x · estimated range rechecked every 15m") {
++    PremiumCard("LIVE SIGNALS", "ML-assisted ranking · deterministic false-signal risk guard · HIGH risk blocked from paper entry") {
+@@
+-                    Column(Modifier.weight(1f)) { Text(signal.symbol, color = Color.White, fontWeight = FontWeight.Bold); Text(signal.reason, color = Muted, fontSize = 9.sp, maxLines = 3) }
++                    Column(Modifier.weight(1f)) {
++                        Text(signal.symbol, color = Color.White, fontWeight = FontWeight.Bold)
++                        Text(signal.reason, color = Muted, fontSize = 9.sp, maxLines = 3)
++                        Text("FALSE-SIGNAL GUARD ${signal.falseSignalRiskLevel} (${signal.falseSignalRiskScore}/4)",
++                            color = when (signal.falseSignalRiskLevel) { "HIGH" -> Red; "WATCH" -> Gold; else -> Green }, fontSize = 9.sp, fontWeight = FontWeight.Bold)
++                        if (signal.falseSignalRiskReasons.isNotEmpty()) Text(signal.falseSignalRiskReasons.joinToString(" · "), color = Muted, fontSize = 8.sp, maxLines = 2)
++                    }
