@@ -176,7 +176,7 @@ insert="""    with (OUT/'scan_samples.csv').open('w',newline='') as f:
             chosen=chosen[selector(chosen)]
             z=len(chosen)
             def rate(col): return float(chosen[col].astype(bool).mean()*100.0) if z else 0.0
-            sl_rows=chosen[chosen['sl_first'].astype(bool)]
+            # Only true failed signals: SL touched before the original +0.30% checkpoint.\n            sl_rows=chosen[chosen['sl_first'].astype(bool) & ~chosen['cp_before_sl'].astype(bool)]
             metric_rows.append({
                 'split':split_name,'strategy':strategy_name,'signals':z,
                 'retained_pct':(z/base_n*100.0 if base_n else 0.0),
@@ -188,7 +188,7 @@ insert="""    with (OUT/'scan_samples.csv').open('w',newline='') as f:
                 'recovery_0_30_after_sl_1h_pct':float(sl_rows['recovery_1h'].astype(bool).mean()*100.0) if len(sl_rows) else 0.0,
                 'recovery_0_30_after_sl_4h_pct':float(sl_rows['recovery_4h'].astype(bool).mean()*100.0) if len(sl_rows) else 0.0,
                 'recovery_0_30_after_sl_24h_pct':float(sl_rows['recovery_24h'].astype(bool).mean()*100.0) if len(sl_rows) else 0.0,
-                'recovery_0_30_after_sl_168h_pct':float(sl_rows['recovery_168h'].astype(bool).mean()*100.0) if len(sl_rows) else 0.0,
+                'recovery_0_30_after_sl_168h_pct':float(sl_rows['recovery_168h'].astype(bool).mean()*100.0) if len(sl_rows) else 0.0,\n                'sl_before_checkpoint_count':len(sl_rows),
             })
     pd.DataFrame(metric_rows).to_csv(OUT/'false_breakout_strategy_metrics.csv',index=False)
     frame.drop(columns=['signal_time']).to_csv(OUT/'false_breakout_signal_ledger.csv',index=False)
