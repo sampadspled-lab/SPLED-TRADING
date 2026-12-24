@@ -1,0 +1,59 @@
+name: SPLED RUN70 candle fake-breakout research source inspection
+
+on:
+  push:
+    branches:
+      - sp-led-v2.9.0-run70-candle-fake-breakout-research
+    paths:
+      - '.github/workflows/run70-candle-research.yml'
+      - 'tools/scan_button_replay.py.gz.b64'
+      - 'run70-enhancement/**'
+permissions:
+  contents: read
+
+jobs:
+  inspect:
+    name: Decode RUN70 replay harness only (no APK)
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - name: Decode exact replay harness and inspect candle data flow
+        shell: bash
+        run: |
+          set -euo pipefail
+          base64 --decode tools/scan_button_replay.py.gz.b64 | gzip --decompress > tools/scan_button_replay.py
+          python -m py_compile tools/scan_button_replay.py
+          python - <<'PY'
+          import ast
+          from pathlib import Path
+          p=Path('tools/scan_button_replay.py')
+          s=p.read_text()
+          tree=ast.parse(s)
+          lines=s.splitlines()
+          out=[]
+          out.append(f'SOURCE_LINES={len(lines)}')
+          for node in ast.walk(tree):
+              if isinstance(node,(ast.FunctionDef,ast.AsyncFunctionDef,ast.ClassDef)):
+                  out.append(f'{type(node).__name__} {node.name} lines {node.lineno}-{getattr(node,"end_lineno",node.lineno)}')
+          keys=('kline','ohlc','open','high','low','close','volume','bars','candles','history','first_event','scan_time','signal')
+          out.append('--- FEATURE / DATA-FLOW LINES ---')
+          for i,line in enumerate(lines,1):
+              low=line.lower()
+              if any(k in low for k in keys):
+                  out.append(f'{i}: {line[:240]}')
+          Path('replay-inspection.txt').write_text('\n'.join(out)+'\n')
+          print('\n'.join(out))
+          PY
+      - name: Upload decoded research harness
+        uses: actions/upload-artifact@v4
+        with:
+          name: RUN70-REPLAY-HARNESS-SOURCE-INSPECT
+          path: |
+            tools/scan_button_replay.py
+            replay-inspection.txt
+          if-no-files-found: error
+          retention-days: 7
