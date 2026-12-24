@@ -1,4 +1,4 @@
-name: SPLED RUN70 candle fake-breakout research source inspection
+name: SPLED RUN70 candle false-breakout research replay
 
 on:
   push:
@@ -12,48 +12,45 @@ permissions:
   contents: read
 
 jobs:
-  inspect:
-    name: Decode RUN70 replay harness only (no APK)
+  replay:
+    name: Exact #70 candle-structure replay (research only, no APK)
     runs-on: ubuntu-latest
-    timeout-minutes: 10
+    timeout-minutes: 90
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
         with:
           python-version: '3.11'
-      - name: Decode exact replay harness and inspect candle data flow
+      - name: Decode exact #70 historical Scan-button harness
         shell: bash
         run: |
           set -euo pipefail
           base64 --decode tools/scan_button_replay.py.gz.b64 | gzip --decompress > tools/scan_button_replay.py
           python -m py_compile tools/scan_button_replay.py
-          python - <<'PY'
-          import ast
-          from pathlib import Path
-          p=Path('tools/scan_button_replay.py')
-          s=p.read_text()
-          tree=ast.parse(s)
-          lines=s.splitlines()
-          out=[]
-          out.append(f'SOURCE_LINES={len(lines)}')
-          for node in ast.walk(tree):
-              if isinstance(node,(ast.FunctionDef,ast.AsyncFunctionDef,ast.ClassDef)):
-                  out.append(f'{type(node).__name__} {node.name} lines {node.lineno}-{getattr(node,"end_lineno",node.lineno)}')
-          keys=('kline','ohlc','open','high','low','close','volume','bars','candles','history','first_event','scan_time','signal')
-          out.append('--- FEATURE / DATA-FLOW LINES ---')
-          for i,line in enumerate(lines,1):
-              low=line.lower()
-              if any(k in low for k in keys):
-                  out.append(f'{i}: {line[:240]}')
-          Path('replay-inspection.txt').write_text('\n'.join(out)+'\n')
-          print('\n'.join(out))
-          PY
-      - name: Upload decoded research harness
+      - name: Install research dependencies and add candle-only guard fields
+        shell: bash
+        run: |
+          set -euo pipefail
+          python -m pip install --disable-pip-version-check numpy pandas
+          python run70-enhancement/patch_candle_replay.py
+          python -m py_compile tools/scan_button_replay_candle_guard.py
+      - name: Run independent historical 90-day replay with seven-day outcome window
+        shell: bash
+        env:
+          PYTHONUNBUFFERED: '1'
+          TEST_DAYS: '90'
+          SIGNAL_END_OVERRIDE_UTC: '2026-09-17T00:00:00Z'
+        run: |
+          set -o pipefail
+          python tools/scan_button_replay_candle_guard.py 2>&1 | tee candle-fake-breakout-replay.log
+      - name: Upload signal ledger, recovery results and strategy comparison
+        if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: RUN70-REPLAY-HARNESS-SOURCE-INSPECT
+          name: SPLED-RUN70-CANDLE-FALSE-BREAKOUT-RESEARCH
           path: |
-            tools/scan_button_replay.py
-            replay-inspection.txt
-          if-no-files-found: error
-          retention-days: 7
+            scan-button-replay-output/**
+            tools/scan_button_replay_candle_guard.py
+            candle-fake-breakout-replay.log
+          if-no-files-found: warn
+          retention-days: 14
