@@ -1,0 +1,39 @@
+name: SPLED run 511077 historical replay
+
+on:
+  push:
+    branches:
+      - replay-test-511077
+    paths:
+      - '.github/workflows/replay-511077.yml'
+      - 'tools/historical_replay_511077.py'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  replay:
+    runs-on: ubuntu-latest
+    timeout-minutes: 360
+    steps:
+      - name: Checkout isolated test branch
+        uses: actions/checkout@v4
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Install replay dependency
+        run: python -m pip install --disable-pip-version-check requests
+      - name: Replay 90 days of USD-M 1m history
+        env:
+          MAX_SYMBOLS: '250'
+        run: python tools/historical_replay_511077.py
+      - name: Upload complete signal-level results
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: SPLED-RUN511077-90D-400-SIGNAL-REPLAY
+          path: reports/
+          if-no-files-found: warn
+          retention-days: 14
