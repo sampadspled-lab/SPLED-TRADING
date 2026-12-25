@@ -1,0 +1,38 @@
+name: SPLED run 511077 SL reduction ablation
+
+on:
+  push:
+    branches:
+      - replay-experiments-511077
+    paths:
+      - '.github/workflows/ablation-511077.yml'
+      - 'tools/ablation_replay_511077.py'
+      - 'tests/fixtures/run511077_universe.json'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  ablation:
+    runs-on: ubuntu-latest
+    timeout-minutes: 360
+    steps:
+      - name: Checkout isolated experiment branch
+        uses: actions/checkout@v4
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Install replay dependency
+        run: python -m pip install --disable-pip-version-check requests
+      - name: Run controlled 418+ signal A/B/C/D/E replay
+        run: python tools/ablation_replay_511077.py
+      - name: Upload full ablation results
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: SPLED-RUN511077-SL-REDUCTION-ABLATION
+          path: reports/
+          if-no-files-found: warn
+          retention-days: 14
