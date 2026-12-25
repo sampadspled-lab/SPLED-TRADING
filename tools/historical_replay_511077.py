@@ -38,32 +38,60 @@ def get_json(url):
     r = SESSION.get(url, timeout=30); r.raise_for_status(); return r.json()
 
 def get_universe():
-    info = get_json("https://fapi.binance.com/fapi/v1/exchangeInfo")
-    tickers = get_json("https://fapi.binance.com/fapi/v1/ticker/24hr")
     excluded = {"USDC","FDUSD","TUSD","USDP","DAI","BUSD","USDE","USDS","USTC"}
     leveraged = __import__("re").compile(r"(UP|DOWN|BULL|BEAR|[235]L|[235]S)USDT$")
     onboard_cut = START - 86_400_000
-    allowed = {}
-    for x in info["symbols"]:
-        sym = x.get("symbol", "")
-        onboard = int(x.get("onboardDate") or 0)
-        if (x.get("status") == "TRADING" and x.get("quoteAsset") == "USDT"
-            and x.get("contractType") == "PERPETUAL" and x.get("baseAsset") not in excluded
-            and not leveraged.search(sym) and (not onboard or onboard <= onboard_cut)):
-            allowed[sym] = x
-    rows = []
-    for t in tickers:
-        s = t.get("symbol")
-        if s not in allowed: continue
-        qv = float(t.get("quoteVolume") or 0)
-        if qv < 1_000_000: continue
-        pct = abs(float(t.get("priceChangePercent") or 0))
-        # Matches the run's public-symbol discovery score.
-        score = pct * 0.70 + math.log1p(max(qv, 0.0)) * 0.30
-        rows.append((score, qv, s))
-    rows.sort(reverse=True)
-    selected = [s for _,_,s in rows[:MAX_SYMBOLS]]
-    return selected, rows[:MAX_SYMBOLS]
+    try:
+        info = get_json("https://fapi.binance.com/fapi/v1/exchangeInfo")
+        tickers = get_json("https://fapi.binance.com/fapi/v1/ticker/24hr")
+        allowed = {}
+        for x in info["symbols"]:
+            sym = x.get("symbol", "")
+            onboard = int(x.get("onboardDate") or 0)
+            if (x.get("status") == "TRADING" and x.get("quoteAsset") == "USDT"
+                and x.get("contractType") == "PERPETUAL" and x.get("baseAsset") not in excluded
+                and not leveraged.search(sym) and (not onboard or onboard <= onboard_cut)):
+                allowed[sym] = x
+        rows = []
+        for t in tickers:
+            s = t.get("symbol")
+            if s not in allowed: continue
+            qv = float(t.get("quoteVolume") or 0)
+            if qv < 1_000_000: continue
+            pct = abs(float(t.get("priceChangePercent") or 0))
+            score = pct * 0.70 + math.log1p(max(qv, 0.0)) * 0.30
+            rows.append((score, qv, s))
+        rows.sort(reverse=True)
+        selected = [s for _,_,s in rows[:MAX_SYMBOLS]]
+        print("Universe source: Binance USD-M exchangeInfo + 24h ticker", flush=True)
+        return selected, rows[:MAX_SYMBOLS]
+    except Exception as e:
+        # GitHub-hosted runners can be served HTTP 451 by Binance's futures
+        # REST API. Use a non-trading third-party market-cap/volume directory
+        # only to construct a candidate symbol list; Binance Vision remains
+        # the sole source of historical candle data. Archive 404s remove
+        # symbols without a full test-period history.
+        print(f"Binance futures discovery unavailable ({e}); using CoinGecko directory fallback", flush=True)
+        coins = get_json("https://api.coingecko.com/api/v3/coins/markets?vs_currency=usd&order=market_cap_desc&per_page=250&page=1&sparkline=false")
+        rows = []
+        seen = set()
+        for c in coins:
+            base = str(c.get("symbol") or "").upper()
+            if not base or not base.isalnum() or base in excluded or len(base) > 16:
+                continue
+            sym = base + "USDT"
+            if leveraged.search(sym) or sym in seen:
+                continue
+            seen.add(sym)
+            qv = float(c.get("total_volume") or 0)
+            if qv < 1_000_000:
+                continue
+            pct = abs(float(c.get("price_change_percentage_24h") or 0))
+            score = pct * 0.70 + math.log1p(max(qv, 0.0)) * 0.30
+            rows.append((score, qv, sym))
+        rows.sort(reverse=True)
+        print(f"Universe source: CoinGecko market/volume proxy; {len(rows)} candidate pairs before Binance-archive validation", flush=True)
+        return [s for _,_,s in rows[:MAX_SYMBOLS]], rows[:MAX_SYMBOLS]
 
 def archive_url(symbol, period, daily=False):
     if daily:
