@@ -1,0 +1,37 @@
+name: SPLED Test B refinement replay analysis
+on:
+  push:
+    branches:
+      - replay-experiments-511077b
+    paths:
+      - 'tools/refine_test_b_511077.py'
+      - '.github/workflows/refine-test-b-511077.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+  actions: read
+jobs:
+  refine-test-b:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - name: Checkout isolated experiment branch
+        uses: actions/checkout@v4
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Install report dependency
+        run: python -m pip install --disable-pip-version-check requests
+      - name: Analyse Test B refinement on all 418 candidates
+        env:
+          GH_TOKEN: \${{ github.token }}
+        run: python tools/refine_test_b_511077.py
+      - name: Upload refinement report
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: SPLED-TEST-B-REFINEMENT-511077
+          path: reports/
+          if-no-files-found: error
+          retention-days: 14
