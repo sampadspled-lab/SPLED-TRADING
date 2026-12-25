@@ -25,7 +25,7 @@ jobs:
         run: python -m pip install --disable-pip-version-check requests
       - name: Analyse Test B refinement on all 418 candidates
         env:
-          GH_TOKEN: \${{ github.token }}
+          GH_TOKEN: ${{ github.token }}
         run: python tools/refine_test_b_511077.py
       - name: Upload refinement report
         if: always()
