@@ -1,0 +1,24 @@
+name: SPLED Binance Vision archive preflight
+
+on:
+  push:
+    branches:
+      - replay-test-511077
+    paths:
+      - '.github/workflows/preflight-511077.yml'
+
+permissions:
+  contents: read
+
+jobs:
+  preflight:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Download one historical USD-M archive
+        run: |
+          set -euo pipefail
+          url="https://data.binance.vision/data/futures/um/monthly/klines/BTCUSDT/1m/BTCUSDT-1m-2026-09.zip"
+          curl --fail --location --retry 1 --max-time 120 "$url" -o /tmp/btc-sep-2026.zip
+          ls -lh /tmp/btc-sep-2026.zip
+          unzip -t /tmp/btc-sep-2026.zip | tail -n 2
