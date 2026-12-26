@@ -1,11 +1,10 @@
-name: SPLED run 511077 historical replay
+name: SPLED refined v1.0 400-trade historical replay
 
 on:
   push:
     branches:
       - replay-test-511077
     paths:
-      - '.github/workflows/replay-511077.yml'
       - 'tools/historical_replay_511077.py'
   workflow_dispatch:
 
@@ -25,15 +24,15 @@ jobs:
           python-version: '3.12'
       - name: Install replay dependency
         run: python -m pip install --disable-pip-version-check requests
-      - name: Replay 90 days of USD-M 1m history
+      - name: Replay 12 months of USD-M 1m history with frozen refined rules
         env:
-          MAX_SYMBOLS: '250'
+          MAX_SYMBOLS: '400'
         run: python tools/historical_replay_511077.py
       - name: Upload complete signal-level results
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: SPLED-RUN511077-90D-400-SIGNAL-REPLAY
+          name: SPLED-REFINED-V1-400-TRADE-12M-REPLAY
           path: reports/
           if-no-files-found: warn
           retention-days: 14
